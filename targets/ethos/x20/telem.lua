@@ -149,6 +149,40 @@ local function apModeName(n)
   return tbl[n] or ("MODE " .. n)
 end
 
+-- PX4 over mLRS: mLRS fills the passthrough mode (0x5001) with HEARTBEAT custom_mode + 1, which
+-- fits ArduPilot only. PX4 keeps its mode in bytes 2-3 of custom_mode, so 0x5001 always says mode
+-- 0 and the screen stayed on STABILIZE / MANUAL (Yaapu shows the same; mLRS issue #561). mLRS
+-- 1.5.01+ writes PX4's mode as text into the CRSF flight mode sensor (px4_protocol.h), and for
+-- ArduPilot mode 0 always "STAB" (copter, sub) or "MANU" (plane, rover). So: 0x5001 on mode 0
+-- while that text names another PX4 mode for PX4_LATCH_S = PX4, and the text gives the mode.
+-- Any other 0x5001 mode ends it. The wait keeps an ArduPilot mode change, whose text can come
+-- before its 0x5001, from counting.
+local PX4_MODES = { MANU = "MANUAL", ALTH = "ALTITUDE", POSI = "POSITION", ORBT = "ORBIT",
+  SLOW = "POSITION SLOW", RDY = "READY", TKOF = "TAKEOFF", LOIT = "HOLD", MISS = "MISSION",
+  RTL = "RETURN", LAND = "LAND", FOLL = "FOLLOW ME", PLND = "PRECISION LAND",
+  VTKO = "VTOL TAKEOFF", GUID = "GUIDED", DESC = "DESCEND", ACRO = "ACRO", OFFB = "OFFBOARD",
+  STAB = "STABILIZED", RATT = "RATTITUDE", SIMP = "SIMPLE", TERM = "TERMINATION",
+  CRUS = "ALTITUDE CRUISE", PARK = "PARKING" }
+local PX4_LATCH_S = 2
+local px4Since = nil
+local function px4FromText(raw)
+  if type(raw) ~= "string" then return end
+  local name = string.gsub(raw, "[%*!%?]+$", "")      -- mLRS adds "*" while disarmed
+  name = string.match(name, "^%s*(.-)%s*$")            -- "RTL " / "RDY " are padded to 4
+  local m = PX4_MODES[name]
+  if s.px4 then
+    if m then s.mode = m end
+    return
+  end
+  local zero = (s.frame and (COPTER_TYPES[s.frame] or s.frame == 12)) and "STAB" or "MANU"
+  if m and s.ptMode0 and name ~= zero then
+    px4Since = px4Since or now()
+    if now() - px4Since >= PX4_LATCH_S then s.px4, s.mode = true, m end
+  else
+    px4Since = nil
+  end
+end
+
 -- ---------------------------------------------------------------- status text
 local msgBuf, msgLastLo, msgLastHi = "", nil, nil
 local MSG_MAX = 60
@@ -261,7 +295,9 @@ local function pt(appId, lo, hi)
     decodeText(lo, hi)
   elseif appId == 0x5001 then
     local m = ext(lo, hi, 0, 5) - 1          -- sent as custom_mode + 1
-    s.mode = m >= 0 and apModeName(m) or nil
+    s.ptMode0 = m == 0
+    if m ~= 0 then s.px4 = nil end            -- a real ArduPilot mode: not PX4 (see px4FromText)
+    if not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
     s.flying = ext(lo, hi, 7, 1) == 1
     s.armed = ext(lo, hi, 8, 1) == 1
     s.battFs = ext(lo, hi, 9, 1) == 1
@@ -1248,6 +1284,17 @@ local function readSats()
   end
 end
 
+-- the CRSF flight mode sensor as text (as readNative reads it), nil if there is none
+local function crsfModeText()
+  local mode = srcVal("mode", "crsf")
+  if mode ~= nil and type(mode) ~= "string" then
+    local src = findSource("mode", "crsf")
+    local ok, sv = pcall(function() return src:stringValue() end)
+    mode = (ok and type(sv) == "string" and sv ~= "" and tonumber(sv) == nil) and sv or nil
+  end
+  return mode
+end
+
 function T.wakeup(linkMode)
   local got = false
   lookupBudget = LOOKUPS_PER_WAKEUP
@@ -1297,6 +1344,8 @@ function T.wakeup(linkMode)
       if kind == "crsf" and slowPt() and now() - s.lastPt > FILL_AFTER_S and telemActive() ~= false
          and (lq == nil or lq > 0) then fillFromCrsf() end
       if kind == "crsf" and s.satsCapped and telemActive() ~= false and (lq == nil or lq > 0) then readSats() end
+      -- PX4 over mLRS (see px4FromText): the flight mode text, while 0x5001 says mode 0
+      if kind == "crsf" and (s.ptMode0 or s.px4) then px4FromText(crsfModeText()) end
     end
     -- ArduPilot sends no "ready to arm" flag. Not ready: a PreArm message in the last 35 s, or
     -- what telemetry shows directly (GPS without a 3D fix, EKF not happy, a failsafe). Ready only

@@ -613,7 +613,7 @@ def feed(pkts):
     wob = feed_n[0] % 2
     native_vals.update({'Rx Quality': 96, 'Rx RSSI1': -72 - wob, 'RSSI': 88 - wob, 'VFR': 98})
     if not NATIVE and not SPORT:
-        native_vals['Flight mode'] = 'FBWA' + ('' if st['armed'] else '*')   # ArduPilot's own CRSF mode text
+        native_vals['Flight mode'] = st.get('cfm') or ('FBWA' + ('' if st['armed'] else '*'))   # ArduPilot's own CRSF mode text
     if NATIVE:
         native_vals.update({'GPS1': st['lat'], 'GPS2': st['lon'], 'Altitude': st['alt'], 'VSpeed': st['vs'],
             'GPS speed': st['gs'] * 3.6, 'Yaw': st['yaw'], 'GPS satellites': st['sats'], 'Roll': st['roll'],
@@ -1818,6 +1818,29 @@ if not NATIVE:
     assert hear() == ['3843641'], 'status text %s' % played
     text('PreArm: GPS 1: Bad fix')
     assert hear() == [], 'unlisted text stays silent, got %s' % played
+    if not SPORT:
+        # PX4 over mLRS (mLRS issue #561): 0x5001 is always mode 0 (custom_mode + 1 = 1) and mLRS
+        # 1.5.01+ puts PX4's mode into the CRSF flight mode text. ArduPilot first: a mode change
+        # whose text arrives before its 0x5001 must not read as PX4.
+        st['mode'] = 0; st['cfm'] = 'MANU'
+        hear(15)
+        assert not Tm.s.px4 and Tm.s.mode == 'MANUAL', 'AP manual %s %s' % (Tm.s.px4, Tm.s.mode)
+        st['cfm'] = 'FBWA'; hear(5)                    # text 1 s ahead of 0x5001
+        st['mode'] = 5; hear(5)
+        assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (Tm.s.px4, Tm.s.mode)
+        st['mode'] = 0; st['cfm'] = 'POSI'
+        hear(15)
+        assert Tm.s.px4 and Tm.s.mode == 'POSITION', 'PX4 position %s %s' % (Tm.s.px4, Tm.s.mode)
+        st['cfm'] = 'MISS'; hear(3)
+        assert Tm.s.mode == 'MISSION', 'PX4 mission %s' % Tm.s.mode
+        st['cfm'] = 'RTL '; hear(3)
+        assert Tm.s.mode == 'RETURN', 'PX4 return %s' % Tm.s.mode
+        st['armed'] = False; st['cfm'] = 'LAND*'; hear(3)
+        assert Tm.s.mode == 'LAND' and Tm.s.armed is False, 'PX4 land disarmed %s %s' % (Tm.s.mode, Tm.s.armed)
+        st['armed'] = True; st['mode'] = 5; st.pop('cfm'); hear(5)
+        assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'back to ArduPilot %s %s' % (Tm.s.px4, Tm.s.mode)
+        print('PX4 mode over mLRS OK')
+        hear(15)                                       # let the mode callouts finish
     st['mah'] = 3800                               # 24 % of 5000
     assert hear() == ['bat25'], 'battery %s' % played
     st['mah'] = 3900

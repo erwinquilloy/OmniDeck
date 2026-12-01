@@ -1564,6 +1564,29 @@ if not NATIVE and not SPORT:
     st['armed'] = True
     step(0.2, 15)
 
+# PX4 over mLRS (mLRS issue #561): 0x5001 is always mode 0 (custom_mode + 1 = 1) and mLRS 1.5.01+
+# puts PX4's mode into the CRSF "FM" text. ArduPilot first: a mode change whose text arrives
+# before its 0x5001 must not read as PX4.
+if not NATIVE and not SPORT:
+    S = UIm.T.s
+    if 'FM' not in sensor_list: sensor_list.append('FM')
+    st['mode'] = 0; native['FM'] = 'MANU'; step(0.2, 15)
+    assert not S.px4 and S.mode == 'MANUAL', 'AP manual %s %s' % (S.px4, S.mode)
+    native['FM'] = 'FBWA'; step(0.2, 5)                  # text 1 s ahead of 0x5001
+    st['mode'] = 5; step(0.2, 5)
+    assert not S.px4 and S.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (S.px4, S.mode)
+    st['mode'] = 0; native['FM'] = 'POSI'; step(0.2, 15)
+    assert S.px4 and S.mode == 'POSITION', 'PX4 position %s %s' % (S.px4, S.mode)
+    native['FM'] = 'MISS'; step(0.2, 3)
+    assert S.mode == 'MISSION', 'PX4 mission %s' % S.mode
+    native['FM'] = 'RTL '; step(0.2, 3)
+    assert S.mode == 'RETURN', 'PX4 return %s' % S.mode
+    st['armed'] = False; native['FM'] = 'LAND*'; step(0.2, 3)
+    assert S.mode == 'LAND' and S.armed is False, 'PX4 land disarmed %s %s' % (S.mode, S.armed)
+    st['armed'] = True; st['mode'] = 5; native.pop('FM', None); step(0.2, 5)
+    assert not S.px4 and S.mode == 'FBWA', 'back to ArduPilot %s %s' % (S.px4, S.mode)
+    print('PX4 mode over mLRS OK')
+
 # ArduPilot over ELRS sends no 0x0800 in passthrough, only the native CRSF GPS frame: the
 # position must follow the "GPS" sensor (X20 + ELRS 2026-11-08: map kept the saved position)
 if not NATIVE and not SPORT:
