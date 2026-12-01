@@ -1,0 +1,69 @@
+# OmniDeck PARAMS page: the PX4 copter parameters it shows (px4_copter_default.txt)
+# Made from the PX4 1.17.0 parameter reference (tools/gen_px4_lists.py). An OmniDeck update replaces
+# this file. To change the list, copy it to px4_copter.txt in the same folder and edit that copy: add,
+# remove or reorder rows. OmniDeck uses px4_copter.txt when it is there, else this file.
+# EdgeTX: /WIDGETS/OmniDeck/   Ethos: /scripts/omnideck/   Restart the radio (or reselect the model)
+# after editing.
+#
+#   [GROUP]          the rows below go to this tab (max 14 tabs)
+#   [GROUP] flight   these rows may be changed in flight ("Params: edit in flight" = "Gains and trim")
+#   NAME | label | step | min | max | unit | options
+#                    only NAME is needed (16 characters at most). options: value:name pairs, e.g.
+#                    1:Hold,2:Return. Without min/max the wheel is not limited (PX4 checks nothing).
+# Lines starting with # are skipped. At most 100 rows; lines that can't be read are skipped (the
+# Sensor check page shows how many). Whole-number and decimal parameters are told apart by what
+# the aircraft reports, so a row works for either.
+
+[FLIGHT]
+MPC_XY_VEL_MAX | Max horiz speed | 0.5 | 0 | 20 | m/s
+MPC_XY_CRUISE | Cruise speed | 0.5 | 3 | 20 | m/s
+MPC_Z_VEL_MAX_UP | Max climb | 0.5 | 0.5 | 8 | m/s
+MPC_Z_VEL_MAX_DN | Max descent | 0.5 | 0.5 | 4 | m/s
+MPC_TILTMAX_AIR | Max tilt | 1 | 20 | 89 | deg
+MPC_MAN_TILT_MAX | Max tilt manual | 1 | 1 | 70 | deg
+MPC_MAN_Y_MAX | Max yaw rate | 5 | 0 | 400 | deg/s
+MPC_THR_HOVER | Hover throttle | 0.01 | 0.1 | 0.8
+
+[TAKEOFF/LAND]
+MIS_TAKEOFF_ALT | Takeoff alt | 0.5 | 0 |  | m
+MPC_TKO_SPEED | Takeoff speed | 0.1 | 1 | 5 | m/s
+MPC_LAND_SPEED | Land speed | 0.1 | 0.6 |  | m/s
+MPC_LAND_ALT1 | Slow down alt | 0.5 | 0 | 122 | m
+MPC_LAND_ALT2 | Land speed alt | 0.5 | 0 | 122 | m
+COM_DISARM_LAND | Disarm after land | 0.5 |  |  | s
+
+[RETURN]
+RTL_RETURN_ALT | Return alt | 1 | 0 |  | m
+RTL_DESCEND_ALT | Descend alt | 1 | 0 |  | m
+RTL_LAND_DELAY | Land delay | 1 | -1 |  | s
+RTL_TYPE | Return type |  |  |  |  | 0:Home or rally,1:Not home,2:Mission landing,3:Closest,4:Mission or reverse
+
+[FAILSAFE]
+COM_RC_LOSS_T | RC loss time | 0.5 | 0 | 35 | s
+NAV_RCL_ACT | RC loss action |  | 1 | 6 |  | 1:Hold,2:Return,3:Land,5:Terminate,6:Disarm
+COM_DL_LOSS_T | Data loss time | 1 | 5 | 300 | s
+NAV_DLL_ACT | Data loss action |  | 0 | 6 |  | 0:Disabled,1:Hold,2:Return,3:Land,5:Terminate,6:Disarm
+COM_LOW_BAT_ACT | Low battery action |  |  |  |  | 0:Warning,2:Land,3:Return then land
+GF_ACTION | Geofence action |  | 0 | 5 |  | 0:None,1:Warning,2:Hold,3:Return,4:Terminate,5:Land
+GF_MAX_HOR_DIST | Fence max dist | 10 | 0 | 10000 | m
+GF_MAX_VER_DIST | Fence max alt | 5 | 0 | 10000 | m
+
+[BATTERY]
+BAT_LOW_THR | Low level | 0.01 | 0.12 | 0.5
+BAT_CRIT_THR | Critical level | 0.01 | 0.05 | 0.5
+BAT_EMERGEN_THR | Emergency level | 0.01 | 0.03 | 0.5
+
+[RATE PID] flight
+MC_ROLLRATE_P | Roll rate P | 0.005 | 0.01 | 0.5
+MC_ROLLRATE_I | Roll rate I | 0.005 | 0
+MC_ROLLRATE_D | Roll rate D | 0.0005 | 0 | 0.01
+MC_PITCHRATE_P | Pitch rate P | 0.005 | 0.01 | 0.6
+MC_PITCHRATE_I | Pitch rate I | 0.005 | 0
+MC_PITCHRATE_D | Pitch rate D | 0.0005 | 0
+MC_YAWRATE_P | Yaw rate P | 0.01 | 0 | 0.6
+MC_YAWRATE_I | Yaw rate I | 0.01 | 0
+
+[ATTITUDE] flight
+MC_ROLL_P | Roll P | 0.1 | 0 | 12
+MC_PITCH_P | Pitch P | 0.1 | 0 | 12
+MC_YAW_P | Yaw P | 0.1 | 0 | 5
