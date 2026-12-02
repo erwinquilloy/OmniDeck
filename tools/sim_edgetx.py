@@ -1699,6 +1699,78 @@ if _PX4 and not NATIVE and not SPORT:
     st['armed'] = True
     wd.page = 1; step(0.2, 5)
 
+# ---- ArduCopter / Rover PARAMS (OD_AP_VEHICLE=copter|heli|rover|boat, with --sport): the MAV_TYPE in
+# the passthrough changes, the page loads cplist.lua / rplist.lua (the file in one update, params.txt
+# in the next) and reads every tab: the whole widget, under the real per-update limit.
+_APV = os.environ.get('OD_AP_VEHICLE', '')
+if _APV and SPORT and not NATIVE:
+    import re as _re
+    _vt = {'copter': 2, 'heli': 4, 'rover': 10, 'boat': 11}[_APV]
+    _lf = 'rplist.lua' if _vt in (10, 11) else 'cplist.lua'
+    _src = open(os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck', _lf), encoding='utf-8').read()
+    _rows = _re.findall(r'^  \{ "[^"]+", "([A-Z0-9_]+)", "[^"]*", "[^"]*", (-?[0-9.]+), (-?[0-9.]+)', _src, _re.M)
+    _absent = 'ACRO_RP_RATE' if _vt not in (10, 11) else 'WP_PIVOT_ANGLE'
+    for _n, _mn, _mx in _rows:
+        _ap.p.pop(_n, None)
+        if _n != _absent: _ap.p[_n] = (float(_mn) + float(_mx)) / 2 if _n != 'ARMING_SKIPCHK' else 0.0
+    G.sportTelemetryPush = _push
+    def _apstep(dt=0.1, n=1):
+        for _ in range(n):
+            _ap_pump(); step(dt)
+    st['armed'] = False
+    _apstep(0.2, 15)
+    st['frame'] = _vt
+    _apstep(0.2, 10)
+    assert UIm.T.s.frame == _vt, ('MAV_TYPE in the telemetry', UIm.T.s.frame)
+    wd.page = 6; frame()
+    _findAV = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PR = None
+    _first = _rows[0][0]
+    for _ in range(200):
+        _apstep(0.1)
+        _PR = _PR or _findAV(UIm) or _findAV(widget_def)
+        if _PR is not None and _PR._list()[1][2] == _first and not _PR._blocked(UIm.T.s): break
+    assert _PR is not None and _PR._list()[1][2] == _first, ('%s list loaded' % _APV, _PR and _PR._list()[1][2], _PR and _PR._blocked(UIm.T.s))
+    render('etx_ap_%s_tabs.png' % _APV, 6)
+    _tabs = []
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        _t = _PR._hi()
+        if _t in _tabs: break
+        _tabs.append(_t)
+        frame(G.EVT_VIRTUAL_ENTER)
+        _tr = [_PR._list()[i][2] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][1] == _t]
+        for _ in range(600):
+            _apstep(0.1)
+            if all(_PR.valueOf(n) is not None for n in _tr): break
+        assert all(_PR.valueOf(n) is not None for n in _tr), ('tab read', _APV, _t, [n for n in _tr if _PR.valueOf(n) is None], _PR.debug())
+        _bad = [n for n in _tr if (_PR.valueOf(n) is False) != (n not in _ap.p)
+                or (n in _ap.p and abs(_PR.valueOf(n) - _ap.p[n]) > 1e-4 * max(1, abs(_ap.p[n])))]
+        assert not _bad, ('values as ArduPilot has them', _t, _bad)
+        if len(_tabs) == 1: render('etx_ap_%s_rows.png' % _APV, 6)
+        frame(G.EVT_VIRTUAL_EXIT)
+        frame(G.EVT_VIRTUAL_NEXT)
+    _want = {'copter': 7, 'heli': 7, 'rover': 7, 'boat': 7}[_APV]
+    assert len(_tabs) >= _want, ('tabs', _tabs)
+    print('ArduPilot %s PARAMS (whole widget, S.Port): %s, %d tabs read, %s n/a' % (_APV, _lf, len(_tabs), _absent))
+    for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+    st['frame'] = 1
+    st['armed'] = True
+    wd.page = 1; _apstep(0.2, 5)
+
 
 # ArduPilot over ELRS sends no 0x0800 in passthrough, only the native CRSF GPS frame: the
 # position must follow the "GPS" sensor (X20 + ELRS 2026-11-08: map kept the saved position)

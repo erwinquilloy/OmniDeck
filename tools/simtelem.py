@@ -85,7 +85,7 @@ def packets(st):
     a = round((st['roll'] * 100 + 18000) * 0.05) & 0x7FF
     a |= (round((st['pitch'] * 100 + 9000) * 0.05) & 0x3FF) << 11
     out.append((0x5006, a))
-    out.append((0x5007, (1 << 24) | 1))            # frame type: fixed wing
+    out.append((0x5007, (1 << 24) | st.get('frame', 1)))   # frame type (MAV_TYPE): fixed wing unless a test says
     out.append((0x5007, (4 << 24) | 5000))         # battery capacity
     wind = prep_number(round(st['wdir'] / 3), 2, 0) | (prep_number(round(st['wspd'] * 10), 2, 1) << 7)
     out.append((0x500C, wind))

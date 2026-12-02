@@ -292,9 +292,10 @@ local MAX_EXTRA, MAX_GROUPS = 100, 14
 P.extra = { file = false, added = 0, skipped = 0, badLine = nil }
 local function trim(x) return (string.match(x, "^%s*(.-)%s*$")) end
 
-local function parseExtra(text)
+local function parseExtra(text, L)
+  L = L or LIST
   local known, tabs, nTabs = {}, {}, 0
-  for _, r in ipairs(LIST) do
+  for _, r in ipairs(L) do
     known[r[2]] = true
     if not tabs[r[1]] then tabs[r[1]] = true nTabs = nTabs + 1 end
   end
@@ -333,7 +334,7 @@ local function parseExtra(text)
             dec = 0
             while dec < 6 and math.abs(step * 10 ^ dec - floor(step * 10 ^ dec + 0.5)) > 1e-6 do dec = dec + 1 end
           end
-          LIST[#LIST + 1] = { g, name, (f[2] and f[2] ~= "") and f[2] or name, "", nil, nil, step, dec, nil,
+          L[#L + 1] = { g, name, (f[2] and f[2] ~= "") and f[2] or name, "", nil, nil, step, dec, nil,
                               string.sub(name, 1, 2) == "Q_" and "q" or nil, free = true, fl = curFlight or nil }
           known[name] = true
           X.added = X.added + 1
@@ -540,6 +541,12 @@ local function gotValue(name, v, bytes, same, row)
     for _, r in ipairs(LIST) do if r[2] == name then if r.free then autoStep(r, v) end break end end
   end
   vals[name], vbytes[name] = v, bytes
+  local t0 = P.DG.t0[name]
+  if t0 then
+    local D, dt = P.DG, os.clock() - t0
+    D.t0[name], D.n, D.sum, D.last = nil, D.n + 1, D.sum + dt, dt
+    if dt > D.max then D.max = dt end
+  end
   LOST.n[name], LOST.at[name], LOST.gone[name] = nil, nil, nil
   if name == "Q_ENABLE" then qOn = v >= 1 rebuild() end
   if pend and pend.name == name then
@@ -748,6 +755,7 @@ local naAt = {}     -- when a row became n/a (or was last asked again, mLRS)
 local readReqMsp = nil   -- the MSP link's read (INAV), set below
 local function readReq(name)
   if link == "MSP" then readReqMsp(name) return end
+  P.DG.t0[name] = P.DG.t0[name] or os.clock()
   -- an n/a row asked again (mLRS, every 30 s) gets one try, so it never holds up a save for long
   local again = vals[name] == false
   pend = { name = name, tries = (again and link == "MAVLINK" and 3) or (again and link == "CRSF" and READ_TRIES - 1) or 0 }
@@ -1287,7 +1295,8 @@ local bitCur = 1
 local saveReq = nil
 local msgAt = 0
 
-function P.init(telem, list, extraPath, ilist, bfLoad)
+function P.init(telem, list, extraPath, ilist, bfLoad, apLoad)
+  P.AV.load = apLoad
   T, LIST = telem, list
   APLIST, ILIST, BFX.load = list, ilist, bfLoad
   T.onMavlite = P.onCrsf   -- telem.lua reads the CRSF queue and hands MAVlite replies here
@@ -1303,9 +1312,11 @@ function P.init(telem, list, extraPath, ilist, bfLoad)
       end
       pcall(f.close, f)
       P.extra.file = true
-      parseExtra(table.concat(lines, "\n"))
+      P.AV.text = table.concat(lines, "\n")
+      parseExtra(P.AV.text)
     end
   end
+  if APLIST then APLIST.x = P.extra end
   rebuild()
 end
 
@@ -1330,7 +1341,8 @@ function P.reset()
   IN.dirty, IN.storeReq, IN.stored, mspViaNow, mLast, BR.path = false, false, nil, nil, nil, nil
   IN.bfapi, IN.rprof, IN.rtype, BFX.blk, IN.bfErr = nil, nil, nil, {}, nil
   IN.armed, IN.armedAt, IN.statusAt = nil, nil, -10
-  if APLIST then LIST = APLIST end
+  if APLIST then LIST = APLIST P.extra = APLIST.x or P.extra end
+  P.AV.at = nil
   if LIST then rebuild() end
 end
 
@@ -1366,6 +1378,14 @@ local function blocked(s)
     return "Parameters need S.Port, F.Port, ELRS or Crossfire", "This link: " .. tostring(s.link or "none")
   end
   if T.alive() == false then return "No telemetry", "" end
+  -- (no link picked yet, or the bridge before its HEARTBEAT: that wait comes first; PX4 has its own lists)
+  if link and not (link == "MAVLINK" and (MV.ap == 12 or not MV.found)) then
+    local k = P.AV.kind(s)
+    if k and P.AV.err[k] then
+      return (k == "rover" and "Rover" or "ArduCopter") .. " parameter list did not load", P.AV.FILE[k] .. ": " .. P.AV.err[k]
+    end
+    if P.AV.wait(s) then return "Reading the vehicle type", "ArduPilot sends it with the telemetry every few seconds." end
+  end
   if quietAt then
     if link == "MAVLINK" then
       return "The flight controller doesn't answer", "mLRS cbridge: MAVLink arrives, but no parameter answers yet."
@@ -1476,6 +1496,51 @@ local function missionNext(s, now)
   return false
 end
 
+-- ArduPilot vehicle lists: plist.lua for planes and VTOLs (and anything else: 1.0.0's list),
+-- cplist.lua for copters and helicopters, rplist.lua for rovers and boats, by the MAV_TYPE ArduPilot
+-- sends in the telemetry (0x5007, s.frame). A list is loaded only when that vehicle shows up: the
+-- file in one update, params.txt's rows into it in the next (each well inside the CPU limit).
+P.AV = { L = {}, err = {}, at = nil, text = nil,
+         FILE = { copter = "cplist.lua", rover = "rplist.lua" },
+         COPTER = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true } }
+function P.AV.kind(s)
+  local vt = s.frame or (MV.found and MV.ap ~= 12 and MV.vtype) or nil
+  if vt == nil then return nil end
+  if P.AV.COPTER[vt] then return "copter" end
+  if vt == 10 or vt == 11 then return "rover" end
+  return "plane"
+end
+-- true while the vehicle type isn't known yet (6 s at most, then the plane list)
+function P.AV.wait(s)
+  if P.AV.kind(s) then return false end
+  P.AV.at = P.AV.at or os.clock()
+  return os.clock() - P.AV.at < 6
+end
+-- the list for this vehicle; nil while waiting or loading, or when it failed (blocked() says so)
+function P.AV.want(s)
+  local A = P.AV
+  local kind = A.kind(s)
+  if not kind then
+    if A.wait(s) then return nil end
+    kind = "plane"
+  end
+  if kind == "plane" then return APLIST end
+  local l = A.L[kind]
+  if l and l.x then return l end
+  if A.err[kind] then return nil end
+  if not l then
+    local ok, m = pcall(A.load, kind)
+    if not ok or type(m) ~= "table" then A.err[kind] = tostring(m) return nil end
+    A.L[kind] = m
+    return nil
+  end
+  local keep = P.extra
+  P.extra = { file = keep.file, added = 0, skipped = 0, badLine = nil }
+  if A.text then parseExtra(A.text, l) end
+  l.x, P.extra = P.extra, keep
+  return l
+end
+
 local function service(s, pageOpen)
   if quietAt and os.clock() - quietAt >= QUIET_RETRY_S then quietAt, silent = nil, 0 end
   if blocked(s) then
@@ -1525,6 +1590,21 @@ local function service(s, pageOpen)
     pushOne()
     if #out == 0 and pend then pend.at = now end
     return
+  end
+  if pageOpen and link ~= "MSP" and not (link == "MAVLINK" and MV.ap == 12) then
+    local want = P.AV.want(s)
+    if not want then return end
+    if LIST ~= want then
+      LIST = want
+      -- only the plane list has Q_ rows: Q_ENABLE is asked for it alone
+      vals, vbytes, edit = {}, {}, nil
+      if want == APLIST then qOn = nil else qOn = false end
+      P.extra = want.x or P.extra
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      out, pend = {}, nil
+      rebuild()
+      return
+    end
   end
   if link == "MSP" then
     if pend and pend.m then
@@ -1617,6 +1697,7 @@ local function service(s, pageOpen)
     if not pend.set and failedText(s, name) then
       answered, silent = true, 0
       vals[name], pend, naAt[name], LOST.gone[name] = false, nil, os.clock(), true
+      P.DG.t0[name] = nil
       if name == "Q_ENABLE" then qOn = false rebuild() end
       return
     end
@@ -1659,10 +1740,12 @@ local function service(s, pageOpen)
         return
       end
       vals[name], pend, naAt[name] = false, nil, os.clock()
-      if gone then LOST.gone[name] = true end
+      if gone then LOST.gone[name] = true else P.DG.na = P.DG.na + 1 end
+      P.DG.t0[name] = nil
       if name == "Q_ENABLE" then qOn = false rebuild() end
     else
       pend.at = nil
+      if link ~= "MSP" then P.DG.again = P.DG.again + 1 end
       if link == "MSP" then mspRepeat() else send(REQ_READ, nameBytes(name, {})) end
     end
     return
@@ -2268,6 +2351,7 @@ end
 function P.editing() return edit ~= nil end
 function P.phase() return phase end
 function P.valueOf(name) return vals[name] end   -- test harness
+function P._blocked(s) return blocked(s) end   -- test harness
 function P._draft() return draft, editBase, edit and edit[2] end
 function P._tab() return curGroup() end   -- test harness
 function P._list() return LIST end   -- test harness
@@ -2291,6 +2375,15 @@ function P.missionDebug()
   if MS.state == "items" then return string.format("mission: %d/%d", MS.next - 1, MS.last) end
   if MS.state == "done" then return string.format("mission: %d items", #MS.items) end
   return "mission: " .. MS.state
+end
+-- parameter answer times for the sensor check page (ArduPilot links): from the first ask of a row
+-- to its value, the asks repeated after a timeout, and the rows given up as n/a
+P.DG = { t0 = {}, n = 0, sum = 0, max = 0, last = 0, again = 0, na = 0 }
+function P.answerDiag()
+  local D = P.DG
+  if D.n == 0 and D.again == 0 then return nil end
+  return string.format("Param answers: %d  avg %.1f s  max %.1f s  last %.1f s  asked again %d  n/a %d",
+    D.n, D.n > 0 and D.sum / D.n or 0, D.max, D.last, D.again, D.na)
 end
 function P.debug()
   local md = P.missionDebug()

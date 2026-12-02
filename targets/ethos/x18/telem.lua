@@ -440,6 +440,21 @@ end
 -- Passed to params.lua (T.onMavEnv) as (chunk, size, data...), which speaks MAVLink through it for
 -- the PARAMS page and the ArduPilot mission; nothing else reads it.
 -- T.bridgeAt: when the last one came (os.clock), so params.lua knows the bridge is on.
+-- mLRS bridge diagnostics (sensor check page): bytes and frames per second over the last 5 s or more;
+-- EdgeTX also counts the frames its queue of 16 had to drop (OD_ENVDROP, etx.lua)
+T.BD = { t0 = nil, b0 = 0, n0 = 0, bps = nil, fps = nil }
+function T.bridgeDiag()
+  local B, t = T.BD, now()
+  if not B.t0 then B.t0, B.b0, B.n0 = t, T.bridgeBytes or 0, T.bridgeN or 0 end
+  if t - B.t0 >= 5 then
+    B.bps = ((T.bridgeBytes or 0) - B.b0) / (t - B.t0)
+    B.fps = ((T.bridgeN or 0) - B.n0) / (t - B.t0)
+    B.t0, B.b0, B.n0 = t, T.bridgeBytes or 0, T.bridgeN or 0
+  end
+  local drop = OD_ENVDROP and OD_ENVDROP() or nil
+  return string.format("mLRS bridge in: %s  %s%s", B.bps and string.format("%.0f B/s", B.bps) or "measuring (5 s)",
+    B.fps and string.format("%.1f frames/s", B.fps) or "", drop and ("  dropped " .. drop) or "")
+end
 T.bridgeAt, T.bridgeN = nil, 0
 function T.envFrame(cmd, data)
   if cmd == 0x82 then
@@ -449,6 +464,7 @@ function T.envFrame(cmd, data)
     data = d
   elseif cmd ~= 0xAA then return end
   T.bridgeAt, T.bridgeN = now(), T.bridgeN + 1
+  T.bridgeBytes = (T.bridgeBytes or 0) + #data
   if T.onMavEnv then T.onMavEnv(data) end
 end
 -- Ethos: a reader of its own, as mspclient.lua has. Each crsf.getSensor() object gets every frame,

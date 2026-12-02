@@ -40,7 +40,7 @@ T = L.eval('''function(push) local T = {}
 P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
 LIST = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
 P.init(T, LIST)
-S = L.eval('{ fc = "ArduPilot", link = "CRSF", armed = false, msgs = {}, homeLat = -35.36, homeLon = 149.16 }')
+S = L.eval('{ fc = "ArduPilot", frame = 1, link = "CRSF", armed = false, msgs = {}, homeLat = -35.36, homeLon = 149.16 }')
 
 fails = []
 def check(what, cond):
@@ -223,6 +223,11 @@ run(5, page=False)
 check('armed: "Refused: aircraft armed", nothing sent (%s)' % P.sendState.msg,
       P.sendState.state == 'failed' and 'armed' in P.sendState.msg and ap.mission == before)
 S.armed = False
+
+# 6 sensor check page: how long the parameter answers took over the bridge
+a = P.answerDiag()
+print('  ', a)
+check('answer times on the check page (%s)' % a, a is not None and a.startswith('Param answers: ') and int(a.split()[2]) > 0)
 
 print('%s %s: %d failed' % (target, 'lua54' if LUA54 else 'lua52', len(fails)))
 sys.exit(1 if fails else 0)

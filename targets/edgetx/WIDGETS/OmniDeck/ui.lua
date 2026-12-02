@@ -60,7 +60,8 @@ local function params()
       local m = need("params.lua")
       -- bfplist.lua: loaded by params.lua only when the flight controller is Betaflight
       m.init(T, need("plist.lua"), (OD_ROOT or "/scripts/omnideck/") .. "params.txt", need("iplist.lua"),
-        function() return need("bfplist.lua") end)
+        function() return need("bfplist.lua") end,
+        function(kind) return need(kind == "rover" and "rplist.lua" or "cplist.lua") end)
       m.onMission = MI.setAp   -- ArduPilot mission download (Stratos firmware) -> the map
       return m
     end)
@@ -1115,6 +1116,14 @@ local function pageCheck(w, W, H, s, u)
   if PR then
     lcd.color(COL.home)
     lcd.drawText(4, y, PR.debug())   -- includes "mission: …" when the download is on
+    y = y + th
+    local a = PR.answerDiag and PR.answerDiag()
+    if a then lcd.drawText(4, y, a) y = y + th end
+  end
+  -- mLRS cbridge: what arrives over the bridge (the whole MAVLink stream) and what was dropped
+  if T.bridgeDiag and (T.bridgeN or 0) > 0 then
+    lcd.color(COL.home)
+    lcd.drawText(4, y, T.bridgeDiag())
     y = y + th
   end
   -- INAV mission download: what the flight controller reported and what arrived

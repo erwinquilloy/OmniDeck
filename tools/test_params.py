@@ -42,7 +42,7 @@ T = L.eval('''function() local T = {}
 P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
 LIST = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
 P.init(T, LIST)
-S = L.eval('{ fc = "ArduPilot", link = "S.Port", armed = false, msgs = {} }')
+S = L.eval('{ fc = "ArduPilot", frame = 1, link = "S.Port", armed = false, msgs = {} }')
 
 fails = []
 def check(what, cond):
@@ -416,7 +416,7 @@ G.crsf = L.eval('function(push, count) local sn = { pushFrame = function(self, c
 P3 = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
 LIST3 = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
 P3.init(T, LIST3, None)
-SC = L.eval('{ fc = "ArduPilot", link = "CRSF", armed = false, msgs = {} }')
+SC = L.eval('{ fc = "ArduPilot", frame = 1, link = "CRSF", armed = false, msgs = {} }')
 def runc(sec, dt=0.05):
     for _ in range(int(sec / dt)):
         state['t'] += dt
@@ -481,7 +481,7 @@ for transport in ('sport', 'crsf'):
     got = []
     Pm.onMission = lambda lst: got.append(None if lst is None else [dict(lst[i]) for i in range(1, len(lst) + 1)])
     Pm.missionOn = True
-    Sm = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
+    Sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
     def runm(sec, dt=0.05, page=False):
         for _ in range(int(sec / dt)):
             state['t'] += dt
@@ -527,7 +527,7 @@ for transport in ('sport', 'crsf'):
     Pm = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     Pm.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()), None)
     Pm.missionOn = True
-    Sm = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
+    Sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
     def runm(sec, dt=0.05):
         for _ in range(int(sec / dt)):
             state['t'] += dt
@@ -562,7 +562,7 @@ for transport in ('sport', 'crsf'):
     Pm = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     Pm.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()), None)
     Pm.missionOn = True
-    Sm = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
+    Sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
     def runm(sec, dt=0.05):
         for _ in range(int(sec / dt)):
             state['t'] += dt
@@ -592,7 +592,7 @@ def _lossy_run(transport):
     ap.p['Q_ENABLE'] = 1.0
     Px = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     Px.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()))
-    Sx = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('CRSF' if transport == 'crsf' else 'S.Port'))
+    Sx = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('CRSF' if transport == 'crsf' else 'S.Port'))
     def runx(sec, dt=0.05):
         for _ in range(int(sec / dt)):
             state['t'] += dt
