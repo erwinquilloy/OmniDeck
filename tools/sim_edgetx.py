@@ -1587,6 +1587,119 @@ if not NATIVE and not SPORT:
     assert not S.px4 and S.mode == 'FBWA', 'back to ArduPilot %s %s' % (S.px4, S.mode)
     print('PX4 mode over mLRS OK')
 
+# ---- PX4 PARAMS over the mLRS bridge (OD_PX4=copter|plane|vtol): mLRS sends its passthrough (the
+# usual feed) plus the aircraft's MAVLink in 0x82 bridge frames; tools/fake_px4.py answers as PX4 1.17.
+# The whole widget runs under the CPU limit; the list loads a few lines per update.
+_PX4 = os.environ.get('OD_PX4', '')
+if _PX4 and not NATIVE and not SPORT:
+    from fake_px4 import FakePX4
+    _px = FakePX4({'copter': 2, 'plane': 1, 'vtol': 22}[_PX4])
+    _pl = lambda t: [int(t[k]) for k in range(1, len(t) + 1)] if not isinstance(t, (list, tuple)) else list(t)
+    _pxerr = []
+    def _pxpush(cmd=None, data=None):
+        if cmd is None: return True              # EdgeTX: no arguments = "ready to send?"
+        try:
+            if int(cmd) in (0x81, 0xAA): _px.from_radio(int(cmd), _pl(data))
+        except Exception as _e:
+            _pxerr.append(repr(_e)[:200]); raise
+        return True
+    G.crossfireTelemetryPush = _pxpush
+    _feed0 = feed
+    def feed():
+        _feed0()
+        _px.tick(sim_time[0])
+        for _c, _f in _px.frames(): crsf_q.append((_c, _f))
+    st['armed'] = False
+    step(0.2, 15)                 # the disarm opens the flight summary (sumAuto); then the PARAMS page
+    wd.page = 6; frame()
+    _findPX = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PR = None
+    for _ in range(200):
+        step(0.1)
+        _PR = _PR or _findPX(UIm) or _findPX(widget_def)
+        if _PR is not None and _PR.mav.ap == 12 and _PR._list()[1][2] == {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4] and not _PR._blocked(UIm.T.s): break
+    assert _PR is not None, 'params module'
+    _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]
+    assert _PR.mav.ap == 12 and _PR._list()[1][2] == _first, ('PX4 list loaded', _PR.mav.ap, _PR._list()[1][2], _PR._blocked(UIm.T.s))
+    render('etx_px4_%s_tabs.png' % _PX4, 6)
+    # every tab: open it, wait for its rows (the full widget, the real per-update limit)
+    _tabs = []
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        _t = _PR._hi()
+        if _t in _tabs: break
+        _tabs.append(_t)
+        frame(G.EVT_VIRTUAL_ENTER)
+        _rows = [_PR._list()[i][2] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][1] == _t]
+        for _ in range(400):
+            step(0.1)
+            if all(_PR.valueOf(n) is not None for n in _rows): break
+        assert all(_PR.valueOf(n) is not None for n in _rows), ('tab read', _t, [n for n in _rows if _PR.valueOf(n) is None], _PR.debug(), _PR.debugCore(), 'state', _PR._state(), 'page', wd.page, 'hi', _PR._hi(), 'focus', _PR._focus(), 'frames_in', _px.frames_in, 'err', _pxerr[:3], 'sets', _px.sets, 'stats', _PR.stats.tx, _PR.stats.rx, _PR.stats.bad, 'q', len(crsf_q))
+        _bad = [n for n in _rows if abs(_PR.valueOf(n) - _px.px[n][1]) > 1e-4 * max(1, abs(_px.px[n][1]))]
+        assert not _bad, ('values as PX4 has them', _t, _bad)
+        if len(_tabs) == 1: render('etx_px4_%s_rows.png' % _PX4, 6)
+        frame(G.EVT_VIRTUAL_EXIT)
+        frame(G.EVT_VIRTUAL_NEXT)
+    # editors: an option row (gaps), a one-sided range, a ranged number; each drawn, then closed
+    def _editor(name, png):
+        for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+        wd.page = 6; frame()
+        _tab = next(_PR._list()[i][1] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][2] == name)
+        for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+        for _ in range(20):
+            if _PR._hi() == _tab: break
+            frame(G.EVT_VIRTUAL_NEXT)
+        frame(G.EVT_VIRTUAL_ENTER)
+        for _ in range(60):
+            if _PR._row() == name: break
+            frame(G.EVT_VIRTUAL_NEXT)
+        frame(G.EVT_VIRTUAL_ENTER); step(0.5)
+        assert _PR.editing(), ('editor open', name)
+        render(png, 6)
+        frame(G.EVT_VIRTUAL_EXIT); frame(G.EVT_VIRTUAL_EXIT)
+    _editor('NAV_RCL_ACT', 'etx_px4_%s_edit_option.png' % _PX4)
+    _editor('RTL_RETURN_ALT', 'etx_px4_%s_edit_minonly.png' % _PX4)
+    _editor('BAT_LOW_THR', 'etx_px4_%s_edit_range.png' % _PX4)
+    # a save through the whole widget: NAV_RCL_ACT 2 -> 3, INT32 to the aircraft
+    _px.px['NAV_RCL_ACT'] = (6, 2)
+    for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+    _tab = next(_PR._list()[i][1] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][2] == 'NAV_RCL_ACT')
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        if _PR._hi() == _tab: break
+        frame(G.EVT_VIRTUAL_NEXT)
+    frame(G.EVT_VIRTUAL_ENTER)
+    for _ in range(60):
+        if _PR._row() == 'NAV_RCL_ACT': break
+        frame(G.EVT_VIRTUAL_NEXT)
+    step(2)
+    frame(G.EVT_VIRTUAL_ENTER); step(0.5); frame(G.EVT_VIRTUAL_NEXT); frame(G.EVT_VIRTUAL_ENTER)
+    for _ in range(60):
+        step(0.1)
+        if _PR.phase() == 'Saved and verified': break
+    assert _px.px['NAV_RCL_ACT'] == (6, 3) and not _px.refused and _PR.phase() == 'Saved and verified', (_px.px['NAV_RCL_ACT'], _px.refused, _PR.phase())
+    render('etx_px4_%s_saved.png' % _PX4, 6)
+    frame(G.EVT_VIRTUAL_EXIT); frame(G.EVT_VIRTUAL_EXIT)
+    print('PX4 %s PARAMS over mLRS (whole widget): %d tabs read, option save INT32 OK' % (_PX4, len(_tabs)))
+    feed = _feed0
+    G.crossfireTelemetryPush = lambda cmd, data: True
+    st['armed'] = True
+    wd.page = 1; step(0.2, 5)
+
+
 # ArduPilot over ELRS sends no 0x0800 in passthrough, only the native CRSF GPS frame: the
 # position must follow the "GPS" sensor (X20 + ELRS 2026-11-08: map kept the saved position)
 if not NATIVE and not SPORT:

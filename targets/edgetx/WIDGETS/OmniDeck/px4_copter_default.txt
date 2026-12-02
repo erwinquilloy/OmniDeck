@@ -24,7 +24,7 @@ MPC_MAN_TILT_MAX | Max tilt manual | 1 | 1 | 70 | deg
 MPC_MAN_Y_MAX | Max yaw rate | 5 | 0 | 400 | deg/s
 MPC_THR_HOVER | Hover throttle | 0.01 | 0.1 | 0.8
 
-[TAKEOFF/LAND]
+[TKO/LAND]
 MIS_TAKEOFF_ALT | Takeoff alt | 0.5 | 0 |  | m
 MPC_TKO_SPEED | Takeoff speed | 0.1 | 1 | 5 | m/s
 MPC_LAND_SPEED | Land speed | 0.1 | 0.6 |  | m/s

@@ -29,7 +29,7 @@ PICKS = {
             ('MPC_MAN_Y_MAX', 'Max yaw rate', 5),
             ('MPC_THR_HOVER', 'Hover throttle', 0.01),
         ]),
-        ('TAKEOFF/LAND', False, [
+        ('TKO/LAND', False, [
             ('MIS_TAKEOFF_ALT', 'Takeoff alt', 0.5),
             ('MPC_TKO_SPEED', 'Takeoff speed', 0.1),
             ('MPC_LAND_SPEED', 'Land speed', 0.1),

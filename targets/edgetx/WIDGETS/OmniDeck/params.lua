@@ -32,6 +32,13 @@ local T = nil
 local LIST = nil                 -- plist.lua rows
 local vis, groups = {}, {}       -- rows shown (Q rows only with Q_ENABLE 1), their groups in order
 local vals, vbytes = {}, {}      -- name -> value (false = the FC doesn't have it), its 4 bytes
+-- PX4 (over the mLRS bridge only): the type each parameter reported (6 INT32, 9 REAL32). PX4 sends a
+-- whole number's 4 bytes as they are in the float field (PARAM_ENCODE_BYTEWISE) and refuses a
+-- PARAM_SET whose type isn't the parameter's (mavlink_parameters.cpp), so ints are converted at the
+-- MAVLink edge and the page keeps working with float bytes as for ArduPilot
+-- PX.TYPE: name -> type; PX.dir: folder of the PX4 list files; PX.L: loaded lists by kind. One table
+-- (params.lua is near Lua's 200-locals limit), its helpers below
+local PX = { TYPE = {}, dir = nil, L = {} }
 
 -- ---------------------------------------------------------------- float32 <-> bytes
 -- byte by byte, so every step stays below 2^24 (exact even where Lua numbers are 32-bit floats)
@@ -59,6 +66,19 @@ local function b2f(b0, b1, b2, b3)
   return sign * (1 + frac / 8388608) * 2 ^ (be - 127)
 end
 P._f2b, P._b2f = f2b, b2f   -- test harness
+-- int32 <-> bytes (two's complement, little endian); a negative is built from its complement so
+-- -1 and the like stay exact where Lua numbers are 32-bit floats
+function PX.i2b(v)
+  v = floor(v + 0.5)
+  if v >= 0 then return { v % 256, floor(v / 256) % 256, floor(v / 65536) % 256, floor(v / 16777216) % 256 } end
+  local n = -v - 1
+  return { 255 - n % 256, 255 - floor(n / 256) % 256, 255 - floor(n / 65536) % 256, 255 - floor(n / 16777216) % 256 }
+end
+function PX.b2i(b0, b1, b2, b3)
+  if b3 < 128 then return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216 end
+  return -((255 - b0) + (255 - b1) * 256 + (255 - b2) * 65536 + (255 - b3) * 16777216) - 1
+end
+P._i2b, P._b2i = PX.i2b, PX.b2i   -- test harness
 
 -- ---------------------------------------------------------------- MAVlite transport
 local tx, rx, link = nil, nil, nil
@@ -160,9 +180,12 @@ end
 local function mavFromLite(msgid, pl)
   if msgid == 20 then           -- PARAM_REQUEST_READ: index -1, target, name[16]
     mavSend(20, name16(string.char((table.unpack or unpack)(pl)), { 0xFF, 0xFF, MV.sys, MV.comp }))
-  elseif msgid == 23 then       -- PARAM_SET: value, target, name[16], type REAL32
-    local t = name16(string.char((table.unpack or unpack)(pl, 5)), { pl[1], pl[2], pl[3], pl[4], MV.sys, MV.comp })
-    t[#t + 1] = 9
+  elseif msgid == 23 then       -- PARAM_SET: value, target, name[16], type REAL32 (PX4 ints: INT32)
+    local name = string.char((table.unpack or unpack)(pl, 5))
+    local v, ty = { pl[1], pl[2], pl[3], pl[4] }, 9
+    if MV.ap == 12 and PX.TYPE[name] == 6 then v, ty = PX.i2b(b2f(pl[1], pl[2], pl[3], pl[4])), 6 end
+    local t = name16(name, { v[1], v[2], v[3], v[4], MV.sys, MV.comp })
+    t[#t + 1] = ty
     mavSend(23, t)
   elseif msgid == 43 then       -- MISSION_REQUEST_LIST: target, mission type 0
     mavSend(43, { MV.sys, MV.comp, 0 })
@@ -345,6 +368,155 @@ local function autoStep(r, v)
   r[7], r[8] = 10 ^ e, math.max(0, -e)
 end
 
+-- ---------------------------------------------------------------- PX4 lists (px4_*.txt)
+--[[
+  The whole PX4 list comes from a text file (tools/gen_px4_lists.py makes the defaults from PX4's
+  parameter reference): px4_copter.txt / px4_plane.txt when the pilot made one, else the shipped
+  px4_copter_default.txt / px4_plane_default.txt (an update replaces those, never the pilot's).
+    [GROUP] / [GROUP] flight, then  NAME | label | step | min | max | unit | options
+  options: value:name pairs ("1:Hold,2:Return,5:Terminate"); PX4's values have gaps.
+  A VTOL gets the plane list, then the copter rows it doesn't have yet, their tabs as "MC ...".
+]]
+P.px4x = { file = nil, rows = 0, skipped = 0, badLine = nil, err = nil }
+-- the file's lines (a list); nil when it isn't there. Each read is joined, then split: Ethos gives a
+-- line per read, EdgeTX's adapter (etx.lua) the whole file on the first one
+function PX.readLines(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local parts = {}
+  for _ = 1, 400 do
+    local ok, l = pcall(f.read, f, "*l")
+    if not ok or l == nil then break end
+    parts[#parts + 1] = l
+  end
+  pcall(f.close, f)
+  local lines = {}
+  for l in string.gmatch(table.concat(parts, "\n") .. "\n", "([^\n]*)\n") do lines[#lines + 1] = l end
+  return lines
+end
+
+-- one line of a list file into job J (J.cur / J.fl: the tab the rows go to; J.n: line number)
+function PX.parseLine(J, line)
+  local X = P.px4x
+  J.n = J.n + 1
+  local n = J.n
+  line = trim(string.gsub(string.gsub(line, "\r", ""), "#.*$", ""))
+  if line == "" then return end
+  local g, rest = string.match(line, "^%[([^%]]+)%](.*)$")
+  if g then
+    g, rest = string.upper(trim(g)), string.lower(trim(rest))
+    if g == "" or (rest ~= "" and rest ~= "flight") then
+      X.skipped, X.badLine = X.skipped + 1, X.badLine or n
+    else
+      J.cur, J.fl = string.sub((J.prefix or "") .. g, 1, 12), rest == "flight"
+    end
+    return
+  end
+  local f = {}
+  for part in string.gmatch(line .. "|", "([^|]*)|") do f[#f + 1] = trim(part) end
+  local name = string.upper(f[1] or "")
+  local step, mn, mx = tonumber(f[3] or ""), tonumber(f[4] or ""), tonumber(f[5] or "")
+  local ov, om, okOpt = nil, nil, true
+  if f[7] and f[7] ~= "" then
+    ov, om = {}, {}
+    for pair in string.gmatch(f[7], "[^,]+") do
+      local v, nm = string.match(pair, "^%s*(-?%d+)%s*:%s*(.-)%s*$")
+      v = tonumber(v)
+      if not v or nm == "" or om[v] then okOpt = false break end
+      ov[#ov + 1], om[v] = v, nm
+    end
+    table.sort(ov)
+    if #ov == 0 then okOpt = false end
+  end
+  local bad = not string.match(name, "^[A-Z][A-Z0-9_]*$") or #name > 16 or not okOpt
+    or (f[3] and f[3] ~= "" and not (step and step > 0))
+    or (f[4] and f[4] ~= "" and not mn) or (f[5] and f[5] ~= "" and not mx) or (mn and mx and mn > mx)
+  if bad or X.rows >= MAX_EXTRA then
+    X.skipped, X.badLine = X.skipped + 1, X.badLine or n
+    return
+  end
+  if J.known[name] then X.skipped = X.skipped + 1 return end   -- listed already (a VTOL's copter rows the plane has)
+  local tabs, g2 = J.tabs, J.cur
+  if not tabs[g2] then
+    if tabs.n >= MAX_GROUPS then g2 = "OTHER" end
+    if not tabs[g2] then tabs[g2] = true tabs.n = tabs.n + 1 end
+  end
+  local dec = nil
+  if ov then step, mn, mx, dec = 1, ov[1], ov[#ov], 0
+  elseif step then
+    dec = 0
+    while dec < 6 and math.abs(step * 10 ^ dec - floor(step * 10 ^ dec + 0.5)) > 1e-6 do dec = dec + 1 end
+  end
+  J.list[#J.list + 1] = { g2, name, (f[2] and f[2] ~= "") and f[2] or name, f[6] or "", mn, mx, step, dec,
+                          ov and "px4" or nil, nil, px4 = true, ov = ov, om = om, fl = J.fl or nil,
+                          free = (not ov and (mn == nil or mx == nil)) or nil }
+  J.known[name] = true
+  X.rows = X.rows + 1
+end
+
+-- MAV_TYPE -> which list: fixed wing 1; multirotors (quad, coax, heli, hexa, octo, tri, dodeca,
+-- deca); VTOL 19-25. Anything else (rover, boat, ...) has no list
+PX.COPTER = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true }
+function PX.px4Kind(vt)
+  if vt == 1 then return "plane" end
+  if PX.COPTER[vt] then return "copter" end
+  if vt and vt >= 19 and vt <= 25 then return "vtol" end
+  return nil
+end
+-- the pilot's px4_<kind>.txt, else the shipped px4_<kind>_default.txt
+function PX.fileLines(kind)
+  local own = PX.readLines((PX.dir or "") .. "px4_" .. kind .. ".txt")
+  if own then return own, "px4_" .. kind .. ".txt" end
+  return PX.readLines((PX.dir or "") .. "px4_" .. kind .. "_default.txt"), "px4_" .. kind .. "_default.txt"
+end
+
+-- the list for kind, loaded PX.LINES lines per call (a whole list in one EdgeTX update costs
+-- ~28k Lua steps, over the 20k limit): nil while loading or when it failed (P.px4x.err says)
+PX.LINES = 4
+function PX.step(kind)
+  PX.calls = (PX.calls or 0) + 1
+  if PX.L[kind] then return PX.L[kind] end
+  local J = PX.job
+  if not J or J.kind ~= kind then
+    if P.px4x.err and P.px4x.kind == kind then return nil end   -- failed already: not every update
+    P.px4x = { file = nil, rows = 0, skipped = 0, badLine = nil, err = nil, kind = kind }
+    J = { kind = kind, parts = kind == "vtol" and { { "plane" }, { "copter", "MC " } } or { { kind } },
+          pi = 1, lines = nil, li = 1, list = {}, known = {}, tabs = { n = 0 }, files = {} }
+    PX.job = J
+  end
+  local budget = PX.LINES
+  while budget > 0 do
+    if not J.lines then
+      local pt = J.parts[J.pi]
+      local lines, fname = PX.fileLines(pt[1])
+      if not lines then P.px4x.err, PX.job = fname .. " missing", nil return nil end
+      J.lines, J.li, J.n, J.prefix, J.cur, J.fl = lines, 1, 0, pt[2], "OTHER", false
+      J.files[#J.files + 1] = fname
+      return nil                       -- reading the file was this update's work
+    end
+    if J.li > #J.lines then
+      J.pi, J.lines = J.pi + 1, nil
+      if J.pi > #J.parts then
+        PX.job = nil
+        P.px4x.file = table.concat(J.files, " + ")
+        if #J.list == 0 then P.px4x.err = P.px4x.file .. ": no rows" return nil end
+        PX.L[kind] = J.list
+        return J.list
+      end
+    else
+      PX.parseLine(J, J.lines[J.li])
+      J.li = J.li + 1
+      budget = budget - 1
+    end
+  end
+  return nil
+end
+-- test harness: load a whole list at once
+P._px4List = function(kind)
+  PX.L[kind], PX.job = nil, nil
+  for _ = 1, 1000 do local l = PX.step(kind) if l or P.px4x.err then return l end end
+end
+
 local function sameBytes(a, b) return a and b and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4] end
 
 local function fmtNum(r, v)
@@ -352,6 +524,7 @@ local function fmtNum(r, v)
     if v == 0 then return "All checks on" end
     if v == -1 then return "ALL SKIPPED" end
   end
+  if r.om then return r.om[floor(v + 0.5)] or tostring(floor(v + 0.5)) end
   if r[9] then
     if not r.o then
       r.o = {}
@@ -655,14 +828,25 @@ end
 
 local function mavMessage(id, b, sys, comp)
   if id == 0 then
-    -- HEARTBEAT of the autopilot (autopilot 3 = ArduPilot, component 1): who to ask
-    if u8(b, 6) == 3 and comp == 1 then MV.sys, MV.comp, MV.found = sys, comp, true end
+    -- HEARTBEAT of the autopilot (autopilot 3 = ArduPilot, 12 = PX4; component 1): who to ask,
+    -- which autopilot and which vehicle (MAV_TYPE, for PX4's copter / plane list)
+    local ap = u8(b, 6)
+    if (ap == 3 or ap == 12) and comp == 1 then MV.sys, MV.comp, MV.found, MV.ap, MV.vtype = sys, comp, true, ap, u8(b, 5) end
     return
   end
   if sys ~= MV.sys then return end
   if id == 22 then
     local nb = { u8(b, 1), u8(b, 2), u8(b, 3), u8(b, 4) }
     for i = 9, 24 do local c = u8(b, i) if c == 0 then break end nb[#nb + 1] = c end
+    if MV.ap == 12 then
+      -- PX4: param_type is the last byte (25); an INT32 is its own 4 bytes, made a float here
+      local ty = u8(b, 25)
+      PX.TYPE[string.char(table.unpack(nb, 5))] = ty
+      if ty == 6 then
+        local f = f2b(PX.b2i(nb[1], nb[2], nb[3], nb[4]))
+        nb[1], nb[2], nb[3], nb[4] = f[1], f[2], f[3], f[4]
+      end
+    end
     handle(22, nb)
     return
   end
@@ -1286,6 +1470,7 @@ local msgAt = 0
 
 function P.init(telem, list, extraPath, ilist, bfLoad)
   T, LIST = telem, list
+  PX.dir = extraPath and string.match(extraPath, "^(.*/)") or nil
   APLIST, ILIST, BFX.load = list, ilist, bfLoad
   T.onMavlite = P.onCrsf   -- telem.lua reads the CRSF queue and hands MAVlite replies here
   T.onMavEnv = P.onMavEnv  -- ... and the mLRS bridge frames (MAVLink)
@@ -1316,7 +1501,7 @@ function P.reset()
   SND.state, SND.items, SND.i, SND.msg = "off", nil, 0, ""
   MS.state, MS.count, MS.stamp, MS.items, MS.next, MS.last, MS.checkAt = "off", nil, nil, {}, 1, 0, -100
   answered, silent, quietAt = false, 0, nil
-  vals, vbytes, out, pend, qOn = {}, {}, {}, nil, nil
+  vals, vbytes, out, pend, qOn, PX.TYPE = {}, {}, {}, nil, nil, {}
   edit, draft, editBase, phase, saveReq = nil, nil, nil, "", nil
   sel, top, grp, link, prev, rxSt = 0, 0, nil, nil, nil, nil
   focus, tabCur, lastSel = "tabs", nil, nil
@@ -1357,6 +1542,20 @@ local function blocked(s)
     return nil
   end
   if s.fc ~= "ArduPilot" then return "Parameters need ArduPilot, INAV or Betaflight", "" end
+  -- PX4 shows up as ArduPilot passthrough over mLRS. Its parameters only work with real MAVLink:
+  -- mLRS with Tx Ser Port = cbridge (telem.lua's s.px4 is the FM-text guess without it)
+  if link == "MAVLINK" and MV.ap == 12 then
+    local kind = PX.px4Kind(MV.vtype)
+    if not kind then
+      return "No PX4 parameter list for this vehicle", "MAV_TYPE " .. tostring(MV.vtype) .. ": lists are for copters, planes and VTOLs."
+    end
+    if not PX.L[kind] and not PX.step(kind) then
+      if P.px4x.err then return "PX4 parameter list did not load", P.px4x.err end
+      return "Loading the PX4 parameter list", (P.px4x.rows or 0) .. " rows"
+    end
+  elseif s.px4 and link ~= "MAVLINK" then
+    return "PX4 parameters need mLRS cbridge", "Set Tx Ser Port = cbridge in mLRS (MAVLink to the radio).\nELRS, Crossfire and S.Port can't carry PX4 parameters."
+  end
   if s.link ~= "S.Port" and s.link ~= "CRSF" then
     return "Parameters need S.Port, F.Port, ELRS or Crossfire", "This link: " .. tostring(s.link or "none")
   end
@@ -1424,6 +1623,7 @@ function P.isQuadplane() return qOn end
 function P.requestQ() qWanted = true end
 
 local function missionNext(s, now)
+  if qWanted and MV.ap == 12 then qWanted = false end   -- PX4: no Q_ENABLE to ask
   if qWanted then
     qWanted = false
     pend = { name = "Q_ENABLE", tries = 0 }
@@ -1505,7 +1705,7 @@ local function service(s, pageOpen)
       IN.state, IN.meta, IN.profile, IN.plat = "variant", {}, nil, nil
     end
     link = want
-    mvSt, mvSkip, MV.found = 0, 0, false
+    mvSt, mvSkip, MV.found, MV.ap, MV.vtype, MV.waitAt = 0, 0, false, nil, nil, os.clock()
     out, pend = {}, nil
     answered, silent, quietAt = false, 0, nil
     if not openSensors() then link = nil return end
@@ -1516,6 +1716,22 @@ local function service(s, pageOpen)
     pushOne()
     if #out == 0 and pend then pend.at = now end
     return
+  end
+  if link == "MAVLINK" then
+    -- the bridge: ask nothing before the aircraft's HEARTBEAT says ArduPilot or PX4 (else a PX4
+    -- would be asked for ArduPlane names and every row end up n/a); 5 s at most, then ArduPilot
+    if not MV.found and now - (MV.waitAt or now) < 5 then return end
+    local want = (MV.ap == 12 and PX.px4Kind(MV.vtype)) and PX.L[PX.px4Kind(MV.vtype)] or APLIST
+    if MV.ap == 12 and not want then return end   -- blocked() says why
+    if want and LIST ~= want then
+      LIST = want
+      -- PX4 has no Q_ENABLE (ArduPilot's quadplane switch): never asked, no Q rows
+      vals, vbytes, qOn, edit, PX.TYPE = {}, {}, (want ~= APLIST and false or nil), nil, {}
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      out, pend = {}, nil
+      rebuild()
+      return
+    end
   end
   if link == "MSP" then
     if pend and pend.m then
@@ -1739,7 +1955,16 @@ local function nudge(d)
   if r[5] == -1 then
     if d < 0 and draft <= 0 then v = -1 elseif d > 0 and draft < 0 then v = 0 end
   end
-  if r[5] then v = math.max(r[5], math.min(r[6], v)) end
+  if r.ov then
+    -- PX4 options: the next value that has a name (1, 2, 3, 5, 6: never 4)
+    local i = 0
+    for k, o in ipairs(r.ov) do if o <= draft + 1e-6 then i = k end end
+    local exact = i > 0 and math.abs(r.ov[i] - draft) < 1e-6
+    local j = d > 0 and i + 1 or (exact and i - 1 or i)
+    v = r.ov[math.max(1, math.min(#r.ov, j))]
+  end
+  if r[5] then v = math.max(r[5], v) end
+  if r[6] then v = math.min(r[6], v) end
   draft = v
   phase = ""
 end
@@ -1844,7 +2069,10 @@ local function drawEditor(W, H, y0, y1, s, ctx)
     local _, vh = lcd.getTextSize("0")
     local top0 = by + th + 8
     -- range + previous value in the mid font: one line when it fits, else two
-    local range = r.free and ("step " .. tostring(r[7]) .. ", range checked by ArduPilot")
+    local range = (r.free and r.px4) and ("step " .. tostring(r[7]) .. (r[5] and (", min " .. fmtNum(r, r[5])) or "")
+        .. (r[6] and (", max " .. fmtNum(r, r[6])) or "") .. ((r[5] and r[6]) and "" or ", PX4 checks no range"))
+      or r.free and ("step " .. tostring(r[7]) .. ", range checked by ArduPilot")
+      or r.ov and ("option " .. floor(draft + 0.5) .. " (" .. #r.ov .. " choices)")
       or r[9] and ("option " .. floor(draft + 0.5) .. " of 0-" .. floor(r[6]))
       or string.format("%s to %s, step %s", fmtNum(r, r[5]), fmtNum(r, r[6]), tostring(r[7]))
     local was = "was " .. fmtNum(r, editBase)
@@ -2226,6 +2454,13 @@ function P.valueOf(name) return vals[name] end   -- test harness
 function P._draft() return draft, editBase, edit and edit[2] end
 function P._boxes() return boxes end   -- test harness
 function P._tab() return curGroup() end   -- test harness
+function P._blocked(s) return blocked(s) end   -- test harness
+function P._state()   -- test harness
+  return string.format("pend=%s tries=%s at=%s now=%.1f out=%d found=%s ap=%s vt=%s px4list=%s q=%s link=%s",
+    tostring(pend and pend.name), tostring(pend and pend.tries), tostring(pend and pend.at), os.clock(), #out,
+    tostring(MV.found), tostring(MV.ap), tostring(MV.vtype), tostring(LIST ~= APLIST), tostring(qOn), tostring(link))
+    .. string.format(" calls=%s li=%s n=%s pi=%s", tostring(PX.calls), tostring(PX.job and PX.job.li), tostring(PX.job and PX.job.lines and #PX.job.lines), tostring(PX.job and PX.job.pi))
+end
 function P._list() return LIST end   -- test harness
 function P._focus() return focus end   -- test harness
 function P._hi() return focus == "tabs" and (tabCur or curGroup()) or nil end   -- test harness
