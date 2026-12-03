@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Params page = User (params.lua P.UL): the pilot's own lists/<key>.txt, off-radio, over S.Port.
+"""Params page = User (params.lua P.UL): the pilot's own list, params.txt's part for the flight controller
+/ vehicle (@plane @copter @rover @px4_copter @px4_plane @inav @bf), off-radio, over S.Port.
 
 ArduPilot (fake_mavlite.FakeAP), INAV (fake_inav_settings.FakeInav), Betaflight (fake_bf.FakeBF):
-  - Auto reads no lists/ file; User without a file for this aircraft = the built-in list
+  - Auto doesn't read params.txt; User without a part for this aircraft = the built-in list
   - a pilot's list: its tabs and order, a built-in row keeps its details (options, arming-check bits,
     Q_ENABLE gating, in-flight editing), the line's label / step / range, other names (ArduPilot,
     INAV), what is skipped (and said on the page), values read and a save
@@ -73,9 +74,13 @@ def env(fc, files, mode=2, frame=1, extra=None, ptxt=None):
       T.split32 = function(v) if v < 0 then v = v + 4294967296 end return v % 65536, math.floor(v / 65536) end
       return T end''')()
     d = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d, 'lists'))
-    for n, text in files.items():
-        open(os.path.join(d, 'lists', n), 'w', encoding='utf-8').write(text)
+    if files:
+        assert ptxt is None
+        ptxt = files.get('ap_plane.txt', '')   # the plane's rows first, without an @ line
+        for n, text in files.items():
+            if n != 'ap_plane.txt':
+                sec = n[:-4][3:] if n.startswith('ap_') else n[:-4]
+                ptxt += '\n@%s\n%s' % (sec, text)
     if ptxt is not None: open(os.path.join(d, 'params.txt'), 'w', encoding='utf-8').write(ptxt)
     P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     lst = lambda f: L.execute(open(os.path.join(DIR, f), encoding='utf-8').read())
@@ -128,19 +133,21 @@ AIRSPEED_CRUISE
 TOO_LONG_NAME_FOR_MAVLINK
 '''
 
-# 1 Auto: lists/ is not read
+# 1 Auto: params.txt is not read
 E = env('ap', {'ap_plane.txt': PLANE}, mode=1)
 E.run(3)
-check('Auto: the built-in plane list (%d rows), lists/ap_plane.txt not read' % len(E.names()),
+check('Auto: the built-in plane list (%d rows), params.txt not read' % len(E.names()),
       len(E.names()) == 77 and not E.P.phase().startswith('Your list'))
 
 # 2 User: the pilot's plane list
 E = env('ap', {'ap_plane.txt': PLANE})
-E.run(0.1)
-b = E.P._blocked(E.S)
+b = None
+for _ in range(10):   # (the first few updates: read, split, then the list built)
+    E.run(0.05); bb = E.P._blocked(E.S)
+    if bb is not None and bb[0] == 'Loading your parameter list': b = bb; break
 E.run(7)
 n, r, t = E.names(), E.rows(), E.tabs()
-check('User: lists/ap_plane.txt (%s)' % n, n == ['AIRSPEED_CRUISE', 'ARMING_SKIPCHK', 'RLL_RATE_P', 'Q_ASSIST_SPEED', 'SERVO2_TRIM', 'NAVL1_DAMPING'])
+check('User: params.txt @plane (%s)' % n, n == ['AIRSPEED_CRUISE', 'ARMING_SKIPCHK', 'RLL_RATE_P', 'Q_ASSIST_SPEED', 'SERVO2_TRIM', 'NAVL1_DAMPING'])
 check('User: tabs in the file\'s order %s' % t, t == ['MY FLT', 'VTOL', 'EXTRA'])
 check('built-in row keeps its details, takes the line\'s label and step (Cruise, step 1, unit %s)' % r['AIRSPEED_CRUISE'][4],
       r['AIRSPEED_CRUISE'][3] == 'Cruise' and r['AIRSPEED_CRUISE'][7] == 1 and r['AIRSPEED_CRUISE'][4] == 'm/s')
@@ -153,22 +160,22 @@ check('SERVO2_TRIM (not built in): label, step 1, range 1000-2000 us, in flight 
       and r['SERVO2_TRIM'][4] == 'us' and r['SERVO2_TRIM'].fl and not r['SERVO2_TRIM'].free)
 check('NAVL1_DAMPING (not built in, no range): ArduPilot checks it (free)', r['NAVL1_DAMPING'].free is True)
 ph = E.P.phase()
-check('the page says which list and what was skipped (%s)' % ph, ph.startswith('Your list: lists/ap_plane.txt') and '4 lines skipped' in ph and 'line 11' in ph)
+check('the page says which list and what was skipped (%s)' % ph, ph.startswith('Your list: params.txt @plane') and '4 lines skipped' in ph and 'line 11' in ph)
 check('while it is read: "Loading your parameter list" (%s)' % (b,), b is not None and b[0] == 'Loading your parameter list')
 check('values read: AIRSPEED_CRUISE 18, Q_ENABLE asked (quadplane: Q rows shown)',
       E.P.valueOf('AIRSPEED_CRUISE') == 18 and E.P.isQuadplane() is True)
 check('the open tab read (ARMING_SKIPCHK %s, RLL_RATE_P %s)' % (E.P.valueOf('ARMING_SKIPCHK'), E.P.valueOf('RLL_RATE_P')),
       E.P.valueOf('ARMING_SKIPCHK') == 0 and abs(E.P.valueOf('RLL_RATE_P') - 0.08) < 1e-6)
 
-# 3 User, no file for this aircraft: the built-in list
+# 3 User, no part for this aircraft: the built-in list, and the page says so
 E = env('ap', {'ap_plane.txt': PLANE}, frame=2)
 E.run(5)
-check('User, copter, no lists/ap_copter.txt: the built-in copter list (%d rows)' % len(E.names()),
-      len(E.names()) == 51 and 'ATC_ANGLE_MAX' in E.names())
+check('User, copter, no @copter part: the built-in copter list (%d rows), "%s"' % (len(E.names()), E.P.phase()),
+      len(E.names()) == 51 and 'ATC_ANGLE_MAX' in E.names() and 'no @copter part' in E.P.phase())
 E = env('ap', {'ap_copter.txt': '[FAST]\nWP_SPD | WP speed | 1\nATC_ANGLE_MAX\nATC_RAT_RLL_P\n'}, frame=2)
 E.run(6)
 r = E.rows()
-check('User, copter: lists/ap_copter.txt (%s)' % E.names(), E.names() == ['WP_SPD', 'ATC_ANGLE_MAX', 'ATC_RAT_RLL_P']
+check('User, copter: params.txt @copter (%s)' % E.names(), E.names() == ['WP_SPD', 'ATC_ANGLE_MAX', 'ATC_RAT_RLL_P']
       and r['ATC_RAT_RLL_P'].fl is True and E.P.valueOf('WP_SPD') == 10 and E.P.isQuadplane() is False)
 
 # 4 a file with no rows: the built-in list, and the page says so
@@ -199,7 +206,7 @@ bad-name
 E = env('inav', {'inav.txt': INAV}, extra=OTHER)
 E.run(12)
 r = E.rows()
-check('INAV User: lists/inav.txt (%s)' % E.names(), E.names() == ['nav_rth_altitude', 'nav_rth_alt_mode', other, 'not_a_setting_at_all_here'])
+check('INAV User: params.txt @inav (%s)' % E.names(), E.names() == ['nav_rth_altitude', 'nav_rth_alt_mode', other, 'not_a_setting_at_all_here'])
 check('INAV: built-in row keeps its scale and takes the label (Home alt, k %s, step 5)' % r['nav_rth_altitude'].k,
       r['nav_rth_altitude'][3] == 'Home alt' and r['nav_rth_altitude'].k == 0.01 and r['nav_rth_altitude'][7] == 5)
 check('INAV: values read (nav_rth_altitude %s m)' % E.P.valueOf('nav_rth_altitude'), E.P.valueOf('nav_rth_altitude') == 50)
@@ -235,65 +242,75 @@ E = env('bf', {'bf.txt': BF})
 E.run(15)
 r = E.rows()
 base = {x[2]: x for x in brows}
-check('BF User: lists/bf.txt, only its own settings (%s)' % E.names(), E.names() == [rate, pid])
+check('BF User: params.txt @bf, only its own settings (%s)' % E.names(), E.names() == [rate, pid])
 check('BF: the unknown name skipped (%s)' % E.P.phase(), '1 lines skipped' in E.P.phase())
 check('BF: the rate row follows rates_type like the built-in one (%s / k %s)' % (r[rate][3], r[rate].k),
       r[rate].k is not None and E.P.valueOf(rate) is not None)
 check('BF: label from the line (%s)' % r[pid][3], r[pid][3] == 'My label')
 
-# 8 each shipped example, used as it is (copied to lists/<key>.txt), gives the built-in list back:
+# 8 the shipped params_example.txt, used as it is as params.txt, gives every built-in list back:
 # the same rows in the same tabs, labels, steps, ranges, options and in-flight editing
-EXD = os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck', 'lists') if tgt == 'edgetx' else os.path.join(HERE, '..', 'targets', 'ethos', 'lists')
+EXP = open(os.path.join(DIR, 'params_example.txt') if tgt == 'edgetx' else os.path.join(DIR, '..', 'params_example.txt'), encoding='utf-8').read()
 FG = {'PID', 'Q PID', 'TRIM', 'FW PID', 'MC PID'}   # params.lua FLIGHT_GROUPS: editable in flight by tab name
 def sig(r):   # (in flight: the row's own flag or its built-in tab's name; same rule as params.lua)
     return (r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], bool(r.fl) or r[1] in FG, r.k)
 for key, fc, frame, src in (('ap_plane', 'ap', 1, 'plist.lua'), ('ap_copter', 'ap', 2, 'cplist.lua'), ('ap_rover', 'ap', 10, 'rplist.lua'),
                             ('inav', 'inav', 1, 'iplist.lua')):
-    ex = open(os.path.join(EXD, key + '_example.txt'), encoding='utf-8').read()
-    U = env(fc, {key + '.txt': ex}, frame=frame)
+    U = env(fc, {}, frame=frame, ptxt=EXP)
     A = env(fc, {}, mode=1, frame=frame)
     U.run(14); A.run(6)
     lu, la = U.P._list(), A.P._list()
     su = [sig(lu[i]) for i in range(1, len(lu) + 1)]
     sa = [sig(la[i]) for i in range(1, len(la) + 1)]
-    diff = [(a, b) for a, b in zip(su, sa) if a != b][:2]
-    check('%s_example.txt as the own list = the built-in %s (%d rows, user list %s)%s' % (key, src, len(sa), bool(lu.user), (' diff %s' % diff) if diff else ''),
-          lu.user is not None and su == sa and U.P.phase() == 'Your list: lists/%s.txt' % key)
-ex = open(os.path.join(EXD, 'bf_example.txt'), encoding='utf-8').read()
-U = env('bf', {'bf.txt': ex}); A = env('bf', {}, mode=1)
+    diff = [(x, y) for x, y in zip(su, sa) if x != y][:2]
+    part = key[3:] if key.startswith('ap_') else key
+    check('params_example.txt @%s as the own list = the built-in %s (%d rows, user list %s)%s' % (part, src, len(sa), bool(lu.user), (' diff %s' % diff) if diff else ''),
+          lu.user is not None and su == sa and U.P.phase() == 'Your list: params.txt @%s' % part)
+U = env('bf', {}, ptxt=EXP); A = env('bf', {}, mode=1)
 U.run(20); A.run(20)
 lu, la = U.P._list(), A.P._list()
 su = [sig(lu[i]) for i in range(1, len(lu) + 1)]
 sa = [sig(la[i]) for i in range(1, len(la) + 1)]
-check('bf_example.txt as the own list = the built-in Betaflight list (%d rows)' % len(sa), lu.user is not None and su == sa)
+check('params_example.txt @bf as the own list = the built-in Betaflight list (%d rows)' % len(sa), lu.user is not None and su == sa)
+for kind in ('copter', 'plane'):
+    U = env('ap', {}, frame=2, ptxt=EXP); A = env('ap', {}, mode=1, frame=2)
+    lu, la = U.P._px4List(kind), A.P._px4List(kind)
+    su = [sig(lu[i]) for i in range(1, len(lu) + 1)]
+    sa = [sig(la[i]) for i in range(1, len(la) + 1)]
+    check('params_example.txt @px4_%s as the own list = the built-in PX4 %s list (%d rows, %s)' % (kind, kind, len(sa), U.P.px4x.file),
+          su == sa and U.P.px4x.file == 'params.txt @px4_%s' % kind and U.P.px4x.skipped == 0)
 
-# 9 each shipped sample (lists/<key>_sample.txt), copied to lists/<key>.txt: every line loads, nothing skipped
+# 9 each sample (tools/list_samples/<part>.txt, the starter params.txt's parts with the # taken away):
+# every line loads, nothing skipped
+SD = os.path.join(HERE, 'list_samples')
 def want_rows(text):
     return [l.split('|')[0].strip() for l in (x.split('#')[0].strip() for x in text.splitlines()) if l and not l.startswith('[')]
 for key, fc, frame in (('ap_plane', 'ap', 1), ('ap_copter', 'ap', 2), ('ap_rover', 'ap', 10), ('inav', 'inav', 1), ('bf', 'bf', 1)):
-    sm = open(os.path.join(EXD, key + '_sample.txt'), encoding='utf-8').read()
+    part = key[3:] if key.startswith('ap_') else key
+    sm = open(os.path.join(SD, part + '.txt'), encoding='utf-8').read()
     U = env(fc, {key + '.txt': sm}, frame=frame)
     U.run(14 if fc != 'bf' else 20)
     lu = U.P._list()
     got = [lu[i][2] for i in range(1, len(lu) + 1)]
     w = want_rows(sm)
-    check('%s_sample.txt: %d rows loaded, nothing skipped (%s)' % (key, len(w), U.P.phase()),
+    check('sample @%s: %d rows loaded, nothing skipped (%s)' % (part, len(w), U.P.phase()),
           lu.user is not None and lu.user.skipped == 0 and [g.lower() for g in got] == [x.lower() for x in w])
-if tgt == 'edgetx':
-    sm = open(os.path.join(EXD, 'px4_copter_sample.txt'), encoding='utf-8').read()
-    U = env('ap', {'px4_copter.txt': sm})
-    lst = U.P._px4List('copter')
+for kind in ('copter', 'plane'):
+    sm = open(os.path.join(SD, 'px4_%s.txt' % kind), encoding='utf-8').read()
+    U = env('ap', {'px4_%s.txt' % kind: sm})
+    lst = U.P._px4List(kind)
     X = U.P.px4x
-    check('px4_copter_sample.txt: %d rows loaded, nothing skipped (%s, skipped %s)' % (len(want_rows(sm)), X.file, X.skipped),
-          lst is not None and X.skipped == 0 and X.file == 'lists/px4_copter.txt' and len(lst) == len(want_rows(sm)))
+    check('sample @px4_%s: %d rows loaded, nothing skipped (%s, skipped %s)' % (kind, len(want_rows(sm)), X.file, X.skipped),
+          lst is not None and X.skipped == 0 and X.file == 'params.txt @px4_%s' % kind and len(lst) == len(want_rows(sm)))
 
-# 9b params.txt vehicle sections (@copter ...): rows before any @ line are the plane's
+# 9b params.txt parts per vehicle (User): each part is that vehicle's whole list; rows before any @
+# line are the plane's; a part OmniDeck doesn't know is never shown; Auto reads none of it
 PTXT = """# mine
 [FLIGHT]
 THROTTLE_NUDGE | Nudge
 @copter
 [FLIGHT]
-LOIT_BRK_ACC_M | Climb | 10
+LOIT_BRK_ACC_M | Brake | 0.05
 @rover
 WP_ACCEL
 @bogus
@@ -301,55 +318,37 @@ NOT_SHOWN
 @px4_copter
 [MY MC]
 MPC_TKO_SPEED | Takeoff spd | 0.1
-FW_AIRSPD_TRIM
 MPC_YAWRAUTO_MAX
 @px4_plane
 [MY FW]
-FW_T_CLMB_MAX
 FW_PSP_OFF
 """
-E = env('ap', {}, mode=1, frame=1, ptxt=PTXT); E.run(3); n = E.names()
-check('params.txt @: plane gets the rows before any @ (THROTTLE_NUDGE), none of the others; @bogus flagged (skipped %s, line %s)'
-      % (E.P.extra.skipped, E.P.extra.badLine),
-      'THROTTLE_NUDGE' in n and not any(x in n for x in ('LOIT_BRK_ACC_M', 'WP_ACCEL', 'NOT_SHOWN', 'MPC_TKO_SPEED'))
-      and E.P.extra.added == 1 and E.P.extra.badLine == 9)
-E = env('ap', {}, mode=1, frame=2, ptxt=PTXT); E.run(8); n = E.names(); r = E.rows()
-check('params.txt @copter: LOIT_BRK_ACC_M in FLIGHT with its step, no plane / rover rows (%d rows)' % len(n),
-      'LOIT_BRK_ACC_M' in n and r['LOIT_BRK_ACC_M'][1] == 'FLIGHT' and r['LOIT_BRK_ACC_M'][7] == 10
-      and 'THROTTLE_NUDGE' not in n and 'WP_ACCEL' not in n and len(n) == 52)
-E = env('ap', {}, mode=1, frame=10, ptxt=PTXT); E.run(8); n = E.names()
-check('params.txt @rover: WP_ACCEL added (%d rows)' % len(n), 'WP_ACCEL' in n and 'LOIT_BRK_ACC_M' not in n and len(n) == 36)
-E = env('ap', {}, mode=1, frame=2, ptxt='[FLIGHT]\nTHROTTLE_NUDGE\n'); E.run(8); n = E.names()
-check('params.txt without @ lines: plane rows only, a copter shows none (the X20S n/a rows)', 'THROTTLE_NUDGE' not in n and len(n) == 51)
-E = env('ap', {}, mode=1, frame=2, ptxt=PTXT)
-l = E.P._px4List('copter'); n = [l[i][2] for i in range(1, len(l) + 1)]; r = {l[i][2]: l[i] for i in range(1, len(l) + 1)}
-check('params.txt @px4_copter: MPC_TKO_SPEED built in (skipped); FW_AIRSPD_TRIM + MPC_YAWRAUTO_MAX added (%d rows, x %s)'
-      % (len(n), l.x and l.x.added),
-      'FW_AIRSPD_TRIM' in n and 'MPC_YAWRAUTO_MAX' in n and r['MPC_YAWRAUTO_MAX'][1] == 'MY MC' and 'FW_PSP_OFF' not in n
-      and l.x.added == 2 and n.count('MPC_TKO_SPEED') == 1)
-E = env('ap', {}, mode=1, frame=20, ptxt=PTXT)
-l = E.P._px4List('vtol'); r = {l[i][2]: l[i] for i in range(1, len(l) + 1)}
-tabs = []
-for i in range(1, len(l) + 1):
-    if l[i][1] not in tabs: tabs.append(l[i][1])
-check('params.txt PX4 VTOL: @px4_plane row in MY FW, @px4_copter row in "MC MY MC" or OTHER at 14 tabs (%s, x %s)' % ([x for x in tabs if 'MY' in x], l.x and l.x.added),
-      r['FW_PSP_OFF'][1] == 'MY FW' and r['MPC_YAWRAUTO_MAX'][1] in ('MC MY MC', 'OTHER') and r['FW_T_CLMB_MAX'][1] != 'MY FW'
-      and l.x.added == 2 and len(tabs) <= 15)   # 14 + OTHER
-E = env('ap', {'ap_copter.txt': '[MINE]\nATC_ANGLE_MAX\n'}, mode=2, frame=2, ptxt=PTXT); E.run(8); n = E.names()
-check('params.txt with Params page = User and lists/ap_copter.txt: that file is the whole list (%s)' % n, n == ['ATC_ANGLE_MAX'])
-
-# the shipped params_example.txt as params.txt: each vehicle its own rows, nothing skipped
-EXP = open(os.path.join(DIR, '..', '..', '..', 'ethos', 'params_example.txt') if tgt == 'edgetx' else os.path.join(DIR, '..', 'params_example.txt'), encoding='utf-8').read()
-_got = {}
-for nm, frame in (('plane', 1), ('copter', 2), ('rover', 10)):
-    E = env('ap', {}, mode=1, frame=frame, ptxt=EXP); E.run(8 if frame != 1 else 2)
-    x = E.P._list().x
-    _got[nm] = (x.added, x.skipped) if x else None
-for nm in ('copter', 'plane'):
-    E = env('ap', {}, mode=1, frame=2, ptxt=EXP); l = E.P._px4List(nm)
-    _got['px4_' + nm] = (l.x.added, l.x.skipped) if l and l.x else None
-check('params_example.txt: rows added / skipped per vehicle %s' % _got,
-      _got == {'plane': (8, 0), 'copter': (2, 0), 'rover': (2, 0), 'px4_copter': (1, 0), 'px4_plane': (1, 0)})
+E = env('ap', {}, frame=1, ptxt=PTXT); E.run(3)
+check('User @: plane = the rows before any @ line (%s)' % E.names(), E.names() == ['THROTTLE_NUDGE'])
+E = env('ap', {}, frame=2, ptxt=PTXT); E.run(8); r = E.rows()
+check('User @copter: its rows only (%s), step 0.05' % E.names(), E.names() == ['LOIT_BRK_ACC_M'] and r['LOIT_BRK_ACC_M'][7] == 0.05)
+E = env('ap', {}, frame=10, ptxt=PTXT); E.run(8)
+check('User @rover (%s)' % E.names(), E.names() == ['WP_ACCEL'])
+E = env('ap', {}, mode=1, frame=2, ptxt=PTXT); E.run(8)
+check('Auto: params.txt not read (copter: the built-in %d rows)' % len(E.names()), len(E.names()) == 51 and 'LOIT_BRK_ACC_M' not in E.names())
+E = env('ap', {}, frame=2, ptxt=PTXT)
+l = E.P._px4List('copter'); n = [l[i][2] for i in range(1, len(l) + 1)]
+check('User @px4_copter: its rows only (%s, %s)' % (n, E.P.px4x.file), n == ['MPC_TKO_SPEED', 'MPC_YAWRAUTO_MAX'] and E.P.px4x.file == 'params.txt @px4_copter')
+E = env('ap', {}, frame=20, ptxt=PTXT)
+l = E.P._px4List('vtol'); n = [(l[i][1], l[i][2]) for i in range(1, len(l) + 1)]
+check('User PX4 VTOL: @px4_plane, then @px4_copter with "MC " tabs (%s)' % n,
+      n == [('MY FW', 'FW_PSP_OFF'), ('MC MY MC', 'MPC_TKO_SPEED'), ('MC MY MC', 'MPC_YAWRAUTO_MAX')])
+E = env('ap', {}, frame=1, ptxt='@copter\nATC_ANGLE_MAX\n'); E.run(3)
+check('User, a plane with only an @copter part: the built-in plane list (%d rows), "%s"' % (len(E.names()), E.P.phase()),
+      len(E.names()) == 77 and 'no @plane part' in E.P.phase())
+# the shipped starter params.txt (rows off): every vehicle keeps its built-in list
+ST = open(os.path.join(DIR, 'params.txt') if tgt == 'edgetx' else os.path.join(DIR, '..', 'params.txt'), encoding='utf-8').read()
+_n = {}
+for nm, fc, frame, want in (('plane', 'ap', 1, 77), ('copter', 'ap', 2, 51), ('rover', 'ap', 10, 35), ('inav', 'inav', 1, 62)):
+    E = env(fc, {}, frame=frame, ptxt=ST); E.run(8 if frame != 1 else 4)
+    _n[nm] = (len(E.names()), E.P._list().user is None)
+check('the starter params.txt (rows off) in User: the built-in lists (%s)' % _n,
+      _n == {'plane': (77, True), 'copter': (51, True), 'rover': (35, True), 'inav': (62, True)})
 
 # 10 PX4's code is loaded only for a PX4 (Ethos: px4.lua; Lua memory on X18 and smaller radios)
 _l = []

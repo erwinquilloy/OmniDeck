@@ -27,20 +27,6 @@ def target_dir(otx=False):
     return os.path.join(REPO, 'targets', 'opentx' if otx else 'edgetx')
 
 
-def starter_params(example):
-    """params.txt for a first install: params_example.txt with its rows commented out (a fresh
-    install adds nothing until the pilot takes a # away). Same text on EdgeTX and Ethos."""
-    out = []
-    for i, line in enumerate(example.decode('utf-8').replace('\r\n', '\n').split('\n')):
-        s = line.strip()
-        if i == 0:
-            line = '# OmniDeck PARAMS page: your own rows. The rows below are off (#): take the # away to use one'
-        elif s and not s.startswith(('#', '@', '[')):
-            line = '#' + line
-        out.append(line)
-    return '\n'.join(out).encode('utf-8')
-
-
 def build(sd_root, audio=None, otx=False):
     src = target_dir(otx)
     shutil.copytree(os.path.join(src, 'WIDGETS'), os.path.join(sd_root, 'WIDGETS'), dirs_exist_ok=True)
@@ -49,10 +35,6 @@ def build(sd_root, audio=None, otx=False):
     os.makedirs(os.path.join(dst, 'missions'), exist_ok=True)
     if not otx:
         os.makedirs(os.path.join(dst, 'logs'), exist_ok=True)   # flight logs (EdgeTX test43)
-        # params.txt to start from (params_example.txt, its rows commented out): copying the zip over
-        # an older install replaces the pilot's own params.txt (INSTALL.txt says so)
-        ex = open(os.path.join(dst, 'params_example.txt'), 'rb').read()
-        open(os.path.join(dst, 'params.txt'), 'wb').write(starter_params(ex))
     if audio:
         for pack in sorted(os.listdir(audio)):
             p = os.path.join(audio, pack)

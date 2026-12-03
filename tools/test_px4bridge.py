@@ -181,25 +181,23 @@ check('armed: nothing saved (%d sets)' % (ap.sets - before), ap.sets == before)
 P.key(S, 'back'); P.key(S, 'back')
 S.armed = False
 
-# 5 Params page = User: the pilot's own lists/px4_copter.txt replaces the built-in list; a negative
-# INT32; bad lines counted. Auto: the file is not read
+# 5 Params page = User: params.txt's @px4_copter part replaces the built-in list; a negative INT32;
+# bad lines counted (by their line in params.txt). Auto: the file is not read
 own = tempfile.mkdtemp()
-os.makedirs(os.path.join(own, 'lists'))
-shutil.copy(os.path.join(HERE, 'px4lists', 'px4_copter_default.txt'), own)   # (not read: only lists/px4_copter.txt is)
-with open(os.path.join(own, 'lists', 'px4_copter.txt'), 'w', encoding='utf-8') as f:
-    f.write('# mine\n[MINE]\nRTL_LAND_DELAY | Land delay | 1 | -1 |  | s\nNAV_DLL_ACT | DL action |  |  |  |  | 0:Off,1:Hold,2:Return\n'
+with open(os.path.join(own, 'params.txt'), 'w', encoding='utf-8') as f:
+    f.write('@px4_copter\n# mine\n[MINE]\nRTL_LAND_DELAY | Land delay | 1 | -1 |  | s\nNAV_DLL_ACT | DL action |  |  |  |  | 0:Off,1:Hold,2:Return\n'
             'not a name\nMPC_XY_VEL_MAX | speed | x\n[GEO] flight\nGF_MAX_HOR_DIST\n')
 L, P, S, ap, run, state = setup(mav_type=2, list_dir=own)
 run(3)
-check('Auto: lists/px4_copter.txt not read (%s)' % P.px4x.file, P.px4x.file == 'px4clist.lua')
+check('Auto: params.txt not read (%s)' % P.px4x.file, P.px4x.file == 'px4clist.lua')
 P.setListMode(2)
 rows, tab_names, read_tab, goto, row, rows_of = helpers(L, P, S, run)
 ap.px['RTL_LAND_DELAY'] = (9, -1.0)
 ap.px['NAV_DLL_ACT'] = (6, 1)
 run(3)
-check("User: own lists/px4_copter.txt used (%s): 3 rows, 2 bad lines skipped (first line %s)" % (P.px4x.file, P.px4x.badLine),
-      P.px4x.file == 'lists/px4_copter.txt' and [n for _, n in rows()] == ['RTL_LAND_DELAY', 'NAV_DLL_ACT', 'GF_MAX_HOR_DIST']
-      and P.px4x.skipped == 2 and P.px4x.badLine == 5)
+check("User: params.txt @px4_copter used (%s): 3 rows, 2 bad lines skipped (first: line %s of the file)" % (P.px4x.file, P.px4x.badLine),
+      P.px4x.file == 'params.txt @px4_copter' and [n for _, n in rows()] == ['RTL_LAND_DELAY', 'NAV_DLL_ACT', 'GF_MAX_HOR_DIST']
+      and P.px4x.skipped == 2 and P.px4x.badLine == 6)
 check('[GEO] flight: row may be edited in flight', row('GF_MAX_HOR_DIST').fl is True)
 read_tab('MINE')
 check('RTL_LAND_DELAY -1 read (%s)' % P.valueOf('RTL_LAND_DELAY'), P.valueOf('RTL_LAND_DELAY') == -1)
@@ -236,12 +234,12 @@ vtl = vt
 # 7b the built-in rows are the text files' rows: the same list through the text parser
 for kind, mt in (('copter', 2), ('plane', 1)):
     own = tempfile.mkdtemp()
-    os.makedirs(os.path.join(own, 'lists'))
-    shutil.copy(os.path.join(HERE, 'px4lists', 'px4_%s_default.txt' % kind), os.path.join(own, 'lists', 'px4_%s.txt' % kind))
+    with open(os.path.join(own, 'params.txt'), 'w', encoding='utf-8') as f:
+        f.write('@px4_%s\n' % kind + open(os.path.join(HERE, 'px4lists', 'px4_%s_default.txt' % kind), encoding='utf-8').read())
     L, P, S, ap, run, state = setup(mav_type=mt, list_dir=own)
     P.setListMode(2)
     a = P._px4List(kind)
-    assert P.px4x.file == 'lists/px4_%s.txt' % kind, P.px4x.file   # (the text, through the parser)
+    assert P.px4x.file == 'params.txt @px4_%s' % kind, P.px4x.file   # (the text, through the parser)
     txt = [[a[i][k] for k in range(1, 11)] + [a[i].fl, a[i].free, a[i].ov and tuple(a[i].ov.values()), a[i].om and tuple(sorted(a[i].om.items()))] for i in range(1, len(a) + 1)]
     L2, P2, S2, ap2, run2, state2 = setup(mav_type=mt)
     b = P2._px4List(kind)

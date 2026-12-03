@@ -2176,13 +2176,11 @@ _old = (G._SPORTPUSH, G._POPMSPSPORT)
 G._SPORTPUSH, G._POPMSPSPORT = _ap_push, _ap_pop
 KEY = lambda k: wt['event'](widget, consts['EVT_KEY'], consts[k], 0, 0)
 assert widget.paramsPage == 0, 'params page off by default'
-# OD_USER_LIST=1: "Params page" = User with the whole example as the pilot's own list
-# (/scripts/omnideck/lists/inav.txt or ap_plane.txt): the same rows through P.UL
+# OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt (its @inav /
+# @plane part is the built-in list): the same rows through P.UL
 _ULE = os.environ.get('OD_USER_LIST') == '1'
 if _ULE:
-    _ULK = 'inav' if NATIVE else 'ap_plane'
-    os.makedirs(sd_path('/scripts/omnideck/lists'), exist_ok=True)
-    _sh.copy(os.path.join(SRC, 'lists', _ULK + '_example.txt'), sd_path('/scripts/omnideck/lists/%s.txt' % _ULK))
+    _sh.copy(os.path.join(SRC, 'params_example.txt'), sd_path('/scripts/omnideck/params.txt'))
 _PRfind = L.eval('''function(wt)
   local seen = {}
   local function find(f, d)
@@ -2229,8 +2227,8 @@ if NATIVE:
         if _pr0 is not None: _pr0.debug()
     PRi = _PRg(wt)
     if _ULE and not _BF:
-        assert PRi._list().user is not None and len(PRi._list()) == 62 and PRi.phase().startswith('Your list: lists/inav.txt'), ('INAV list from lists/inav.txt', PRi.phase())
-        print('User list: lists/inav.txt (62 rows) shown')
+        assert PRi._list().user is not None and len(PRi._list()) == 62 and PRi.phase().startswith('Your list: params.txt @inav'), ('INAV list from params.txt @inav', PRi.phase())
+        print('User list: params.txt @inav (62 rows) shown')
     if _BF:
         # ---- Betaflight PARAMS (bfplist.lua; tools/fake_bf.py). OD_FC=BF45 / BF2025 / BF2026 / BFOLD
         if _BF == 'BFOLD':
@@ -2509,8 +2507,8 @@ else:
     G.crsf = _orig_crsf
     if _ULE and SPORT:   # (CRSF here = an FC that doesn't answer: no list is read)
         _pu = _PRfind(wt)
-        assert _pu is not None and _pu._list().user is not None and len(_pu._list()) == 77, ('plane list from lists/ap_plane.txt', _pu and _pu.phase())
-        print('User list: lists/ap_plane.txt (77 rows) shown')
+        assert _pu is not None and _pu._list().user is not None and len(_pu._list()) == 77, ('plane list from params.txt @plane', _pu and _pu.phase())
+        print('User list: params.txt @plane (77 rows) shown')
         _pu = None   # (no hold on the module here: the page's unload after 10 s is checked below)
     if not SPORT:
         assert _gets[0] == 0, 'params page over CRSF made %d CRSF sensor(s) of its own' % _gets[0]

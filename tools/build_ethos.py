@@ -47,34 +47,15 @@ def version(tree):
     return m.group(1) if m else '?'
 
 
-def starter_params(example):
-    """params.txt for a first install: params_example.txt with its rows commented out (a fresh
-    install adds nothing until the pilot takes a # away). Same text on EdgeTX and Ethos."""
-    out = []
-    for i, line in enumerate(example.decode('utf-8').replace('\r\n', '\n').split('\n')):
-        s = line.strip()
-        if i == 0:
-            line = '# OmniDeck PARAMS page: your own rows. The rows below are off (#): take the # away to use one'
-        elif s and not s.startswith(('#', '@', '[')):
-            line = '#' + line
-        out.append(line)
-    return '\n'.join(out).encode('utf-8')
-
-
 def files():
     """(path in the zip, bytes) for everything in targets/ethos"""
     out = [(DST + 'main.lua', open(os.path.join(SRC, 'main.lua'), 'rb').read())]
-    # PARAMS page: params_example.txt, and params.txt to start from (its rows commented out). The SD
-    # card zip only: copying it over an older install replaces the pilot's own params.txt (INSTALL.txt
-    # says so); the Suite package leaves it out, so a Suite update never touches it
-    ex = open(os.path.join(SRC, 'params_example.txt'), 'rb').read()
-    out.append((DST + 'params_example.txt', ex))
-    out.append((DST + 'params.txt', starter_params(ex)))
-    # "Params page" = User: the example and sample lists (lists/<name>_example.txt / _sample.txt);
-    # the pilot's own lists/<name>.txt are never in a zip
-    for n in sorted(os.listdir(os.path.join(SRC, 'lists'))):
-        assert n.endswith('_example.txt') or n.endswith('_sample.txt'), 'only examples and samples in targets/ethos/lists: ' + n
-        out.append((DST + 'lists/' + n, open(os.path.join(SRC, 'lists', n), 'rb').read()))
+    # PARAMS page: params_example.txt (every built-in list) and params.txt to start from (its rows
+    # off), both from tools/gen_list_examples.py. The SD-card zip only: copying it over an older
+    # install replaces the pilot's own params.txt (INSTALL.txt says so); the Suite package leaves
+    # params.txt out, so a Suite update never touches it
+    for n in ('params_example.txt', 'params.txt'):
+        out.append((DST + n, open(os.path.join(SRC, n), 'rb').read()))
     for sub in CODE + ('tones', 'logos'):
         base = os.path.join(SRC, sub)
         for root, _, names in os.walk(base):
@@ -105,7 +86,7 @@ def audio_files(folder=None, older_zip=None):
 
 SUITE_TOP = 'omnideck/'   # the one folder at the root of the Suite zip
 SUITE_KEY = 'com.github.erwinquilloy.omnideck'   # stable across releases (the Suite matches updates by it)
-SUITE_FILES = ['main.lua', 'params_example.txt', 'lists/**', 'x18/**', 'x20/**', 'tones/**', 'logos/**', 'audio/**']
+SUITE_FILES = ['main.lua', 'params_example.txt', 'x18/**', 'x20/**', 'tones/**', 'logos/**', 'audio/**']
 
 
 def build_suite(sd_zip, out_zip, suite_version=None):
@@ -117,7 +98,7 @@ def build_suite(sd_zip, out_zip, suite_version=None):
     manifest = {'manifestVersion': 1, 'name': 'OmniDeck', 'key': SUITE_KEY, 'version': ver,
                 'introduction': 'Telemetry display for ArduPilot, INAV and Betaflight (OmniDeck %s)' % version('x20'),
                 'folder': SUITE_TOP.rstrip('/'), 'files': [SUITE_TOP + p for p in SUITE_FILES]}
-    covered = re.compile(r'^(main\.lua|params_example\.txt|(lists|x18|x20|tones|logos|audio)/.+)$')
+    covered = re.compile(r'^(main\.lua|params_example\.txt|(x18|x20|tones|logos|audio)/.+)$')
     with zipfile.ZipFile(sd_zip) as src, zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('ethos_lua_manifest.json', json.dumps(manifest, indent=2, ensure_ascii=False).encode('utf-8'))
         n = 0
@@ -125,6 +106,8 @@ def build_suite(sd_zip, out_zip, suite_version=None):
             if not name.startswith(DST):
                 continue                      # INSTALL.txt stays in the SD-card zip only
             rel = name[len(DST):]
+            if rel == 'params.txt':
+                continue                      # the pilot's own file: a Suite update leaves it alone
             if not name.endswith('/'):
                 assert covered.match(rel), 'not listed in the Suite manifest: ' + rel
             z.writestr(SUITE_TOP + rel, b'' if name.endswith('/') else src.read(name))

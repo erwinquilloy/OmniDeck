@@ -5,8 +5,8 @@
   params.lua PX4 part; its state lives in params.lua's P.PX (TYPE, L, job).
 
   Built in, as ArduPilot's: px4clist.lua / px4plist.lua (tools/gen_px4_builtin.py makes them from
-  tools/px4lists/px4_*_default.txt, PX4's parameter reference). With Params page = User the pilot's
-  own lists/px4_copter.txt / lists/px4_plane.txt replaces that list (an update never touches those):
+  tools/px4lists/px4_*_default.txt, PX4's parameter reference). With Params page = User, params.txt's
+  @px4_copter / @px4_plane part replaces that list:
     [GROUP] / [GROUP] flight, then  NAME | label | step | min | max | unit | options
   options: value:name pairs ("1:Hold,2:Return,5:Terminate"); PX4's values have gaps.
   A VTOL gets the plane list, then the copter rows it doesn't have yet, their tabs as "MC ...".
@@ -20,27 +20,11 @@ function M.init(p, trimFn, maxRows, maxGroups)
   P, trim, MAX_EXTRA, MAX_GROUPS = p, trimFn, maxRows or 100, maxGroups or 14
 end
 
--- the file's lines (a list); nil when it isn't there (Ethos gives a line per read)
-local function readLines(path)
-  local f = io.open(path, "r")
-  if not f then return nil end
-  local parts = {}
-  for _ = 1, 400 do
-    local ok, l = pcall(f.read, f, "*l")
-    if not ok or l == nil then break end
-    parts[#parts + 1] = l
-  end
-  pcall(f.close, f)
-  local lines = {}
-  for l in string.gmatch(table.concat(parts, "\n") .. "\n", "([^\n]*)\n") do lines[#lines + 1] = l end
-  return lines
-end
-
 -- one line of a list file into job J (J.cur / J.fl: the tab the rows go to; J.n: line number)
 local function parseLine(J, line)
   local X = P.px4x
   J.n = J.n + 1
-  local n = J.n
+  local n = J.nums and J.nums[J.n] or J.n   -- the line in params.txt
   line = trim(string.gsub(string.gsub(line, "\r", ""), "#.*$", ""))
   if line == "" then return end
   local g, rest = string.match(line, "^%[([^%]]+)%](.*)$")
@@ -95,10 +79,11 @@ local function parseLine(J, line)
   X.rows = X.rows + 1
 end
 
--- Params page = User: the pilot's lists/px4_<kind>.txt (nil when there is none, or Auto: built in)
+-- Params page = User: params.txt's @px4_<kind> part (nil when there is none, or Auto: built in)
 local function fileLines(kind)
   if P.UL.mode ~= 2 then return nil, nil end
-  return readLines((P.UL.dir or "") .. "lists/px4_" .. kind .. ".txt"), "lists/px4_" .. kind .. ".txt"
+  local lines, nums = P.UL.section("px4_" .. kind)
+  return lines, P.UL.name("px4_" .. kind), nums
 end
 local BUILTIN = { copter = "px4clist.lua", plane = "px4plist.lua" }
 -- the built-in rows of kind into job J: a VTOL's copter rows the plane list has already are left
@@ -124,17 +109,6 @@ local function addBuiltin(J, kind)
   J.files[#J.files + 1] = fname
 end
 
--- params.txt's @px4_<part> rows onto a built-in part of job J (the tabs J keeps count of, too)
-local function px4Extra(J, pt, parse)
-  local keep = P.extra
-  P.extra = J.x or { file = true, added = 0, skipped = 0, badLine = nil }
-  parse(P.extraText, J.list, "px4_" .. pt[1], pt[2])
-  J.x, P.extra = P.extra, keep
-  for _, r in ipairs(J.list) do
-    if not J.tabs[r[1]] then J.tabs[r[1]] = true J.tabs.n = J.tabs.n + 1 end
-    J.known[r[2]] = true
-  end
-end
 -- the list for kind: a built-in part in one call, a pilot's text file LINES lines per call (Ethos has
 -- no per-update instruction limit; a few calls keep a long file from stalling one paint). nil while
 -- loading or when it failed (P.px4x.err says)
@@ -152,11 +126,11 @@ function M.step(kind)
   end
   local budget = LINES
   while budget > 0 do
-    if J.xpart then px4Extra(J, J.xpart, P.parseExtra) J.xpart = nil return nil end
     if not J.lines then
+      if P.UL.mode == 2 and not (P.UL.S and P.UL.S.done) then P.UL.split() return nil end   -- params.txt being split
       local pt = J.parts[J.pi]
-      local lines, fname = fileLines(pt[1])
-      J.li, J.n, J.prefix, J.cur, J.fl = 1, 0, pt[2], "OTHER", false
+      local lines, fname, nums = fileLines(pt[1])
+      J.li, J.n, J.nums, J.prefix, J.cur, J.fl = 1, 0, nums, pt[2], "OTHER", false
       if lines then
         J.lines = lines
         J.files[#J.files + 1] = fname
@@ -165,7 +139,6 @@ function M.step(kind)
       local err = addBuiltin(J, pt[1])
       if err then P.px4x.err, PX.job = err, nil return nil end
       J.lines = {}                     -- done: the next call goes on to the next part
-      if P.extraText then J.xpart = pt end   -- ...after params.txt's rows for it
       return nil
     end
     if J.li > #J.lines then
@@ -174,7 +147,6 @@ function M.step(kind)
         PX.job = nil
         P.px4x.file = table.concat(J.files, " + ")
         if #J.list == 0 then P.px4x.err = P.px4x.file .. ": no rows" return nil end
-        J.list.x = J.x
         PX.L[kind] = J.list
         return J.list
       end

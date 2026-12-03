@@ -272,94 +272,13 @@ local function rebuild()
   end
 end
 
--- ---------------------------------------------------------------- params.txt (added rows)
---[[
-  One shared file next to the widget (EdgeTX /WIDGETS/OmniDeck/params.txt, Ethos
-  /scripts/omnideck/params.txt). It only ADDS rows to a built-in list:
-    # comment
-    @copter            the rows below are for this vehicle: @plane (ArduPlane / QuadPlane),
-                       @copter, @rover (ArduPilot), @px4_copter, @px4_plane (a PX4 VTOL takes both)
-    [GROUP]            rows below go to this tab (a built-in tab name adds to that tab)
-    [GROUP] flight     ...and may be changed in flight ("Params: edit in flight" on)
-    NAME               a parameter by its name (16 characters at most)
-    NAME | label | step   optional label and wheel step
-  Rows before any @ line are the plane's (the file was the plane list's alone until 1.0.1e: a copter
-  showed those ArduPlane names as n/a, X20S 2026-12-03). Names before any [GROUP] go to OTHER. A name
-  already listed is skipped. Q_ names show only with Q_ENABLE 1. A row from the file has no range of
-  its own (the flight controller keeps its limits); without a step the wheel moves 1 for whole
-  numbers, else about 1 % of the value. With Params page = User, a vehicle's lists/<key>.txt is its
-  whole list: params.txt adds to built-in lists only.
-]]
-P.extraText = nil   -- the file's text, kept only when it has a section for another vehicle
+-- ---------------------------------------------------------------- params.txt
+-- Params page = User: params.txt is the list (P.UL below); Auto: the built-in lists only
 local MAX_EXTRA, MAX_GROUPS = 100, 14
 P.extra = { file = false, added = 0, skipped = 0, badLine = nil }
 local function trim(x) return (string.match(x, "^%s*(.-)%s*$")) end
 
--- the rows of section sec (default "plane") into list L; prefix goes before its tab names (a PX4
--- VTOL's copter rows: "MC ")
-local function parseExtra(text, L, sec, prefix)
-  L, sec, prefix = L or LIST, sec or "plane", prefix or ""
-  local SECTIONS = { plane = true, copter = true, rover = true, px4_copter = true, px4_plane = true }   -- (X18: no top-level locals left)
-  local known, tabs, nTabs = {}, {}, 0
-  for _, r in ipairs(L) do
-    known[r[2]] = true
-    if not tabs[r[1]] then tabs[r[1]] = true nTabs = nTabs + 1 end
-  end
-  local X = P.extra
-  local cur, curFlight, n, mine = "OTHER", false, 0, sec == "plane"
-  for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
-    n = n + 1
-    line = trim(string.gsub(string.gsub(line, "\r", ""), "#.*$", ""))
-    local at = string.match(line, "^@%s*([%w_]+)%s*$")
-    if at then
-      at = string.lower(at)
-      if SECTIONS[at] then mine = at == sec else mine, X.skipped, X.badLine = false, X.skipped + 1, X.badLine or n end
-      cur, curFlight = "OTHER", false
-    elseif string.sub(line, 1, 1) == "@" then
-      mine, X.skipped, X.badLine = false, X.skipped + 1, X.badLine or n
-    elseif line ~= "" and mine then
-      local g, rest = string.match(line, "^%[([^%]]+)%](.*)$")
-      if g then
-        g, rest = string.upper(trim(g)), string.lower(trim(rest))
-        if g == "" or (rest ~= "" and rest ~= "flight") then
-          X.skipped, X.badLine = X.skipped + 1, X.badLine or n
-        else
-          cur, curFlight = string.sub(prefix .. g, 1, 12), rest == "flight"
-        end
-      else
-        local f = {}
-        for part in string.gmatch(line .. "|", "([^|]*)|") do f[#f + 1] = trim(part) end
-        local name = string.upper(f[1] or "")
-        local step = tonumber(f[3] or "")
-        if not string.match(name, "^[A-Z][A-Z0-9_]*$") or #name > 16 or (f[3] and f[3] ~= "" and not (step and step > 0))
-           or X.added >= MAX_EXTRA then
-          X.skipped, X.badLine = X.skipped + 1, X.badLine or n
-        elseif known[name] then
-          X.skipped = X.skipped + 1          -- already in the list: the first one counts
-        else
-          local g = cur
-          if not tabs[g] then
-            if nTabs >= MAX_GROUPS then g = "OTHER" end
-            if not tabs[g] then tabs[g] = true nTabs = nTabs + 1 end
-          end
-          local dec = nil
-          if step then
-            dec = 0
-            while dec < 6 and math.abs(step * 10 ^ dec - floor(step * 10 ^ dec + 0.5)) > 1e-6 do dec = dec + 1 end
-          end
-          L[#L + 1] = { g, name, (f[2] and f[2] ~= "") and f[2] or name, "", nil, nil, step, dec, nil,
-                              string.sub(name, 1, 2) == "Q_" and "q" or nil, free = true, fl = curFlight or nil }
-          known[name] = true
-          X.added = X.added + 1
-        end
-      end
-    end
-  end
-end
-
--- a row from params.txt without a step: decided by the first value read
-P.parseExtra = parseExtra   -- (px4.lua)
-
+-- a row of the pilot's list without a step: decided by the first value read
 local function autoStep(r, v)
   if r[7] or v == nil or v == false then return end
   if v == floor(v) and math.abs(v) < 1000000 then r[7], r[8] = 1, 0 return end
@@ -1405,24 +1324,6 @@ function P.init(telem, list, extraPath, ilist, bfLoad, apLoad)
   APLIST, ILIST, BFX.load = list, ilist, bfLoad
   T.onMavlite = P.onCrsf   -- telem.lua reads the CRSF queue and hands MAVlite replies here
   T.onMavEnv = P.onMavEnv  -- ... and the mLRS bridge frames (MAVLink)
-  if extraPath then
-    local f = io.open(extraPath, "r")
-    if f then
-      local lines = {}
-      for _ = 1, 2000 do
-        local ok, l = pcall(f.read, f, "*l")
-        if not ok or l == nil then break end
-        lines[#lines + 1] = l
-      end
-      pcall(f.close, f)
-      P.extra.file = true
-      local text = table.concat(lines, "\n")
-      parseExtra(text)                                    -- the plane's rows
-      -- other vehicles' sections are parsed when that vehicle's list is made
-      if string.find("\n" .. text, "\n%s*@%s*[%w_]") then P.extraText = text end
-    end
-  end
-  if APLIST then APLIST.x = P.extra end
   rebuild()
 end
 
@@ -1446,15 +1347,16 @@ function P.reset()
   IN.dirty, IN.storeReq, IN.stored, mspViaNow, mLast, BR.path = false, false, nil, nil, nil, nil
   IN.bfapi, IN.rprof, IN.rtype, BFX.blk, IN.bfErr = nil, nil, nil, {}, nil
   IN.armed, IN.armedAt, IN.statusAt = nil, nil, -10
-  if APLIST then LIST = APLIST P.extra = APLIST.x or P.extra end
+  if APLIST then LIST = APLIST end
   P.AV.at = nil
-  P.UL.L, P.UL.none, P.UL.job = {}, {}, nil   -- (files read again: a model change, the setting)
+  P.UL.L, P.UL.none, P.UL.job, P.UL.S = {}, {}, nil, nil   -- (params.txt read again: a model change, the setting)
   if LIST then rebuild() end
 end
 
 -- why the page can't work now (nil = it can)
 local function blocked(s)
   if P.UL.job then return "Loading your parameter list", P.UL.job.X.file end
+  if P.UL.mode == 2 and P.UL.S and not P.UL.S.done then return "Loading your parameter list", "params.txt" end
   if s.fc == "INAV/BF" and ILIST then
     if s.link ~= "S.Port" and s.link ~= "CRSF" then
       return "Parameters need S.Port, F.Port, ELRS or Crossfire", "This link: " .. tostring(s.link or "none")
@@ -1622,11 +1524,11 @@ end
 -- file in one update, params.txt's rows into it in the next (each well inside the CPU limit).
 -- ---------------------------------------------------------------- the pilot's own lists (Params page = User)
 --[[
-  Setting "Params page": 1 Auto = the built-in list for the flight controller and vehicle (and the
-  params.txt rows on ArduPilot); 2 User = the pilot's own list lists/<key>.txt next to the widget
-  when there is one for this flight controller and vehicle, else the built-in list as with Auto:
-    ap_plane, ap_copter, ap_rover, inav, bf   (EdgeTX also px4_copter, px4_plane: PX4 lists below)
-  lists/<key>_example.txt (shipped, replaced by updates) is the built-in list in this format:
+  Setting "Params page": 1 Auto = the built-in list for the flight controller and vehicle; 2 User =
+  the pilot's own list: params.txt's part for this flight controller and vehicle (@plane, @copter,
+  @rover, @px4_copter, @px4_plane, @inav, @bf; rows before any @ line are the plane's), else the
+  built-in list as with Auto (the page says so). Next to the widget: EdgeTX /WIDGETS/OmniDeck/,
+  Ethos /scripts/omnideck/. params_example.txt (shipped) has every built-in list in this format:
     [TAB] / [TAB] flight, then  NAME | label | step | min | max | unit   (only NAME is needed)
   A built-in name keeps everything it has (options, the arming-check editor, Q_ENABLE gating,
   INAV's scale, in-flight editing); the line may give it a label, step and unit, on ArduPilot also
@@ -1636,21 +1538,60 @@ end
 ]]
 P.UL = { mode = 1, dir = "", L = {}, none = {}, job = nil,
          FG = { ["PID"] = true, ["Q PID"] = true, ["TRIM"] = true, ["FW PID"] = true, ["MC PID"] = true } }
--- the file's lines, or nil when it isn't there (Ethos gives a line per read, EdgeTX's adapter the
+-- the file's text, or nil when it isn't there (Ethos gives a line per read, EdgeTX's adapter the
 -- whole file on the first one)
 function P.UL.read(path)
   local f = io.open(path, "r")
   if not f then return nil end
   local parts = {}
-  for _ = 1, 400 do
+  for _ = 1, 1500 do
     local ok, l = pcall(f.read, f, "*l")
     if not ok or l == nil then break end
     parts[#parts + 1] = l
   end
   pcall(f.close, f)
-  local lines = {}
-  for l in string.gmatch(table.concat(parts, "\n") .. "\n", "([^\n]*)\n") do lines[#lines + 1] = l end
-  return lines
+  return table.concat(parts, "\n")
+end
+-- params.txt split into its @ parts (P.UL.S.parts[name] = { lines, nums: their line numbers in the
+-- file }), 20 lines per call: EdgeTX's per-update Lua limit (a 467-line file in one update was
+-- 95 % of it). Rows before any @ line are the plane's; comment and blank lines are not kept. true
+-- when done (no file: done, no parts). Parts: @plane @copter @rover (ArduPilot), @px4_copter
+-- @px4_plane, @inav @bf
+function P.UL.split()
+  local S = P.UL.S
+  if S and S.done then return true end
+  if not S then
+    S = { text = P.UL.read(P.UL.dir .. "params.txt"), pos = 1, i = 0, cur = "plane", parts = {} }
+    S.done = S.text == nil
+    P.UL.S = S
+    return S.done                                -- reading the file was this call's work
+  end
+  local text, parts = S.text, S.parts
+  for _ = 1, 20 do
+    if S.pos > #text then S.done, S.text = true, nil return true end
+    local e = string.find(text, "\n", S.pos, true) or (#text + 1)
+    local l = string.sub(text, S.pos, e - 1)
+    S.pos, S.i = e + 1, S.i + 1
+    local i = S.i
+    local at = string.match(l, "^%s*@%s*([%w_]+)")
+    if at then S.cur = string.lower(at)
+    elseif string.match(l, "^%s*[^%s#]") then
+      local pt = parts[S.cur]
+      if not pt then pt = { lines = {}, nums = {} } parts[S.cur] = pt end
+      pt.lines[#pt.lines + 1], pt.nums[#pt.nums + 1] = l, i
+    end
+  end
+  return false
+end
+-- key's part (its lines and their line numbers), nil when params.txt has none (after split())
+function P.UL.section(key)
+  local pt = P.UL.S and P.UL.S.parts[string.match(key, "^ap_(.+)$") or key]
+  if pt then return pt.lines, pt.nums end
+  return nil
+end
+-- "params.txt @copter" for key ap_copter (what the page and the Sensor check say)
+function P.UL.name(key)
+  return "params.txt @" .. (string.match(key, "^ap_(.+)$") or key)
 end
 -- ui.lua: the setting (0 Off: the page isn't shown at all; 1 Auto; 2 User). A change starts over.
 function P.setListMode(m)
@@ -1659,7 +1600,7 @@ function P.setListMode(m)
   P.UL.mode = m
   P.reset()
 end
--- the list to show for key: base, unless Params page = User and lists/<key>.txt is there: then
+-- the list to show for key: base, unless Params page = User and params.txt has a part for it: then
 -- the pilot's list, made a few lines per call; nil until it is done (service() goes on with it)
 function P.UL.get(key, base)
   local U = P.UL
@@ -1668,11 +1609,16 @@ function P.UL.get(key, base)
   if U.none[key] then return base end
   local J = U.job
   if not J or J.key ~= key then
-    local fname = "lists/" .. key .. ".txt"
-    local lines = U.read(U.dir .. fname)
-    if not lines then U.none[key] = true return base end
+    if not (U.S and U.S.done) then U.split() return nil end   -- params.txt being split (own updates)
+    local fname = U.name(key)
+    local lines, nums = U.section(key)
+    if not lines then
+      U.none[key] = true
+      phase, phaseCol = "params.txt has no @" .. string.sub(fname, 13) .. " part: built-in list shown", "warn"
+      return base
+    end
     local up = key ~= "inav" and key ~= "bf"     -- ArduPilot / PX4 names upper case, INAV / BF lower
-    J = { key = key, base = base, lines = lines, li = 1, list = {}, known = {}, tabs = { n = 0 },
+    J = { key = key, base = base, lines = lines, nums = nums, li = 1, list = {}, known = {}, tabs = { n = 0 },
           cur = "OTHER", fl = false, by = {}, up = up, X = { file = fname, rows = 0, skipped = 0, badLine = nil } }
     for _, r in ipairs(base) do J.by[up and string.upper(r[2]) or string.lower(r[2])] = r end
     U.job = J
@@ -1690,7 +1636,7 @@ function P.UL.get(key, base)
       U.L[key] = J.list
       return J.list
     end
-    U.line(J, J.lines[J.li], J.li)
+    U.line(J, J.lines[J.li], J.nums[J.li])
     J.li = J.li + 1
   end
   return nil
@@ -1801,20 +1747,12 @@ function P.AV.want(s)
   end
   if kind == "plane" then return P.UL.get("ap_plane", APLIST) end
   local l = A.L[kind]
-  if l and l.x then return P.UL.get("ap_" .. kind, l) end
+  if l then return P.UL.get("ap_" .. kind, l) end
   if A.err[kind] then return nil end
-  if not l then
-    local ok, m = pcall(A.load, kind)
-    if not ok or type(m) ~= "table" then A.err[kind] = tostring(m) return nil end
-    A.L[kind] = m
-    return nil
-  end
-  -- params.txt: its @copter / @rover rows (the rows before any @ line are the plane's)
-  local keep = P.extra
-  P.extra = { file = keep.file, added = 0, skipped = 0, badLine = nil }
-  if P.extraText then parseExtra(P.extraText, l, kind) end
-  l.x, P.extra = P.extra, keep
-  return P.UL.get("ap_" .. kind, l)
+  local ok, m = pcall(A.load, kind)
+  if not ok or type(m) ~= "table" then A.err[kind] = tostring(m) return nil end
+  A.L[kind] = m
+  return nil
 end
 
 -- test build (X20S emergency mode at mLRS 19 Hz, 2026-12-03): what the PARAMS page does, every 2 s,
@@ -1873,6 +1811,7 @@ local function service(s, pageOpen)
     collectgarbage("step", 32)
   end
   if P.UL.job then P.UL.get(P.UL.job.key, P.UL.job.base) return end   -- a pilot's list being read
+  if P.UL.mode == 2 and P.UL.S and not P.UL.S.done then P.UL.split() return end   -- params.txt being split
   if blocked(s) then
     if pend or #out > 0 then out, pend = {}, nil end
     return
@@ -1957,7 +1896,6 @@ local function service(s, pageOpen)
       -- only the plane list has Q_ rows: Q_ENABLE is asked for it alone
       vals, vbytes, edit = {}, {}, nil
       if want == APLIST or want.plane then qOn = nil else qOn = false end
-      P.extra = want.x or P.extra
       P.UL.say(want)
       sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
       out, pend = {}, nil
@@ -2738,14 +2676,6 @@ function P.debug()
   return P.debugCore() .. (md and ("  " .. md) or "")
 end
 function P.debugCore()
-  local X = P.extra
-  if X.file then
-    return string.format("Params: %s%s tx %d rx %d bad %d  %s%s  params.txt +%d skipped %d%s", (link == "MSP" and BR.path) and ("MSP " .. BR.path) or tostring(link or "-"),
-      (T and ((T.bridgeN or 0) > 0 or T.bridgeInfo)) and (" bridge " .. (T.bridgeN or 0) .. (T.bridgeInfo and (" (" .. T.bridgeInfo .. ")") or "")) or "",
-      P.stats.tx, P.stats.rx, P.stats.bad, pendName(), quietAt and "  NO ANSWER" or "",
-      X.added, X.skipped,
-      X.badLine and (" (line " .. X.badLine .. ")") or "")
-  end
   return string.format("Params: %s%s tx %d rx %d bad %d  %s%s", (link == "MSP" and BR.path) and ("MSP " .. BR.path) or tostring(link or "-"),
     (T and ((T.bridgeN or 0) > 0 or T.bridgeInfo)) and (" bridge " .. (T.bridgeN or 0) .. (T.bridgeInfo and (" (" .. T.bridgeInfo .. ")") or "")) or "", P.stats.tx, P.stats.rx,
     P.stats.bad, pendName(), quietAt and "  NO ANSWER" or "")

@@ -885,12 +885,12 @@ def _ap_pump():
 G.sportTelemetryPush = _push
 assert wd.paramsPage == 0, 'params page off by default'
 wd.paramsPage = 1
-# OD_USER_LIST=1 (ArduPilot runs): "Params page" = User with the whole plane example as the pilot's
-# lists/ap_plane.txt: the same 77 rows, through P.UL (read 4 lines an update), under the real limit
+# OD_USER_LIST=1 (ArduPilot runs): "Params page" = User with params_example.txt as the pilot's
+# params.txt: its @plane part = the same 77 rows, through P.UL (split, then 4 lines an update), under
+# the real limit
 _ULP = os.environ.get('OD_USER_LIST') == '1' and not NATIVE
 if _ULP:
-    os.makedirs(sd_path('/WIDGETS/OmniDeck/lists'), exist_ok=True)
-    shutil.copy(sd_path('/WIDGETS/OmniDeck/lists/ap_plane_example.txt'), sd_path('/WIDGETS/OmniDeck/lists/ap_plane.txt'))
+    shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
     wd.paramsPage = 2
 wd.page = 3 if not NATIVE else 2
 frame(G.EVT_VIRTUAL_ENTER)
@@ -1519,8 +1519,8 @@ if _ULP:
       for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
     end''')
     _PRu = _findUL(UIm) or _findUL(widget_def)
-    assert _PRu is not None and _PRu._list().user is not None and len(_PRu._list()) == 77, ('the plane list from lists/ap_plane.txt', _PRu and _PRu.phase())
-    print('User list: lists/ap_plane.txt (77 rows) shown for the plane')
+    assert _PRu is not None and _PRu._list().user is not None and len(_PRu._list()) == 77, ('the plane list from params.txt @plane', _PRu and _PRu.phase())
+    print('User list: params.txt @plane (77 rows) shown for the plane')
 wd.paramsPage = 0
 G.sportTelemetryPush = lambda *a: True
 wd.page = 2
@@ -1661,12 +1661,11 @@ if _PX4 and not NATIVE and not SPORT:
             for _c, _f in _px.frames(): crsf_q.append((_c, _f))
     st['armed'] = False
     step(0.2, 15)                 # the disarm opens the flight summary (sumAuto); then the PARAMS page
-    # OD_USER_LIST=1: "Params page" = User with the PX4 examples as the pilot's lists/px4_copter.txt and
-    # lists/px4_plane.txt (a VTOL reads both): the same rows through the text parser, 4 lines an update
+    # OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt: its
+    # @px4_copter / @px4_plane parts (a VTOL reads both) through the text parser, 4 lines an update
     _ULX = os.environ.get('OD_USER_LIST') == '1'
     if _ULX:
-        for _k in ('copter', 'plane'):
-            shutil.copy(sd_path('/WIDGETS/OmniDeck/lists/px4_%s_example.txt' % _k), sd_path('/WIDGETS/OmniDeck/lists/px4_%s.txt' % _k))
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
         wd.paramsPage = 2
     if os.environ.get('OD_SHIFT'): step(float(os.environ['OD_SHIFT']))   # (the same run shifted in time: peaks vs timing)
     wd.page = 6; frame()
@@ -1693,7 +1692,7 @@ if _PX4 and not NATIVE and not SPORT:
     _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]
     assert _PR.mav.ap == 12 and _PR._list()[1][2] == _first, ('PX4 list loaded', _PR.mav.ap, _PR._list()[1][2], _PR._blocked(UIm.T.s))
     if _ULX:
-        _want_f = {'copter': 'lists/px4_copter.txt', 'plane': 'lists/px4_plane.txt', 'vtol': 'lists/px4_plane.txt + lists/px4_copter.txt'}[_PX4]
+        _want_f = {'copter': 'params.txt @px4_copter', 'plane': 'params.txt @px4_plane', 'vtol': 'params.txt @px4_plane + params.txt @px4_copter'}[_PX4]
         assert _PR.px4x.file == _want_f, ('the own PX4 lists', _PR.px4x.file)
         print('User list: %s (%d rows) shown' % (_PR.px4x.file, len(_PR._list())))
     render('etx_px4_%s_tabs.png' % _PX4, 6)
@@ -1799,13 +1798,12 @@ if _APV and SPORT and not NATIVE:
     assert UIm.T.s.mode == _want_m, ('mode 4 name', _APV, UIm.T.s.mode, _want_m)
     st['mode'] = _m0 if _m0 is not None else 0; _apstep(0.2, 5)
     print('mode 4 shows %s for %s' % (_want_m, _APV))
-    # OD_USER_LIST=1: "Params page" = User with the whole example list as the pilot's own
-    # (lists/ap_copter.txt / ap_rover.txt, read 4 lines an update): the same rows, through P.UL
+    # OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt: its
+    # @copter / @rover part (split, then 4 lines an update) = the same rows, through P.UL
     _UL = os.environ.get('OD_USER_LIST') == '1'
     if _UL:
-        _key = 'ap_rover' if _vt in (10, 11) else 'ap_copter'
-        os.makedirs(sd_path('/WIDGETS/OmniDeck/lists'), exist_ok=True)
-        shutil.copy(sd_path('/WIDGETS/OmniDeck/lists/%s_example.txt' % _key), sd_path('/WIDGETS/OmniDeck/lists/%s.txt' % _key))
+        _key = 'rover' if _vt in (10, 11) else 'copter'
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
         wd.paramsPage = 2
     wd.page = 6; frame()
     _findAV = L.eval('''function(fs)
@@ -1830,8 +1828,8 @@ if _APV and SPORT and not NATIVE:
         if _PR is not None and _PR._list()[1][2] == _first and not _PR._blocked(UIm.T.s): break
     assert _PR is not None and _PR._list()[1][2] == _first, ('%s list loaded' % _APV, _PR and _PR._list()[1][2], _PR and _PR._blocked(UIm.T.s))
     if _UL:
-        assert _PR._list().user is not None and _PR.phase() == 'Your list: lists/%s.txt' % _key, ('the own list', _PR.phase())
-        print('User list: lists/%s.txt (%d rows) shown' % (_key, len(_PR._list())))
+        assert _PR._list().user is not None and _PR.phase() == 'Your list: params.txt @%s' % _key, ('the own list', _PR.phase())
+        print('User list: params.txt @%s (%d rows) shown' % (_key, len(_PR._list())))
     render('etx_ap_%s_tabs.png' % _APV, 6)
     _tabs = []
     for _ in range(20): frame(G.EVT_VIRTUAL_PREV)

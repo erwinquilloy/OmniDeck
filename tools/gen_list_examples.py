@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The example lists for "Params page" = User: lists/<key>_example.txt, each the built-in list it
-stands for, in the pilot's list format (params.lua P.UL), and lists/<key>_sample.txt, short lists of
-what people change at the field (hand-written in tools/list_samples/). A pilot copies one to
-lists/<key>.txt and edits that copy; an update replaces these, never the pilot's files.
+"""The PARAMS page's example files, the same on every target:
+ - params_example.txt: every built-in list in the pilot's format (params.lua P.UL), one @ part per
+   flight controller / vehicle, to copy rows from
+ - params.txt: the file a first install starts with: short lists of what people change at the field
+   (hand-written in tools/list_samples/), their rows off (#). With Params page = User a vehicle's
+   part of params.txt is its whole list; Auto shows the built-in lists and doesn't read the file.
 
     python tools/gen_list_examples.py
 
-EdgeTX: targets/edgetx/WIDGETS/OmniDeck/lists/ (px4_copter / px4_plane from tools/px4lists)
-Ethos:  targets/ethos/lists/ (one folder for X20 and X18: /scripts/omnideck/lists/)
+EdgeTX: targets/edgetx/WIDGETS/OmniDeck/   Ethos: targets/ethos/ (/scripts/omnideck/ on the radio)
 """
 import os
 
@@ -16,60 +17,52 @@ from lupa import lua54
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
 SRC = os.path.join(ROOT, 'targets', 'edgetx', 'WIDGETS', 'OmniDeck')   # the lists are the same on every target
-OUT = {'edgetx': os.path.join(SRC, 'lists'), 'ethos': os.path.join(ROOT, 'targets', 'ethos', 'lists')}
+OUT = [SRC, os.path.join(ROOT, 'targets', 'ethos')]
 
-KINDS = [   # key, file, what it is for, the note on names that are not in the list
-    ('ap_plane', 'plist.lua', 'ArduPilot plane and quadplane',
-     'Any other ArduPilot parameter works too (ArduPilot checks its range). Q_ names show only\n'
-     '#        when Q_ENABLE is 1.'),
-    ('ap_copter', 'cplist.lua', 'ArduPilot copter and helicopter',
-     'Any other ArduPilot parameter works too (ArduPilot checks its range).'),
-    ('ap_rover', 'rplist.lua', 'ArduPilot rover and boat',
-     'Any other ArduPilot parameter works too (ArduPilot checks its range).'),
-    ('inav', 'iplist.lua', 'INAV',
-     'Any other INAV setting works too, by its CLI name (INAV gives its range and option names).'),
+# part, built-in file (None: PX4, from tools/px4lists), what it is for, the note on other names
+KINDS = [
+    ('plane', 'plist.lua', 'ArduPilot plane and quadplane (rows before any @ line are these too)',
+     'any other ArduPilot parameter works too (ArduPilot checks its range); Q_ names show only with Q_ENABLE 1'),
+    ('copter', 'cplist.lua', 'ArduPilot copter and helicopter', 'any other ArduPilot parameter works too'),
+    ('rover', 'rplist.lua', 'ArduPilot rover and boat', 'any other ArduPilot parameter works too'),
+    ('px4_copter', None, 'PX4 multicopter (a VTOL uses @px4_plane, then @px4_copter)',
+     'any other PX4 parameter works too: give step / min / max yourself, PX4 checks no range'),
+    ('px4_plane', None, 'PX4 fixed wing and VTOL', 'any other PX4 parameter works too'),
+    ('inav', 'iplist.lua', 'INAV', 'any other INAV setting works too, by its CLI name'),
     ('bf', 'bfplist.lua', 'Betaflight',
-     'Only the settings below: Betaflight has no settings by name over the radio link. Betaflight\n'
-     '#        4.5 calls the D_MAX rows d_min_roll, d_min_pitch, d_min_yaw.'),
+     'only these: Betaflight has no settings by name over the radio link (4.5 calls the D_MAX rows d_min_*)'),
 ]
 
-HEADER = '''# OmniDeck PARAMS page: an example list for {what} (the built-in list as it ships)
+RULES = """#
+# OmniDeck Setup > "Params page":
+#   Auto   the built-in lists (this file is not read)
+#   User   this file: the part for the connected flight controller / vehicle is its whole list
+#          (only the rows you put there). A vehicle with no rows here keeps its built-in list (the
+#          PARAMS page says so).
+# The file: EdgeTX /WIDGETS/OmniDeck/params.txt   Ethos /scripts/omnideck/params.txt
+# After editing: leave the PARAMS page for 10 s and come back (or reselect the model).
 #
-# Your own list: copy this file to {key}.txt in this folder (lists/), edit the copy, and set
-# OmniDeck Setup > "Params page" to "User". OmniDeck then shows your list for {what},
-# and the built-in list for anything else. An update replaces this example, never your {key}.txt.
-#   EdgeTX: /WIDGETS/OmniDeck/lists/   Ethos: /scripts/omnideck/lists/
-# Restart the radio (or reselect the model) after editing.
-#
-#   [TAB]               the rows below go to this tab (at most 14 tabs, 12 characters each)
-#   [TAB] flight        ...and may be changed in flight ("Params: edit in flight" = "Gains and trim")
-#   NAME | label | step | min | max | unit
-#        only NAME is needed. A name from the built-in list keeps its options, range and whether it
-#        can be changed in flight; a label, step or unit here replaces its own{minmax}.
-#        {note}
-# Lines starting with # are skipped. At most 100 rows; a line that can't be read is skipped (the
-# PARAMS page says how many, and the first one's line number).
-'''
-
-PX4_HEADER = '''# OmniDeck PARAMS page: an example list for PX4 {kind}s (the built-in list as it ships)
-# Made from the PX4 1.17.0 parameter reference.
-#
-# Your own list: copy this file to px4_{kind}.txt in this folder (lists/), edit the copy, and set
-# OmniDeck Setup > "Params page" to "User". OmniDeck then shows your list for PX4 {kind}s (a VTOL
-# uses px4_plane.txt and px4_copter.txt), and the built-in list for anything else. An update
-# replaces this example, never your px4_{kind}.txt.
-#   EdgeTX: /WIDGETS/OmniDeck/lists/   Ethos: /scripts/omnideck/lists/
-# Restart the radio (or reselect the model) after editing.
-#
-#   [TAB]            the rows below go to this tab (max 14 tabs)
-#   [TAB] flight     these rows may be changed in flight ("Params: edit in flight" = "Gains and trim")
+#   @copter                 the part for one flight controller / vehicle:
+#                             @plane @copter @rover     ArduPilot (rows before any @ line: @plane)
+#                             @px4_copter @px4_plane    PX4 (a VTOL: @px4_plane, then @px4_copter)
+#                             @inav @bf                 INAV, Betaflight
+#   [TAB]                   the rows below go to this tab (at most 14 tabs, 12 characters each)
+#   [TAB] flight            ...and may be changed in flight ("Params: edit in flight" = "Gains and trim")
 #   NAME | label | step | min | max | unit | options
-#                    only NAME is needed (16 characters at most). options: value:name pairs, e.g.
-#                    1:Hold,2:Return. Without min/max the wheel is not limited (PX4 checks nothing).
-# Lines starting with # are skipped. At most 100 rows; lines that can't be read are skipped (the
-# Sensor check page shows how many). Whole-number and decimal parameters are told apart by what
-# the aircraft reports, so a row works for either.
-'''
+#        only NAME is needed (16 characters at most). A name from the built-in list keeps its
+#        options, range and in-flight rule; a label, step or unit here replaces its own (ArduPilot:
+#        min / max too). options (PX4 only): value:name pairs, e.g. 1:Hold,2:Return
+# Lines starting with # are skipped. At most 100 rows per part; a line that can't be read is
+# skipped (the PARAMS page says how many, and the first one's line number).
+"""
+
+EXAMPLE_HEAD = """# OmniDeck PARAMS page: every built-in list, as it ships (an example: OmniDeck doesn't read it)
+# Copy the rows you want into params.txt, under the same @ line.
+""" + RULES
+
+START_HEAD = """# OmniDeck PARAMS page: your own lists (Params page = User). The rows below are off (#): take
+# the # away from the ones you want. params_example.txt next to this file has every built-in list.
+""" + RULES
 
 
 def fmt(v):
@@ -85,49 +78,49 @@ def rows(fname):
     if fname == 'bfplist.lua':
         m.forVersion(47)          # 2025.12 / 2026.6 names (d_max_*)
         m = m.rows
-    out = []
-    for i in range(1, len(m) + 1):
-        r = m[i]
-        out.append((r[1], r[2], r[3], r[7]))
+    return [(m[i][1], m[i][2], m[i][3], m[i][7]) for i in range(1, len(m) + 1)]
+
+
+def part(sec, fname, what, note):
+    out = ['', '# ' + '=' * 94, '# %s: %s' % (what, note), '@' + sec]
+    if fname is None:
+        src = open(os.path.join(HERE, 'px4lists', '%s_default.txt' % sec), encoding='utf-8').read()
+        out += [l for l in src.strip('\n').splitlines() if not l.startswith('#')]
+        return out
+    tab = None
+    for g, name, label, step in rows(fname):
+        if g != tab:
+            out.append('\n[%s]' % g)
+            tab = g
+        out.append('%s | %s | %s' % (name, label, fmt(step)))
     return out
 
 
-def write(folder, name, text):
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, name), 'w', encoding='utf-8', newline='\n') as f:
-        f.write(text)
+def off(line):
+    s = line.strip()
+    return '#' + line if s and not s.startswith(('#', '@', '[')) else line
+
+
+def write(name, text):
+    for folder in OUT:
+        with open(os.path.join(folder, name), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
 
 
 def main():
-    for key, fname, what, note in KINDS:
-        lines = [HEADER.format(what=what, key=key, note=note,
-                               minmax=' (on ArduPilot also min / max)' if key.startswith('ap_') else '')]
-        tab = None
-        n = 0
-        for g, name, label, step in rows(fname):
-            if g != tab:
-                lines.append('\n[%s]' % g)
-                tab = g
-            lines.append('%s | %s | %s' % (name, label, fmt(step)))
-            n += 1
-        text = '\n'.join(lines) + '\n'
-        for t, folder in OUT.items():
-            write(folder, key + '_example.txt', text)
-        print('%s_example.txt: %d rows' % (key, n))
-    for kind in ('copter', 'plane'):
-        src = open(os.path.join(HERE, 'px4lists', 'px4_%s_default.txt' % kind), encoding='utf-8').read()
-        body = '\n'.join(l for l in src.splitlines() if not l.startswith('#')).strip('\n')
-        for folder in OUT.values():
-            write(folder, 'px4_%s_example.txt' % kind, PX4_HEADER.format(kind=kind) + '\n' + body + '\n')
-        print('px4_%s_example.txt' % kind)
-    # the short samples (checked by tools/test_user_lists.py: every line loads, nothing skipped)
-    sd = os.path.join(HERE, 'list_samples')
-    for f in sorted(os.listdir(sd)):
-        key = f[:-4]
-        text = open(os.path.join(sd, f), encoding='utf-8').read()
-        for t, folder in OUT.items():
-            write(folder, key + '_sample.txt', text)
-        print('%s_sample.txt' % key)
+    ex = [EXAMPLE_HEAD.rstrip('\n')]
+    for k in KINDS:
+        ex += part(*k)
+    write('params_example.txt', '\n'.join(ex) + '\n')
+    print('params_example.txt: %d lines' % len(ex))
+    # the starter: tools/list_samples/<part>.txt (their own header comments left out), rows off
+    st = [START_HEAD.rstrip('\n')]
+    for sec, _, what, _ in KINDS:
+        p = os.path.join(HERE, 'list_samples', sec + '.txt')
+        body = [l for l in open(p, encoding='utf-8').read().strip('\n').splitlines() if not l.startswith('#')]
+        st += ['', '# ' + '=' * 94, '# ' + what, '@' + sec] + [off(l) for l in body]
+    write('params.txt', '\n'.join(st) + '\n')
+    print('params.txt (starter): %d lines' % len(st))
 
 
 if __name__ == '__main__':

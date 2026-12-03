@@ -8,11 +8,14 @@ Avionics + moving map telemetry widget for ArduPilot, INAV and Betaflight.
 
 WHAT'S NEW IN 1.0.1c (test build, after 1.0.0)
 - PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
-  list for the flight controller and vehicle. User shows your own list from lists/<name>.txt where
-  you made one, the built-in list elsewhere. Names: ap_plane, ap_copter, ap_rover, inav, bf,
-  px4_copter, px4_plane.
-  To start, copy lists/<name>_sample.txt (a short list) or lists/<name>_example.txt (the whole
-  built-in list) to lists/<name>.txt.
+  list for the flight controller and vehicle. User shows YOUR list from params.txt instead - only
+  the rows you put there, for people who want fewer. params.txt has one part per flight controller
+  / vehicle, each starting with a line @plane, @copter, @rover, @px4_copter, @px4_plane, @inav or
+  @bf (rows before any @ line are the plane's). A vehicle with no rows in params.txt keeps its
+  built-in list (the PARAMS page says so). The zip's params.txt has a short list for each, its rows
+  off (#): take the # away from the ones you want. params_example.txt has every built-in list in
+  the same format, to copy rows from. After editing: leave the PARAMS page for 10 s and come back.
+  NOTE: Auto no longer adds params.txt's rows to the built-in list (1.0.0 did): set User instead.
 - PARAMS: built-in lists for ArduCopter (and helicopters) and Rover (and boats), picked from the
   vehicle type ArduPilot sends. Planes and VTOLs keep the 1.0.0 list.
 - PARAMS for PX4 over mLRS (Tx Ser Port = cbridge): copter, plane and VTOL lists built in. The
@@ -219,13 +222,9 @@ WHAT'S NEW IN 0.4.0
   - Armed: view only. Setting "ArduPilot params: edit in flight" = "Gains and trim" lets the PID, Q PID and the
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
-- params.txt: your own rows, added to the built-in list (one file for all models). See
-  scripts/omnideck/params_example.txt for the rules. The zip has a params.txt to start from:
-  its example rows are off (#); take the # away from the ones you want. UPDATING: the zip's
-  params.txt replaces yours - keep a copy of your own params.txt and put it back after copying.
-  1.0.1e: a line @plane, @copter, @rover, @px4_copter or @px4_plane says which vehicle the rows
-  below it are for; rows before any @ line are the plane's (a copter no longer shows them as n/a).
-- Sensor check page: a "Params:" line (MAVlite frames sent / received / bad, params.txt rows).
+- params.txt: your own list (Params page = User; see above and the file's own notes).
+  UPDATING: copying the zip replaces your params.txt - keep a copy and put it back after copying.
+- Sensor check page: a "Params:" line (MAVlite frames sent / received / bad).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b; X20 family and X18-size screens)
 - ArduPilot over TBS Crossfire at 50 Hz (forced, or Dynamic dropping to 50 Hz at range): ArduPilot

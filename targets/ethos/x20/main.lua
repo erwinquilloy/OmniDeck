@@ -127,7 +127,7 @@ local function configure(w)
   form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },
     function() return w.checkPage end, function(v) w.checkPage = v end)
   -- parameters (ArduPilot, INAV, Betaflight): Auto = the built-in list for the flight controller
-  -- and vehicle; User = the pilot's own lists/<name>.txt where there is one (else built in)
+  -- and vehicle; User = the pilot's own list, params.txt's part for it (else built in)
   line = form.addLine("Params page")
   form.addChoiceField(line, nil, { { "Off", 0 }, { "Auto", 1 }, { "User", 2 } },
     function() return w.paramsPage end, function(v) w.paramsPage = v end)

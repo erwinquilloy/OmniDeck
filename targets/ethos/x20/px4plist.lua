@@ -1,6 +1,6 @@
 -- OmniDeck PARAMS page: the built-in PX4 plane list (46 rows). Made by tools/gen_px4_builtin.py from
 -- tools/px4lists/px4_plane_default.txt (PX4 1.17.0 parameter reference); do not edit by hand.
--- With Params page = User, a pilot's own lists/px4_plane.txt is used instead (same format).
+-- With Params page = User, params.txt's @px4_plane part is used instead (same format).
 -- Row: tab, name, label, unit, min, max, step, decimals, "px4" when it has options, nil;
 --   px4 = true, ov = option values (sorted), om = value -> name, fl = editable in flight,
 --   free = no range of its own (PX4 checks nothing)

@@ -47,7 +47,7 @@ MI.init(T)
 local PR = nil
 local paramsErr, paramsRetryAt = nil, 0   -- the last failed load of params.lua (see params())
 local function params()
-  -- params.txt (one shared file next to the widget) adds rows to the built-in list
+  -- params.txt (one shared file next to the widget): the pilot's own lists (Params page = User)
   if not PR then
     -- kept only once it is fully set up: a load or init that fails (a file, the radio's Lua
     -- memory) is tried again next time and shows its own error, not a half-made module's
@@ -89,7 +89,7 @@ end
 local function paramsFor(w)
   local p = params()
   p.flightEdit = w.flightEdit == 1
-  -- "Params page": 1 Auto (the built-in lists), 2 User (the pilot's lists/<name>.txt where there is one)
+  -- "Params page": 1 Auto (the built-in lists), 2 User (params.txt's part for it, where there is one)
   if p.setListMode then p.setListMode(w.paramsPage) end
   p.missionOn = w.apMission == 1
   return p

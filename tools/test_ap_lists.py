@@ -59,8 +59,8 @@ def run(sec, dt=0.05):
 
 import tempfile
 # 9 ArduCopter / Rover lists (cplist.lua, rplist.lua): picked by the MAV_TYPE in the telemetry
-# (s.frame), loaded only for that vehicle; params.txt is the plane list's only (its names are
-# ArduPlane's: on a copter they only came up n/a, X20S 2026-12-03)
+# (s.frame), loaded only for that vehicle. Params page = Auto: params.txt is not read (User: its
+# part for the vehicle is the list, test_user_lists.py)
 asked = []
 _handle = ap.handle
 def _log(mid, pl):
@@ -100,7 +100,7 @@ runv(Pv, Sv, 8)
 n = names(Pv)
 check('copter (MAV_TYPE 2): cplist.lua loaded once, its 51 rows only (%d)' % len(n), loads == ['copter'] and len(n) == 51)
 check('copter tabs %s' % tabs(Pv), tabs(Pv) == ['FLIGHT', 'TKO/LAND', 'RTL', 'FAILSAFE', 'ARMING', 'RATE PID', 'ANGLE'])
-check('copter: no params.txt rows (the plane list\'s file)', 'PILOT_Y_RATE' not in n and Pv.extra.added == 0)
+check('copter (Auto): no params.txt rows', 'PILOT_Y_RATE' not in n)
 check('copter: no plane rows, Q_ENABLE never asked', 'ROLL_LIMIT_DEG' not in n and 'Q_ENABLE' not in asked and Pv.isQuadplane() is False)
 check('copter: first tab read (ATC_ANGLE_MAX 30, WP_SPD 10, LOIT_SPEED_MS 12.5)',
       Pv.valueOf('ATC_ANGLE_MAX') == 30 and Pv.valueOf('WP_SPD') == 10 and Pv.valueOf('LOIT_SPEED_MS') == 12.5)
@@ -118,7 +118,7 @@ check('rover: first tab read (CRUISE_SPEED 2, SPEED_MAX 4)', Pv.valueOf('CRUISE_
 Pv, Sv, loads = vehicle(11); runv(Pv, Sv, 1)
 check('boat (MAV_TYPE 11): rover list', loads == ['rover'])
 Pv, Sv, loads = vehicle(1); runv(Pv, Sv, 1)
-check('plane (MAV_TYPE 1): params.txt row PILOT_Y_RATE added to the plane list', 'PILOT_Y_RATE' in names(Pv) and Pv.extra.added == 1)
+check('plane (MAV_TYPE 1, Auto): params.txt not read, the built-in list', 'PILOT_Y_RATE' not in names(Pv) and 'ROLL_LIMIT_DEG' in names(Pv))
 for vt in (1, 20):
     Pv, Sv, loads = vehicle(vt); runv(Pv, Sv, 1)
     check('MAV_TYPE %d (plane / VTOL): plane list, nothing loaded' % vt, loads == [] and 'ROLL_LIMIT_DEG' in names(Pv))
