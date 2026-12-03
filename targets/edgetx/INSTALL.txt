@@ -1,12 +1,12 @@
-OmniDeck 1.0.0 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
-One telemetry display for ArduPilot, INAV and Betaflight.
-Avionics + moving map telemetry widget for ArduPilot, INAV and Betaflight.
+OmniDeck 1.0.1 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+One telemetry display for ArduPilot, PX4, INAV and Betaflight.
+Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
 
-WHAT'S NEW IN 1.0.1c (test build, after 1.0.0)
+WHAT'S NEW IN 1.0.1 (after 1.0.0)
 - PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
   list for the flight controller and vehicle. User shows YOUR list from params.txt instead - only
   the rows you put there, for people who want fewer. params.txt has one part per flight controller
@@ -19,13 +19,18 @@ WHAT'S NEW IN 1.0.1c (test build, after 1.0.0)
 - PARAMS: built-in lists for ArduCopter (and helicopters) and Rover (and boats), picked from the
   vehicle type ArduPilot sends. Planes and VTOLs keep the 1.0.0 list.
 - PARAMS for PX4 over mLRS (Tx Ser Port = cbridge): copter, plane and VTOL lists built in.
-- PX4 over mLRS: the flight mode shows (mLRS 1.5.01 or later), and the voice says PX4's modes and
-  messages (takeoff / landing detected, battery levels, ground station lost, arming denied, ...).
+- PX4 over mLRS: the flight mode with the names QGroundControl shows (Position, Hold, Mission,
+  Return ...). Needs mLRS Tx firmware from 2026-11-29 or later; with the official mLRS 1.5 the top
+  bar stays on STABILIZE / MANUAL. The voice says PX4's modes and messages (takeoff / landing
+  detected, battery levels, ground station lost, arming denied, ...).
+- Rover and boats: their own flight mode names (HOLD showed "ACRO").
 - mLRS: parameters read and save much faster at 50 Hz. Sensor check page: what arrives over the
   bridge, parameter answer times and packets lost. EdgeTX keeps only 256 bytes of telemetry for
   Lua between two updates: if "lost" stays above a few %, lower ArduPilot's stream rates on the
   mLRS port.
-- PARAMS: the -10 / +10 buttons show their real jump (e.g. +500 on a 50 ms row).
+- PARAMS: the big step buttons show their real jump (e.g. +500 on a 50 ms row).
+- UPDATING: copying the zip replaces your params.txt with the starter: keep a copy and put it
+  back.
 
 WHAT'S NEW IN 1.0.0 (after the 1.0.0f test build)
 - PARAMS page on the TX16S MK3: one tap on - / + changed the value by two steps and one tap on

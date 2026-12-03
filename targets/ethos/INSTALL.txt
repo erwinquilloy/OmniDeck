@@ -1,12 +1,12 @@
-OmniDeck 1.0.0 for FrSky Ethos radios (X20 family 800x480, X18 480x320)
-One telemetry display for ArduPilot, INAV and Betaflight.
-Avionics + moving map telemetry widget for ArduPilot, INAV and Betaflight.
+OmniDeck 1.0.1 for FrSky Ethos radios (X20 family 800x480, X18 480x320)
+One telemetry display for ArduPilot, PX4, INAV and Betaflight.
+Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
 
-WHAT'S NEW IN 1.0.1c (test build, after 1.0.0)
+WHAT'S NEW IN 1.0.1 (after 1.0.0)
 - PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
   list for the flight controller and vehicle. User shows YOUR list from params.txt instead - only
   the rows you put there, for people who want fewer. params.txt has one part per flight controller
@@ -20,12 +20,19 @@ WHAT'S NEW IN 1.0.1c (test build, after 1.0.0)
   vehicle type ArduPilot sends. Planes and VTOLs keep the 1.0.0 list.
 - PARAMS for PX4 over mLRS (Tx Ser Port = cbridge): copter, plane and VTOL lists built in. The
   PX4 part is loaded only when a PX4 is connected, so other aircraft use no extra memory.
-- PX4 over mLRS: the flight mode shows (mLRS 1.5.01 or later), and the voice says PX4's modes
-  and messages (takeoff / landing detected, battery levels, ground station lost, arming denied, ...).
+- PX4 over mLRS: the flight mode with the names QGroundControl shows (Position, Hold, Mission,
+  Return ...). Needs mLRS Tx firmware from 2026-11-29 or later; with the official mLRS 1.5 the top
+  bar stays on STABILIZE / MANUAL. The voice says PX4's modes and messages (takeoff / landing
+  detected, battery levels, ground station lost, arming denied, ...).
+- Rover and boats: their own flight mode names (HOLD showed "ACRO").
 - mLRS: parameters read and save much faster at 50 Hz. Sensor check page: what arrives over the
   bridge, parameter answer times and packets lost. If "lost" stays above a few %, lower
   ArduPilot's stream rates on the mLRS port.
+- mLRS: less Lua memory on the PARAMS page (fixes an X20S restarting into emergency mode while
+  reading at 19 Hz).
 - PARAMS: the -10 / +10 buttons show their real jump (e.g. +500 on a 50 ms row).
+- UPDATING: copying the zip replaces your params.txt with the starter: keep a copy and put it
+  back. The Suite zip leaves it alone.
 
 WHAT'S NEW IN 1.0.0 (after the 1.0.0f test build)
 - Page switch (widget settings, new): pick a switch to turn the pages, also when OmniDeck is

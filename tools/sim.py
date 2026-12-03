@@ -2734,6 +2734,9 @@ if _PX4 and not SPORT and not NATIVE:
         return c, L.table_from(list(f))
     _keep = (G._CRSFPUSH, G._POPBRIDGE)
     G._CRSFPUSH, G._POPBRIDGE = _pxpush, _pxpop
+    # PX4 known from the mLRS mode text first (Tx firmware 2026-11-29+): the page must still wake
+    # the bridge (it stayed on "need mLRS cbridge" before 2026-12-03)
+    st['mode'] = 0; st['cfm'] = 'POSI'
     st['armed'] = False
     widget.paramsPage, widget.page = 1, 6
     _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]

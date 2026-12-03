@@ -1394,7 +1394,7 @@ local function blocked(s)
       if P.px4x.err then return "PX4 parameter list did not load", P.px4x.err end
       return "Loading the PX4 parameter list", (P.px4x.rows or 0) .. " rows"
     end
-  elseif s.px4 and link ~= "MAVLINK" then
+  elseif s.px4 and link ~= "MAVLINK" and not (T.bridgeAt and os.clock() - T.bridgeAt < 3) then
     return "PX4 parameters need mLRS cbridge", "Set Tx Ser Port = cbridge in mLRS (MAVLink to the radio).\nELRS, Crossfire and S.Port can't carry PX4 parameters."
   end
   if s.link ~= "S.Port" and s.link ~= "CRSF" then
@@ -1812,6 +1812,20 @@ local function service(s, pageOpen)
   end
   if P.UL.job then P.UL.get(P.UL.job.key, P.UL.job.base) return end   -- a pilot's list being read
   if P.UL.mode == 2 and P.UL.S and not P.UL.S.done then P.UL.split() return end   -- params.txt being split
+  -- The mLRS module sends nothing over the bridge until the radio has sent it something
+  -- (X20S + Nomad 2026-11-14: no 0xAA at all until the test widget's first request). So a GCS
+  -- HEARTBEAT goes out every 2 s on CRSF, as Mission Planner sends one: it wakes the bridge, and
+  -- ELRS / TBS ignore the frame type. Before blocked(): a PX4 known from the mode text is blocked until
+  -- the bridge answers, and the bridge only answers once woken (2026-12-03)
+  P.armedNow = armedEff(s)
+  local inav = s.fc == "INAV/BF" and ILIST ~= nil
+  if not inav and not quietAt and s.link == "CRSF" and T.crsfPush and os.clock() - (MV.hbAt or -10) >= 2 then
+    MV.hbAt = os.clock()
+    local p = mavPacket(0, { 0, 0, 0, 0, 6, 8, 0, 0, 3 })   -- type GCS, autopilot invalid, MAVLink 3
+    local e = { 0x66, 0, #p }
+    for k = 1, #p do e[k + 3] = p[k] end
+    pcall(T.crsfPush, 0x81, e)
+  end
   if blocked(s) then
     if pend or #out > 0 then out, pend = {}, nil end
     return
@@ -1819,19 +1833,6 @@ local function service(s, pageOpen)
   -- mLRS with Tx Ser Port = cbridge: MAVLink through the bridge (any ArduPilot)
   MV.usedAt = os.clock()
   if link == "MAVLINK" then T.mavUsedAt = MV.usedAt end   -- mLRS only: telem.lua reads more bridge frames per update while this is recent
-  -- The mLRS module sends nothing over the bridge until the radio has sent it something
-  -- (X20S + Nomad 2026-11-14: no 0xAA at all until the test widget's first request). So a GCS
-  -- HEARTBEAT goes out every 2 s on CRSF, as Mission Planner sends one: it wakes the bridge, and
-  -- ELRS / TBS ignore the frame type.
-  P.armedNow = armedEff(s)
-  local inav = s.fc == "INAV/BF" and ILIST ~= nil
-  if not inav and s.link == "CRSF" and T.crsfPush and os.clock() - (MV.hbAt or -10) >= 2 then
-    MV.hbAt = os.clock()
-    local p = mavPacket(0, { 0, 0, 0, 0, 6, 8, 0, 0, 3 })   -- type GCS, autopilot invalid, MAVLink 3
-    local e = { 0x66, 0, #p }
-    for k = 1, #p do e[k + 3] = p[k] end
-    pcall(T.crsfPush, 0x81, e)
-  end
   local want = s.link
   if want == "CRSF" and T.bridgeAt and os.clock() - T.bridgeAt < 3 then want = "MAVLINK" end
   if inav then want = "MSP" end

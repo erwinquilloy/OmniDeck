@@ -888,9 +888,17 @@ wd.paramsPage = 1
 # OD_USER_LIST=1 (ArduPilot runs): "Params page" = User with params_example.txt as the pilot's
 # params.txt: its @plane part = the same 77 rows, through P.UL (split, then 4 lines an update), under
 # the real limit
-_ULP = os.environ.get('OD_USER_LIST') == '1' and not NATIVE
+# OD_USER_LIST=sample: tools/list_samples/plane.txt instead (a short list, for the README's screens)
+_ULP = os.environ.get('OD_USER_LIST') in ('1', 'sample') and not NATIVE
+_ULN = 77
 if _ULP:
-    shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
+    if os.environ.get('OD_USER_LIST') == 'sample':
+        _smp = os.path.join(HERE, 'list_samples', 'plane.txt')
+        _ap.p.update({'RTL_ALTITUDE': 100.0, 'FS_LONG_ACTN': 1.0, 'TKOFF_ALT': 50.0, 'TKOFF_THR_MAX': 100.0})   # (screen values)
+        shutil.copy(_smp, sd_path('/WIDGETS/OmniDeck/params.txt'))
+        _ULN = sum(1 for _l in open(_smp, encoding='utf-8') if _l.split('#')[0].strip() and not _l.strip().startswith(('[', '@')))
+    else:
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
     wd.paramsPage = 2
 wd.page = 3 if not NATIVE else 2
 frame(G.EVT_VIRTUAL_ENTER)
@@ -1177,6 +1185,9 @@ else:
         _ap_pump(); step(0.05)
     _ap_pump(); frame()
     render('etx_params_%s.png' % tag, 6)
+    if os.environ.get('OD_USER_LIST') == 'sample':   # README screens only: the rest needs the built-in list
+        print('User list sample: screens drawn')
+        sys.exit(0)
     # two columns (Marcin 2026-11-15): the wheel on the tabs moves a highlight only
     for _ in range(_plist_pos('TECS_CLMB_MAX', False, _PL)[0]): frame(G.EVT_VIRTUAL_NEXT)
     for _ in range(10): _ap_pump(); step(0.05)
@@ -1519,8 +1530,8 @@ if _ULP:
       for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
     end''')
     _PRu = _findUL(UIm) or _findUL(widget_def)
-    assert _PRu is not None and _PRu._list().user is not None and len(_PRu._list()) == 77, ('the plane list from params.txt @plane', _PRu and _PRu.phase())
-    print('User list: params.txt @plane (77 rows) shown for the plane')
+    assert _PRu is not None and _PRu._list().user is not None and len(_PRu._list()) == _ULN, ('the plane list from params.txt @plane', _ULN, _PRu and _PRu.phase())
+    print('User list: params.txt @plane (%d rows) shown for the plane' % _ULN)
 wd.paramsPage = 0
 G.sportTelemetryPush = lambda *a: True
 wd.page = 2
@@ -1633,6 +1644,7 @@ if _PX4 and not NATIVE and not SPORT:
             _pxerr.append(repr(_e)[:200]); raise
         return True
     G.crossfireTelemetryPush = _pxpush
+    st['mode'] = 0; native['FM'] = 'POSI*'      # PX4 Position, disarmed (the mLRS mode text)
     _feed0 = feed
     # OD_BRIDGE_RATE=4100: the aircraft streams that many bytes a second (filler messages the radio has
     # no use for, as AHRS2 / GPS_RAW_INT ...), the link carries at most that, frames arrive before every
@@ -2117,6 +2129,14 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     txt = open(cfgp).read()
     assert 'linkMode=1' in txt and 'spdUnit=2' in txt, 'setup values saved: %s' % txt
     assert 'voice=Aria' in txt, 'a first save keeps the voice on: %s' % txt
+    # README screen: the Params rows (User, Gains and trim), from a fresh run of the tool
+    open(cfgp, 'a').write('paramsPage=2\nflightEdit=1\n')
+    st_d = setup(); st_d.init(); st_d.run(0)
+    for e in ['EVT_VIRTUAL_NEXT'] * _keys.index('flightEdit'): st_d.run(G_[e])
+    cv.img.save(os.path.join(OUT, 'etx_setup_params_%s.png' % tag))
+    for e in ['EVT_VIRTUAL_NEXT'] * (len(_keys) - 1 - _keys.index('flightEdit')): st_d.run(G_[e])
+    cv.img.save(os.path.join(OUT, 'etx_setup_end_%s.png' % tag))
+    open(cfgp, 'w').write(txt)
     # page switch outside full screen: SH pressed (momentary) -> next page; position mode on SC
     G_._GFI_OLD = G_.getFieldInfo
     G_.getFieldInfo = L.eval('function(n) if n == "sh" or n == "sc" or n == "s1" then return { name = n } end return _GFI_OLD and _GFI_OLD(n) end')
