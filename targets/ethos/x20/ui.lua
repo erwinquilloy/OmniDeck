@@ -293,7 +293,9 @@ local function topBar(w, x, y, W, h, s, u, H)
   -- mode + armed
   -- telemetry heard before and now gone: say so instead of a stale mode
   local lost = s.fc ~= nil and not alive
-  local mode = lost and "NO TELEMETRY" or (s.mode or (alive and "--" or "NO TELEM"))
+  -- PX4 Return: with its RTL_TYPE known (telem.lua), "Return Home", "Return Land" ...
+  local mode = lost and "NO TELEMETRY" or ((s.px4 and s.mode == "Return" and s.rtlType and T.RTL_SHORT[s.rtlType])
+    or s.mode or (alive and "--" or "NO TELEM"))
   lcd.color(alive and COL.txt or COL.bad)
   lcd.drawText(x + 6, ty, mode)
   local mw = lcd.getTextSize(mode)

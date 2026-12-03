@@ -1616,7 +1616,7 @@ if not NATIVE and not SPORT:
     st['mode'] = 5; step(0.2, 5)
     assert not S.px4 and S.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (S.px4, S.mode)
     st['mode'] = 0; native['FM'] = 'POSI'; step(0.2, 15)
-    assert S.px4 and S.mode == 'Position', 'PX4 position (QGC name) %s %s' % (S.px4, S.mode)
+    assert S.px4 and S.mode == ('Cruise' if S.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (S.px4, S.mode, S.frame)
     native['FM'] = 'MISS'; step(0.2, 3)
     assert S.mode == 'Mission', 'PX4 mission %s' % S.mode
     native['FM'] = 'RTL '; step(0.2, 3)
@@ -1645,6 +1645,7 @@ if _PX4 and not NATIVE and not SPORT:
         return True
     G.crossfireTelemetryPush = _pxpush
     st['mode'] = 0; native['FM'] = 'POSI*'      # PX4 Position, disarmed (the mLRS mode text)
+    _f0 = st.get('frame'); st['frame'] = {'copter': 2, 'plane': 1, 'vtol': 22}[_PX4]   # MAV_TYPE in the passthrough
     _feed0 = feed
     # OD_BRIDGE_RATE=4100: the aircraft streams that many bytes a second (filler messages the radio has
     # no use for, as AHRS2 / GPS_RAW_INT ...), the link carries at most that, frames arrive before every
@@ -1703,6 +1704,20 @@ if _PX4 and not NATIVE and not SPORT:
     assert _PR is not None, 'params module'
     _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]
     assert _PR.mav.ap == 12 and _PR._list()[1][2] == _first, ('PX4 list loaded', _PR.mav.ap, _PR._list()[1][2], _PR._blocked(UIm.T.s))
+    # fixed wing: Position reads "Cruise" (PX4 / QGroundControl's name for a plane)
+    _wantpos = 'Cruise' if _PX4 == 'plane' else 'Position'
+    assert UIm.T.s.mode == _wantpos, ('PX4 position mode name', _PX4, UIm.T.s.mode)
+    # Return: RTL_TYPE read through the bridge (telem.lua, PARAMS page or not): the top bar's name
+    _rt = int(_px.px['RTL_TYPE'][1])
+    native['FM'] = 'RTL *'
+    for _ in range(60):
+        step(0.1)
+        if UIm.T.s.rtlType is not None: break
+    assert UIm.T.s.mode == 'Return' and UIm.T.s.rtlType == _rt, ('PX4 return type', UIm.T.s.mode, UIm.T.s.rtlType, _rt)
+    _short = UIm.T.RTL_SHORT[_rt]
+    render('etx_px4_%s_return.png' % _PX4, 1)
+    print('PX4 Return: RTL_TYPE %d -> top bar "%s"' % (_rt, _short))
+    native['FM'] = 'POSI*'; step(1)
     if _ULX:
         _want_f = {'copter': 'params.txt @px4_copter', 'plane': 'params.txt @px4_plane', 'vtol': 'params.txt @px4_plane + params.txt @px4_copter'}[_PX4]
         assert _PR.px4x.file == _want_f, ('the own PX4 lists', _PR.px4x.file)

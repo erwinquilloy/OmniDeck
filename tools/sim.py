@@ -1830,7 +1830,7 @@ if not NATIVE:
         assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (Tm.s.px4, Tm.s.mode)
         st['mode'] = 0; st['cfm'] = 'POSI'
         hear(15)
-        assert Tm.s.px4 and Tm.s.mode == 'Position', 'PX4 position (QGC name) %s %s' % (Tm.s.px4, Tm.s.mode)
+        assert Tm.s.px4 and Tm.s.mode == ('Cruise' if Tm.s.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (Tm.s.px4, Tm.s.mode, Tm.s.frame)
         st['cfm'] = 'MISS'; hear(3)
         assert Tm.s.mode == 'Mission', 'PX4 mission %s' % Tm.s.mode
         st['cfm'] = 'RTL '; hear(3)
@@ -2746,6 +2746,15 @@ if _PX4 and not SPORT and not NATIVE:
         _pr = _PRfind(wt)
         if _pr is not None and _pr.mav.ap == 12 and _pr._list()[1][2] == _first and not _pr._blocked(Tm.s): break
     assert _pr is not None and _pr.mav.ap == 12 and _pr._list()[1][2] == _first, ('PX4 list', _pr and _pr.mav.ap, _pr and _pr._list()[1][2], _pr and _pr._blocked(Tm.s))
+    # Return: RTL_TYPE read through the bridge (telem.lua): the top bar shows "Return Home" ...
+    _rt = int(_px.px['RTL_TYPE'][1])
+    st['cfm'] = 'RTL *'
+    for _ in range(60):
+        step(0.1)
+        if Tm.s.rtlType is not None: break
+    assert Tm.s.mode == 'Return' and Tm.s.rtlType == _rt, ('PX4 return type', Tm.s.mode, Tm.s.rtlType, _rt)
+    print('PX4 Return: RTL_TYPE %d -> top bar "%s"' % (_rt, Tm.RTL_SHORT[_rt]))
+    st['cfm'] = 'POSI'; step(1)
     assert _pr.PX.mod is not None, 'px4.lua loaded for the PX4'
     _n = len(_pr._list())
     render('px4params_%s_%s.png' % (_PX4, tag), 6)

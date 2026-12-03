@@ -179,6 +179,9 @@ local function px4FromText(raw)
   local name = string.gsub(raw, "[%*!%?]+$", "")      -- mLRS adds "*" while disarmed
   name = string.match(name, "^%s*(.-)%s*$")            -- "RTL " / "RDY " are padded to 4
   local m = PX4_MODES[name]
+  -- a fixed wing (MAV_TYPE 1): Position is "Cruise" and Hold "Orbit", as PX4 and QGroundControl
+  -- name them for a plane (PX4 standard modes CRUISE / ORBIT); a VTOL's state isn't known here
+  if m and s.frame == 1 then m = (name == "POSI" and "Cruise") or (name == "LOIT" and "Orbit") or m end
   if s.px4 then
     if m then s.mode = m end
     return
@@ -465,6 +468,7 @@ function T.bridgeDiag()
     B.fps and string.format("%.1f frames/s", B.fps) or "", drop and ("  dropped " .. drop) or "")
 end
 T.bridgeAt, T.bridgeN = nil, 0   -- (EdgeTX: etx.lua keeps these frames in a queue of their own)
+local RT   -- (PX4 return type, below)
 function T.envFrame(cmd, data)
   if cmd == 0x82 then
     if data[1] ~= 0x66 then return end   -- mLRS's own Lua replies, not the bridge
@@ -474,7 +478,109 @@ function T.envFrame(cmd, data)
   elseif cmd ~= 0xAA then return end
   T.bridgeAt, T.bridgeN = now(), T.bridgeN + 1
   T.bridgeBytes = (T.bridgeBytes or 0) + #data
+  if RT.listenTo and now() < RT.listenTo then RT.feed(data, 0) end
   if T.onMavEnv then T.onMavEnv(data) end
+end
+-- PX4 Return over mLRS: where it goes depends on PX4's RTL_TYPE, which the telemetry doesn't carry.
+-- It is asked for with one PARAM_REQUEST_READ through the bridge (Tx Ser Port = cbridge) when the
+-- PX4 is first seen and each time Return starts (up to 4 tries, 1.5 s apart, each answer looked for
+-- in the next 3 s), so it works with the PARAMS page off. The top bar shows T.RTL_SHORT (ui.lua);
+-- the voice stays "Return". Names: PX4's return types
+-- (docs.px4.io flight_modes/return), shortened to fit every top bar (user, 2026-12-03).
+T.RTL_SHORT = { [0] = "Return Home", [1] = "Return Land", [2] = "Return Path", [3] = "Return Near",
+                [4] = "Return Short", [5] = "Return Rally", [6] = "Return Batt" }
+RT = { seq = 0, tries = 0, skip = 0 }
+if bit32 then
+  local bx, ba, bl, br = bit32.bxor, bit32.band, bit32.lshift, bit32.rshift
+  RT.crc = function(b, c)
+    local t = bx(b, ba(c, 0xFF))
+    t = bx(t, ba(bl(t, 4), 0xFF))
+    return ba(bx(br(c, 8), bl(t, 8), bl(t, 3), br(t, 4)), 0xFFFF)
+  end
+else
+  RT.crc = load("return function(b, c) local t = b ~ (c & 0xFF) t = t ~ ((t << 4) & 0xFF) " ..
+                "return ((c >> 8) ~ (t << 8) ~ (t << 3) ~ (t >> 4)) & 0xFFFF end")()
+end
+-- one MAVLink 2 message (we are a GCS, 255 / 25 as the PARAMS page) in an mLRS 0x81 envelope
+function RT.env(msgid, extra, pl)
+  local p = { 0xFD, #pl, 0, 0, RT.seq, 255, 25, msgid, 0, 0 }
+  RT.seq = (RT.seq + 1) % 256
+  for i = 1, #pl do p[#p + 1] = pl[i] end
+  local c = 0xFFFF
+  for i = 2, #p do c = RT.crc(p[i], c) end
+  c = RT.crc(extra, c)
+  p[#p + 1], p[#p + 2] = c % 256, math.floor(c / 256)
+  local e = { 0x66, 0, #p }
+  for i = 1, #p do e[i + 3] = p[i] end
+  return e
+end
+function RT.send()
+  if not T.crsfPush then return end
+  -- a GCS HEARTBEAT first: mLRS sends nothing over the bridge until the radio has sent it something
+  pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
+  local pl = { 0xFF, 0xFF, 1, 1 }   -- param_index -1 (by name), target system / component 1
+  for i = 1, 16 do pl[4 + i] = string.byte("RTL_TYPE", i) or 0 end
+  pcall(T.crsfPush, 0x81, RT.env(20, 214, pl))
+  RT.buf, RT.skip = nil, 0
+end
+-- one bridge frame while an answer is awaited: MAVLink 2 packets, PARAM_VALUE (22) kept, others skipped
+function RT.feed(data, off)
+  local last = off + 2 + (data[off + 2] or 0)
+  if last > #data then last = #data end
+  local i = off + 3
+  while i <= last do
+    if RT.skip > 0 then                  -- the rest of a packet not wanted: jumped over, not read
+      local k = last - i + 1
+      if k > RT.skip then k = RT.skip end
+      RT.skip, i = RT.skip - k, i + k
+    else
+      local b = data[i]
+      i = i + 1
+      if not RT.buf then
+        if b == 0xFD then RT.buf, RT.n = { b }, 1 end
+      else
+        local n = RT.n + 1
+        RT.buf[n], RT.n = b, n
+        if n == 3 then RT.need = 12 + RT.buf[2] + (b % 2 == 1 and 13 or 0) end
+        if n == 10 and (RT.buf[8] ~= 22 or RT.buf[9] ~= 0 or b ~= 0) then
+          RT.skip, RT.buf = RT.need - 10, nil
+        elseif n >= 10 and n == RT.need then
+          RT.value(RT.buf)
+          RT.buf = nil
+        end
+      end
+    end
+  end
+end
+-- PARAM_VALUE: value (4 bytes), count, index, param_id (16), type; MAVLink 2 drops trailing zeros
+function RT.value(buf)
+  local len = buf[2]
+  local function p(k) return k <= len and buf[10 + k] or 0 end
+  local name = "RTL_TYPE"
+  for j = 1, 8 do if p(8 + j) ~= string.byte(name, j) then return end end
+  if p(17) ~= 0 then return end
+  local v = p(1) + p(2) * 256 + p(3) * 65536 + p(4) * 16777216   -- INT32, sent as its bytes
+  if v >= 2147483648 then v = v - 4294967296 end
+  s.rtlType, RT.want, RT.listenTo = v, false, nil
+end
+-- each update (CRSF): ask when a PX4 is first seen and when Return starts
+function RT.tick()
+  if not s.px4 then
+    if RT.seen then RT.seen, RT.want, RT.mode, s.rtlType = false, false, nil, nil end
+    return
+  end
+  local t = now()
+  if not RT.seen then RT.seen, RT.want, RT.tries = true, true, 0 end
+  if s.mode == "Return" and RT.mode ~= "Return" then RT.want, RT.tries = true, 0 end
+  RT.mode = s.mode
+  if RT.want and t - (RT.at or -10) >= 1.5 then
+    if RT.tries >= 4 then
+      RT.want = false
+    else
+      RT.tries, RT.at, RT.listenTo = RT.tries + 1, t, t + 3
+      RT.send()
+    end
+  end
 end
 local function bridgePop()
   if not crsfOpen() then return end
@@ -1304,6 +1410,7 @@ function T.wakeup(linkMode)
   if linkMode ~= LINK_SPORT then
     for _ = 1, OD_MAX_CRSF or 20 do if not crsfPop() then break end got = true end
     bridgePop()
+    RT.tick()   -- (PX4 return type)
     -- with what the last update's drain collected (nothing pending on S.Port: skipped)
     if pendN > 0 or gpsLat or gpsLon then flushPt(2) end
   end

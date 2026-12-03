@@ -50,6 +50,7 @@ local PX4_FILES = {
   ["VTOL Takeoff"] = "vtoltakeoff", ["Guided Course"] = "guided", Descend = "descend", Acro = "acro",
   Offboard = "offboard", Stabilized = "stabilized", Rattitude = "rattitude", Simple = "simple",
   Termination = "termination", ["Altitude Cruise"] = "altcruise", Parking = "parking",
+  Cruise = "cruise",   -- (a fixed wing's Position; its Hold is "Orbit")
 }
 
 -- status text (start of the message, lower case) -> sound; first match wins
