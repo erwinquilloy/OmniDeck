@@ -263,6 +263,26 @@ su = [sig(lu[i]) for i in range(1, len(lu) + 1)]
 sa = [sig(la[i]) for i in range(1, len(la) + 1)]
 check('bf_example.txt as the own list = the built-in Betaflight list (%d rows)' % len(sa), lu.user is not None and su == sa)
 
+# 9 each shipped sample (lists/<key>_sample.txt), copied to lists/<key>.txt: every line loads, nothing skipped
+def want_rows(text):
+    return [l.split('|')[0].strip() for l in (x.split('#')[0].strip() for x in text.splitlines()) if l and not l.startswith('[')]
+for key, fc, frame in (('ap_plane', 'ap', 1), ('ap_copter', 'ap', 2), ('ap_rover', 'ap', 10), ('inav', 'inav', 1), ('bf', 'bf', 1)):
+    sm = open(os.path.join(EXD, key + '_sample.txt'), encoding='utf-8').read()
+    U = env(fc, {key + '.txt': sm}, frame=frame)
+    U.run(14 if fc != 'bf' else 20)
+    lu = U.P._list()
+    got = [lu[i][2] for i in range(1, len(lu) + 1)]
+    w = want_rows(sm)
+    check('%s_sample.txt: %d rows loaded, nothing skipped (%s)' % (key, len(w), U.P.phase()),
+          lu.user is not None and lu.user.skipped == 0 and [g.lower() for g in got] == [x.lower() for x in w])
+if tgt == 'edgetx':
+    sm = open(os.path.join(EXD, 'px4_copter_sample.txt'), encoding='utf-8').read()
+    U = env('ap', {'px4_copter.txt': sm})
+    lst = U.P._px4List('copter')
+    X = U.P.px4x
+    check('px4_copter_sample.txt: %d rows loaded, nothing skipped (%s, skipped %s)' % (len(want_rows(sm)), X.file, X.skipped),
+          lst is not None and X.skipped == 0 and X.file == 'lists/px4_copter.txt' and len(lst) == len(want_rows(sm)))
+
 if tgt == 'edgetx':
     check('EdgeTX: busiest update %d Lua instructions (%.0f %% of the 20,000 limit)' % (PEAK['n'], PEAK['n'] / 200.0), PEAK['n'] < 14000)
 

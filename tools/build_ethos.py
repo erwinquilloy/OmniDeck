@@ -53,10 +53,10 @@ def files():
     # PARAMS page: an example params.txt (the pilot renames it; never params.txt itself, so an
     # update never overwrites the pilot's own rows)
     out.append((DST + 'params_example.txt', open(os.path.join(SRC, 'params_example.txt'), 'rb').read()))
-    # "Params page" = User: the example lists (lists/<name>_example.txt); the pilot's own
-    # lists/<name>.txt are never in a zip
+    # "Params page" = User: the example and sample lists (lists/<name>_example.txt / _sample.txt);
+    # the pilot's own lists/<name>.txt are never in a zip
     for n in sorted(os.listdir(os.path.join(SRC, 'lists'))):
-        assert n.endswith('_example.txt'), 'only examples in targets/ethos/lists: ' + n
+        assert n.endswith('_example.txt') or n.endswith('_sample.txt'), 'only examples and samples in targets/ethos/lists: ' + n
         out.append((DST + 'lists/' + n, open(os.path.join(SRC, 'lists', n), 'rb').read()))
     for sub in CODE + ('tones', 'logos'):
         base = os.path.join(SRC, sub)

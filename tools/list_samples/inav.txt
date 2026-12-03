@@ -1,0 +1,27 @@
+# OmniDeck PARAMS page: a sample list for INAV
+# To use it: copy this file to inav.txt in this folder (lists/), change it as you like, and set
+# OmniDeck Setup > "Params page" to "User". Restart the radio (or select the model again) after editing.
+# The whole built-in list, and every rule of the format: inav_example.txt in this folder.
+#
+# My INAV plane list. INAV names are its CLI names.
+
+[FLY]
+nav_fw_cruise_thr | Cruise throttle
+nav_fw_cruise_speed | Cruise speed
+max_angle_inclination_rll | Max bank
+fw_level_pitch_trim | Level trim
+
+[RTH]
+nav_rth_altitude | RTH altitude | 5
+nav_rth_alt_mode | RTH alt mode
+failsafe_procedure | Failsafe
+
+[LAUNCH]
+nav_fw_launch_thr | Launch throttle
+nav_fw_launch_motor_delay | Motor delay
+
+[TUNE] flight
+fw_p_roll | Roll P
+fw_p_pitch | Pitch P
+fw_ff_roll | Roll FF
+fw_ff_pitch | Pitch FF

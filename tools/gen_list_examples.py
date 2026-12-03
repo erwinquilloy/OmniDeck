@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The example lists for "Params page" = User: lists/<key>_example.txt, each the built-in list it
-stands for, in the pilot's list format (params.lua P.UL). A pilot copies one to lists/<key>.txt and
-edits that copy; an update replaces the examples, never the pilot's files.
+stands for, in the pilot's list format (params.lua P.UL), and lists/<key>_sample.txt, short lists of
+what people change at the field (hand-written in tools/list_samples/). A pilot copies one to
+lists/<key>.txt and edits that copy; an update replaces these, never the pilot's files.
 
     python tools/gen_list_examples.py
 
@@ -117,6 +118,16 @@ def main():
         body = '\n'.join(l for l in src.splitlines() if not l.startswith('#')).strip('\n')
         write(OUT['edgetx'], 'px4_%s_example.txt' % kind, PX4_HEADER.format(kind=kind) + '\n' + body + '\n')
         print('px4_%s_example.txt (EdgeTX)' % kind)
+    # the short samples (checked by tools/test_user_lists.py: every line loads, nothing skipped)
+    sd = os.path.join(HERE, 'list_samples')
+    for f in sorted(os.listdir(sd)):
+        key = f[:-4]
+        text = open(os.path.join(sd, f), encoding='utf-8').read()
+        for t, folder in OUT.items():
+            if t == 'ethos' and key.startswith('px4'):
+                continue          # (no PX4 parameters on Ethos yet)
+            write(folder, key + '_sample.txt', text)
+        print('%s_sample.txt' % key)
 
 
 if __name__ == '__main__':
