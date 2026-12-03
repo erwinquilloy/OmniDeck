@@ -1,10 +1,11 @@
-# OmniDeck PARAMS page: an example list for PX4 copters (the built-in list as it ships; EdgeTX)
+# OmniDeck PARAMS page: an example list for PX4 copters (the built-in list as it ships)
 # Made from the PX4 1.17.0 parameter reference.
 #
 # Your own list: copy this file to px4_copter.txt in this folder (lists/), edit the copy, and set
 # OmniDeck Setup > "Params page" to "User". OmniDeck then shows your list for PX4 copters (a VTOL
 # uses px4_plane.txt and px4_copter.txt), and the built-in list for anything else. An update
-# replaces this example, never your px4_copter.txt. /WIDGETS/OmniDeck/lists/
+# replaces this example, never your px4_copter.txt.
+#   EdgeTX: /WIDGETS/OmniDeck/lists/   Ethos: /scripts/omnideck/lists/
 # Restart the radio (or reselect the model) after editing.
 #
 #   [TAB]            the rows below go to this tab (max 14 tabs)

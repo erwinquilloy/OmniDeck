@@ -6,7 +6,7 @@ lists/<key>.txt and edits that copy; an update replaces these, never the pilot's
 
     python tools/gen_list_examples.py
 
-EdgeTX: targets/edgetx/WIDGETS/OmniDeck/lists/ (also px4_copter / px4_plane, from tools/px4lists)
+EdgeTX: targets/edgetx/WIDGETS/OmniDeck/lists/ (px4_copter / px4_plane from tools/px4lists)
 Ethos:  targets/ethos/lists/ (one folder for X20 and X18: /scripts/omnideck/lists/)
 """
 import os
@@ -51,13 +51,14 @@ HEADER = '''# OmniDeck PARAMS page: an example list for {what} (the built-in lis
 # PARAMS page says how many, and the first one's line number).
 '''
 
-PX4_HEADER = '''# OmniDeck PARAMS page: an example list for PX4 {kind}s (the built-in list as it ships; EdgeTX)
+PX4_HEADER = '''# OmniDeck PARAMS page: an example list for PX4 {kind}s (the built-in list as it ships)
 # Made from the PX4 1.17.0 parameter reference.
 #
 # Your own list: copy this file to px4_{kind}.txt in this folder (lists/), edit the copy, and set
 # OmniDeck Setup > "Params page" to "User". OmniDeck then shows your list for PX4 {kind}s (a VTOL
 # uses px4_plane.txt and px4_copter.txt), and the built-in list for anything else. An update
-# replaces this example, never your px4_{kind}.txt. /WIDGETS/OmniDeck/lists/
+# replaces this example, never your px4_{kind}.txt.
+#   EdgeTX: /WIDGETS/OmniDeck/lists/   Ethos: /scripts/omnideck/lists/
 # Restart the radio (or reselect the model) after editing.
 #
 #   [TAB]            the rows below go to this tab (max 14 tabs)
@@ -116,16 +117,15 @@ def main():
     for kind in ('copter', 'plane'):
         src = open(os.path.join(HERE, 'px4lists', 'px4_%s_default.txt' % kind), encoding='utf-8').read()
         body = '\n'.join(l for l in src.splitlines() if not l.startswith('#')).strip('\n')
-        write(OUT['edgetx'], 'px4_%s_example.txt' % kind, PX4_HEADER.format(kind=kind) + '\n' + body + '\n')
-        print('px4_%s_example.txt (EdgeTX)' % kind)
+        for folder in OUT.values():
+            write(folder, 'px4_%s_example.txt' % kind, PX4_HEADER.format(kind=kind) + '\n' + body + '\n')
+        print('px4_%s_example.txt' % kind)
     # the short samples (checked by tools/test_user_lists.py: every line loads, nothing skipped)
     sd = os.path.join(HERE, 'list_samples')
     for f in sorted(os.listdir(sd)):
         key = f[:-4]
         text = open(os.path.join(sd, f), encoding='utf-8').read()
         for t, folder in OUT.items():
-            if t == 'ethos' and key.startswith('px4'):
-                continue          # (no PX4 parameters on Ethos yet)
             write(folder, key + '_sample.txt', text)
         print('%s_sample.txt' % key)
 

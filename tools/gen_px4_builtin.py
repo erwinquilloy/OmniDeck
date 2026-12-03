@@ -6,8 +6,8 @@ lists/px4_copter.txt / lists/px4_plane.txt gives (Params page = User).
     python tools/gen_px4_builtin.py
 
 tools/gen_px4_lists.py makes the .txt sources from PX4's parameter reference (python
-tools/gen_px4_lists.py <parameter_reference.md> tools/px4lists). EdgeTX only for now (Ethos has no
-PX4 PARAMS yet).
+tools/gen_px4_lists.py <parameter_reference.md> tools/px4lists). EdgeTX, X20 and X18 (Ethos loads them
+through px4.lua, only when a PX4 shows up).
 """
 import os
 import shutil
@@ -17,7 +17,8 @@ from lupa import lua52
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'px4lists')
-TARGETS = [os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck')]
+TARGETS = [os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck'),
+           os.path.join(HERE, '..', 'targets', 'ethos', 'x20'), os.path.join(HERE, '..', 'targets', 'ethos', 'x18')]
 OUT = {'copter': 'px4clist.lua', 'plane': 'px4plist.lua'}
 FIELDS = 10          # r[1] .. r[10]; then the named fields
 

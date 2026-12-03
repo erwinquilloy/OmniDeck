@@ -61,7 +61,7 @@ local function params()
       -- bfplist.lua: loaded by params.lua only when the flight controller is Betaflight
       m.init(T, need("plist.lua"), (OD_ROOT or "/scripts/omnideck/") .. "params.txt", need("iplist.lua"),
         function() return need("bfplist.lua") end,
-        function(kind) return need(kind == "rover" and "rplist.lua" or "cplist.lua") end)
+        function(kind) return need(({ rover = "rplist.lua", px4 = "px4.lua", px4copter = "px4clist.lua", px4plane = "px4plist.lua" })[kind] or "cplist.lua") end)
       m.onMission = MI.setAp   -- ArduPilot mission download (Stratos firmware) -> the map
       return m
     end)

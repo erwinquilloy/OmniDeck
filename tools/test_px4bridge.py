@@ -17,7 +17,7 @@ from lupa import lua52
 from fake_px4 import FakePX4
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TGT = {'edgetx': 'targets/edgetx/WIDGETS/OmniDeck'}
+TGT = {'edgetx': 'targets/edgetx/WIDGETS/OmniDeck', 'x20': 'targets/ethos/x20', 'x18': 'targets/ethos/x18'}
 target = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in TGT else 'edgetx'
 DIR = os.path.join(HERE, '..', TGT[target])
 
@@ -33,7 +33,7 @@ LOADS = []
 def setup(mav_type=2, list_dir=None, hb_from=0.0, builtin=True):
     """a fresh widget + a fake PX4; list_dir: the folder a pilot's own PX4 txt files are read from;
     builtin=False: the built-in list files are missing"""
-    L = lua52.LuaRuntime()
+    L = (lupa.lua54 if target != 'edgetx' else lua52).LuaRuntime()   # (Ethos: Lua 5.4)
     L.execute('OD_ENV = _ENV')
     L.execute('debug = debug or require("debug")')
     ap = FakePX4(mav_type)
@@ -48,12 +48,12 @@ def setup(mav_type=2, list_dir=None, hb_from=0.0, builtin=True):
     P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     APL = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
     d = (list_dir or DIR).replace('\\', '/').rstrip('/') + '/'
-    FILES = {'rover': 'rplist.lua', 'px4copter': 'px4clist.lua', 'px4plane': 'px4plist.lua'}
+    FILES = {'rover': 'rplist.lua', 'px4': 'px4.lua', 'px4copter': 'px4clist.lua', 'px4plane': 'px4plist.lua'}
     LOADS.clear()
     def load(kind):   # ui.lua's loader: the file, run (an error when it is missing)
         LOADS.append(kind)
         f = os.path.join(DIR, FILES.get(kind, 'cplist.lua'))
-        if not builtin: raise lupa.LuaError('cannot open ' + FILES.get(kind, 'cplist.lua'))
+        if not builtin and kind != 'px4': raise lupa.LuaError('cannot open ' + FILES.get(kind, 'cplist.lua'))
         return L.execute(open(f, encoding='utf-8').read())
     P.init(T, APL, d + 'params.txt', None, None, load)
     S = L.eval('{ fc = "ArduPilot", link = "CRSF", armed = false, msgs = {}, homeLat = 47.39, homeLon = 8.54 }')
@@ -131,7 +131,7 @@ check('PX4 copter HEARTBEAT: autopilot %s, MAV_TYPE %s' % (P.mav.ap, P.mav.vtype
 names = [n for _, n in rows()]
 check('built-in copter list (%s, %d rows, loaded %s)' % (P.px4x.file, len(names), list(LOADS)),
       P.px4x.file == 'px4clist.lua' and names[0] == 'MPC_XY_VEL_MAX' and len(names) == 40 and P.px4x.skipped == 0
-      and LOADS == ['px4copter'])
+      and LOADS == (['px4copter'] if target == 'edgetx' else ['px4', 'px4copter']))   # (Ethos: px4.lua first, on the first PX4)
 tabs = tab_names()
 check('copter tabs %s' % tabs, tabs == ['FLIGHT', 'TKO/LAND', 'RETURN', 'FAILSAFE', 'BATTERY', 'RATE PID', 'ATTITUDE'])
 check('page not blocked (%s)' % (P._blocked(S),), P._blocked(S) is None)
@@ -266,8 +266,9 @@ b = P._blocked(S)
 check('PX4 without the bridge (FM-text guess): %s' % (b,), b is not None and 'cbridge' in b[0])
 
 # 9 CPU: the busiest update of all of the above against EdgeTX's limit (hook every 200, 100 hooks)
-check('busiest update %d Lua instructions (%s), %.0f%% of the 20,000 limit' % (PEAK['n'], PEAK['where'], PEAK['n'] / 200.0),
-      PEAK['n'] < 14000)
+if target == 'edgetx':   # (Ethos has no per-update instruction limit)
+    check('busiest update %d Lua instructions (%s), %.0f%% of the 20,000 limit' % (PEAK['n'], PEAK['where'], PEAK['n'] / 200.0),
+          PEAK['n'] < 14000)
 
 print('%s px4: %d failed' % (target, len(fails)))
 sys.exit(1 if fails else 0)

@@ -78,8 +78,11 @@ def env(fc, files, mode=2, frame=1, extra=None):
         open(os.path.join(d, 'lists', n), 'w', encoding='utf-8').write(text)
     P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     lst = lambda f: L.execute(open(os.path.join(DIR, f), encoding='utf-8').read())
-    P.init(T, lst('plist.lua'), d.replace('\\', '/') + '/params.txt', lst('iplist.lua'), lambda: lst('bfplist.lua'),
-           lambda kind: lst({'rover': 'rplist.lua'}.get(kind, 'cplist.lua')))
+    LOADED = []
+    def apload(kind):
+        LOADED.append(kind)
+        return lst({'rover': 'rplist.lua', 'px4': 'px4.lua', 'px4copter': 'px4clist.lua', 'px4plane': 'px4plist.lua'}.get(kind, 'cplist.lua'))
+    P.init(T, lst('plist.lua'), d.replace('\\', '/') + '/params.txt', lst('iplist.lua'), lambda: lst('bfplist.lua'), apload)
     P.setListMode(mode)
     S = L.eval('{ fc = "%s", link = "S.Port", armed = false, msgs = {} }' % ('ArduPilot' if fc == 'ap' else 'INAV/BF'))
     if fc == 'ap': S.frame = frame
@@ -92,7 +95,7 @@ def env(fc, files, mode=2, frame=1, extra=None):
             n = CNT(P.wakeup, S)
             PEAK['n'] = max(PEAK['n'], n)
     E = type('E', (), {})()
-    E.L, E.P, E.S, E.dev, E.run, E.st = L, P, S, dev, run, st
+    E.L, E.P, E.S, E.dev, E.run, E.st, E.loaded = L, P, S, dev, run, st, LOADED
     def rows():
         l = P._list()
         return {l[i][2]: l[i] for i in range(1, len(l) + 1)}
@@ -282,6 +285,13 @@ if tgt == 'edgetx':
     X = U.P.px4x
     check('px4_copter_sample.txt: %d rows loaded, nothing skipped (%s, skipped %s)' % (len(want_rows(sm)), X.file, X.skipped),
           lst is not None and X.skipped == 0 and X.file == 'lists/px4_copter.txt' and len(lst) == len(want_rows(sm)))
+
+# 10 PX4's code is loaded only for a PX4 (Ethos: px4.lua; Lua memory on X18 and smaller radios)
+_l = []
+for fc, frame in (('ap', 1), ('ap', 2), ('inav', 1), ('bf', 1)):
+    E = env(fc, {}, mode=1, frame=frame); E.run(8); _l += list(E.loaded)
+check('ArduPilot plane / copter, INAV, Betaflight: px4.lua and the PX4 lists never loaded (%s)' % sorted(set(_l)),
+      not any(k.startswith('px4') for k in _l))
 
 if tgt == 'edgetx':
     check('EdgeTX: busiest update %d Lua instructions (%.0f %% of the 20,000 limit)' % (PEAK['n'], PEAK['n'] / 200.0), PEAK['n'] < 14000)

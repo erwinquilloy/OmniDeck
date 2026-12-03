@@ -1,9 +1,9 @@
-# OmniDeck PARAMS page: a sample list for PX4 copters (EdgeTX)
+# OmniDeck PARAMS page: a sample list for PX4 copters
 # To use it: copy this file to px4_copter.txt in this folder (lists/), change it as you like, and set
 # OmniDeck Setup > "Params page" to "User". Restart the radio (or select the model again) after editing.
 # The whole built-in list, and every rule of the format: px4_copter_example.txt in this folder.
 #
-# My PX4 copter list. EdgeTX only. A PX4 list is complete in itself:
+# My PX4 copter list. A PX4 list is complete in itself:
 # NAME | label | step | min | max | unit | options
 
 [FLY]
