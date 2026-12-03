@@ -10,7 +10,8 @@ WHAT'S NEW IN 1.0.1c (test build, after 1.0.0)
 - PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
   list for the flight controller and vehicle. User shows your own list from lists/<name>.txt where
   you made one, the built-in list elsewhere. Names: ap_plane, ap_copter, ap_rover, inav, bf,
-  px4_copter, px4_plane. Copy lists/<name>_example.txt (the built-in list) to <name>.txt to start.
+  px4_copter, px4_plane. To start, copy lists/<name>_sample.txt (a short
+  list) or lists/<name>_example.txt (the whole built-in list) to lists/<name>.txt.
 - PARAMS: built-in lists for ArduCopter (and helicopters) and Rover (and boats), picked from the
   vehicle type ArduPilot sends. Planes and VTOLs keep the 1.0.0 list.
 - PARAMS for PX4 over mLRS (Tx Ser Port = cbridge): copter, plane and VTOL lists built in.
