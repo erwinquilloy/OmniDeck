@@ -46,7 +46,7 @@ A full-screen widget with a horizon and tapes, a moving map with optional satell
 
 Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md).
 
-- **PX4 over mLRS** ([PX4](#px4)): the flight mode with the names QGroundControl shows (Position, Hold, Mission, Return ...), voice call-outs for PX4's modes and messages, and PX4's parameters on the PARAMS page: built-in lists for copters, planes and VTOLs (PX4 1.17). Parameters need mLRS with Tx Ser Port = cbridge.
+- **PX4 over mLRS** ([PX4](#px4)): the flight mode with the names QGroundControl shows (Position, Hold, Mission, Return ...; Cruise and Orbit on a plane), Return with its type ("Return Home", "Return Land" ...), voice call-outs for PX4's modes and messages, and PX4's parameters on the PARAMS page: built-in lists for copters, planes and VTOLs (PX4 1.17). Parameters need mLRS with Tx Ser Port = cbridge.
 - **ArduCopter and Rover lists** on the PARAMS page, picked from the vehicle type ArduPilot sends: 51 copter (and helicopter) parameters, 35 rover (and boat) parameters. Planes and VTOLs keep the 77-row list.
 - **Params page = Off / Auto / User** (was Off / On). Auto shows the built-in lists. **User shows only your own list** from [`params.txt`](#your-own-list-paramstxt-params-page--user), one part per flight controller or vehicle (`@plane`, `@copter`, `@rover`, `@px4_copter`, `@px4_plane`, `@inav`, `@bf`). The zips have a `params.txt` to start from and a `params_example.txt` with every built-in list.
 - **Changed from 1.0.0:** `params.txt` no longer adds rows to the built-in list. Its rows show only with Params page = User, and then they are the whole list.
@@ -272,7 +272,28 @@ The top bar and the voice use the names **QGroundControl** shows: Manual, Altitu
 
 - **Needs mLRS Tx firmware from 2026-11-29 or later** (a pre-release at the time of writing). The mode reaches the radio only as mLRS's mode text, and the official mLRS 1.5 sends none for PX4: the top bar then stays on the mode-0 name (STABILIZE on a copter, MANUAL on a plane). QGroundControl is not affected, it reads PX4's own messages.
 - OmniDeck takes the aircraft for a PX4 once that text has named a PX4 mode for 2 s. During the first 2 s after connecting the top bar can show the ArduPilot name.
+- **Fixed wing:** Position shows as **Cruise** and Hold as **Orbit**, as PX4 and QGroundControl name them for a plane. A VTOL keeps Position and Hold (OmniDeck can't tell from the mLRS text whether it flies as a plane).
 - The voice says each mode ("Position flight mode", "Return flight mode" ...), and PX4 messages worth hearing: takeoff and landing detected, failsafe, low / critical / emergency battery, ground station link lost and regained, arming denied, preflight check failed, pilot took over, mission complete, no valid mission, mode change failed, terrain collision risk.
+
+#### Return and its type
+
+![PX4 in Return, RTL_TYPE 0](docs/screens/px4_return.png)
+
+Where PX4's Return mode goes depends on its `RTL_TYPE` ([PX4 Return mode](https://docs.px4.io/main/en/flight_modes/return)). OmniDeck reads it over mLRS cbridge when the PX4 connects and each time Return starts, and the top bar shows it:
+
+| `RTL_TYPE` | Top bar | Goes to |
+|---|---|---|
+| 0 | Return Home | Home or the closest rally point (the multicopter default) |
+| 1 | Return Land | Mission landing or the closest rally point (the fixed-wing and VTOL default) |
+| 2 | Return Path | Along the mission path: to the mission landing, else home by the reversed mission |
+| 3 | Return Near | The closest of home, mission landing start or rally point |
+| 4 | Return Short | Mission landing or home by the reversed mission, whichever has fewer waypoints |
+| 5 | Return Rally | The closest rally point only (newer PX4) |
+| 6 | Return Batt | Home first if the battery allows, else the closest rally point (newer PX4) |
+
+- It shows the setting, not the point PX4 picks: with types 0, 1, 3 and 4 PX4 chooses at the moment Return starts, and doesn't send that choice.
+- Without mLRS cbridge (or until the answer arrives) the top bar shows plain **Return**. QGroundControl shows "Return", or "Safe Recovery" with a PX4 that announces MAVLink standard modes: the same mode.
+- The voice says "Return flight mode" for every type.
 
 ### Setup with mLRS
 
