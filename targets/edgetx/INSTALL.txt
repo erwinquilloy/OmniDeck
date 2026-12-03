@@ -23,6 +23,11 @@ WHAT'S NEW IN 1.0.1 (after 1.0.0)
   Return ...). Needs mLRS Tx firmware from 2026-11-29 or later; with the official mLRS 1.5 the top
   bar stays on STABILIZE / MANUAL. The voice says PX4's modes and messages (takeoff / landing
   detected, battery levels, ground station lost, arming denied, ...).
+- PX4 on a plane: Position reads Cruise and Hold reads Orbit (as PX4 / QGroundControl name them).
+- PX4 Return shows where it goes, from PX4's RTL_TYPE (read over mLRS cbridge): Return Home (home
+  or closest rally), Return Land (mission landing or rally), Return Path (mission path), Return
+  Near (closest of home / landing / rally), Return Short (landing or reverse mission, fewer
+  waypoints), Return Rally, Return Batt. Plain "Return" without cbridge.
 - Rover and boats: their own flight mode names (HOLD showed "ACRO").
 - mLRS: parameters read and save much faster at 50 Hz. Sensor check page: what arrives over the
   bridge, parameter answer times and packets lost. EdgeTX keeps only 256 bytes of telemetry for
