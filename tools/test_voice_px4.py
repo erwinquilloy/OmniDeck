@@ -49,15 +49,18 @@ def mode(m, px4):
     return clips()
 
 run(3); clips()                       # the welcome
-c = mode('MISSION', True); check('PX4 MISSION -> mission (%s)' % c, c == ['mission'])
-c = mode('HOLD', True); check('PX4 HOLD -> hold (%s)' % c, c == ['hold'])
-c = mode('POSITION SLOW', True); check('PX4 POSITION SLOW -> positionslow (%s)' % c, c == ['positionslow'])
-c = mode('RETURN', True); check('PX4 RETURN -> return (%s)' % c, c == ['return'])
-c = mode('READY', True); check('PX4 READY: silent (%s)' % c, c == [])
-c = mode('STABILIZED', True); check('PX4 STABILIZED -> stabilized (%s)' % c, c == ['stabilized'])
-c = mode('MANUAL', True); check('PX4 MANUAL -> manual (%s)' % c, c == ['manual'])
+c = mode('Mission', True); check('PX4 MISSION -> mission (%s)' % c, c == ['mission'])
+c = mode('Hold', True); check('PX4 Hold -> hold (%s)' % c, c == ['hold'])
+c = mode('Position Slow', True); check('PX4 Position Slow -> positionslow (%s)' % c, c == ['positionslow'])
+c = mode('Return', True); check('PX4 Return -> return (%s)' % c, c == ['return'])
+c = mode('Ready', True); check('PX4 Ready: silent (%s)' % c, c == [])
+c = mode('Stabilized', True); check('PX4 Stabilized -> stabilized (%s)' % c, c == ['stabilized'])
+c = mode('Manual', True); check('PX4 Manual -> manual (%s)' % c, c == ['manual'])
 c = mode('HOLD', None); check('INAV HOLD still -> poshold (%s)' % c, c == ['poshold'])
 c = mode('RTL', None); check('ArduPilot RTL still -> rtl (%s)' % c, c == ['rtl'])
+S.fc = 'ArduPilot'
+c = mode('HOLD', None); check('ArduPilot (rover) HOLD -> hold, not position hold (%s)' % c, c == ['hold'])
+S.fc = None
 
 def msg(text, sev=2):
     n = len(S.msgs) + 1
@@ -83,6 +86,22 @@ for text, want in [('Takeoff detected\t', 'takeoffdet'), ('Landing detected\t', 
                    ('Executing Mission\t', None)]:
     c = msg(text)
     check('"%s" -> %s (%s)' % (text.strip(), want, c), c == ([want] if want else []))
+
+# telem.lua: every PX4 mode text mLRS sends (px4_protocol.h) shows as QGroundControl names it
+QGC = {'MANU': 'Manual', 'ALTH': 'Altitude', 'POSI': 'Position', 'ORBT': 'Orbit', 'SLOW': 'Position Slow',
+       'RDY': 'Ready', 'TKOF': 'Takeoff', 'LOIT': 'Hold', 'MISS': 'Mission', 'RTL': 'Return', 'LAND': 'Land',
+       'FOLL': 'Follow Me', 'PLND': 'Precision Land', 'VTKO': 'VTOL Takeoff', 'GUID': 'Guided Course',
+       'ACRO': 'Acro', 'OFFB': 'Offboard', 'STAB': 'Stabilized', 'RATT': 'Rattitude', 'SIMP': 'Simple',
+       'TERM': 'Termination', 'CRUS': 'Altitude Cruise', 'DESC': 'Descend', 'PARK': 'Parking'}
+tsrc = open(os.path.join(DIR, 'telem.lua'), encoding='utf-8').read()
+tbl = tsrc[tsrc.index('local PX4_MODES'):tsrc.index('local PX4_LATCH_S')]
+got = dict(re.findall(r'(\w+) = "([^"]+)"', tbl))
+check('PX4 mode names = the QGroundControl names (%d texts; differ: %s)' % (len(QGC), {k: got.get(k) for k in QGC if got.get(k) != QGC[k]}),
+      all(got.get(k) == v for k, v in QGC.items()))
+asrc = open(os.path.join(DIR, 'audio.lua'), encoding='utf-8').read()
+px = asrc[asrc.index('local PX4_FILES'):asrc.index('-- status text')]
+keys = set(re.findall(r'\["([^"]+)"\] =', px)) | set(re.findall(r'\b([A-Z][a-z]+) =', px))
+check('every PX4 mode name has a voice entry (missing: %s)' % sorted(set(QGC.values()) - keys), set(QGC.values()) <= keys)
 
 # every clip audio.lua can name is in the phrase lists (the packs)
 ph = {l.split('|')[0] for l in open(os.path.join(HERE, 'phrases.psv'), encoding='utf8') if l.strip() and not l.startswith('#')}

@@ -44,12 +44,12 @@ local MODE_FILES = {
 -- before MODE_FILES, whose INAV / Betaflight short names would give PX4's HOLD "position hold".
 -- READY is PX4's armed-and-waiting state in a mission, not a mode: silent
 local PX4_FILES = {
-  MANUAL = "manual", ALTITUDE = "altitude", POSITION = "position", ["POSITION SLOW"] = "positionslow",
-  ORBIT = "orbit", READY = false, TAKEOFF = "takeoff", HOLD = "hold", MISSION = "mission",
-  RETURN = "return", LAND = "land", ["FOLLOW ME"] = "followme", ["PRECISION LAND"] = "precland",
-  ["VTOL TAKEOFF"] = "vtoltakeoff", GUIDED = "guided", DESCEND = "descend", ACRO = "acro",
-  OFFBOARD = "offboard", STABILIZED = "stabilized", RATTITUDE = "rattitude", SIMPLE = "simple",
-  TERMINATION = "termination", ["ALTITUDE CRUISE"] = "altcruise", PARKING = "parking",
+  Manual = "manual", Altitude = "altitude", Position = "position", ["Position Slow"] = "positionslow",
+  Orbit = "orbit", Ready = false, Takeoff = "takeoff", Hold = "hold", Mission = "mission",
+  Return = "return", Land = "land", ["Follow Me"] = "followme", ["Precision Land"] = "precland",
+  ["VTOL Takeoff"] = "vtoltakeoff", ["Guided Course"] = "guided", Descend = "descend", Acro = "acro",
+  Offboard = "offboard", Stabilized = "stabilized", Rattitude = "rattitude", Simple = "simple",
+  Termination = "termination", ["Altitude Cruise"] = "altcruise", Parking = "parking",
 }
 
 -- status text (start of the message, lower case) -> sound; first match wins
@@ -136,11 +136,12 @@ function A.test() say("omniready") end
 -- alarms raised by the screen logic (low voltage, terrain): urgent, so they jump the queue
 function A.alert(file) say(file, true) end
 
-local function modeFile(mode, px4)
+local function modeFile(mode, px4, fc)
   if px4 then
     local f = PX4_FILES[mode]
     if f ~= nil then return f end
   end
+  if fc == "ArduPilot" and mode == "HOLD" then return "hold" end   -- (a rover's; INAV's HOLD is position hold)
   local f = MODE_FILES[mode]
   if f ~= nil then return f end
   return (string.gsub(string.lower(mode), "[%s_]", ""))
@@ -227,7 +228,7 @@ function A.update(s, alive, now)
     if s.mode ~= st.modeNew then st.modeNew, st.modeT = s.mode, now end
     if s.mode and now - st.modeT >= MODE_HOLD_S then
       st.mode = s.mode
-      local file = modeFile(s.mode, s.px4)
+      local file = modeFile(s.mode, s.px4, s.fc)
       if file then say(file) end
     end
   else

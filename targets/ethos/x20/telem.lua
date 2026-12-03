@@ -144,8 +144,15 @@ local COPTER = {
 -- MAV_TYPE values that run ArduCopter (quad, coax, heli, hexa, octo, tri, dodeca, deca)
 local COPTER_TYPES = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true }
 
+-- Rover and boats (MAV_TYPE 10 / 11): Rover 4.7.3 mode.h
+local ROVER = {
+  [0] = "MANUAL", [1] = "ACRO", [3] = "STEERING", [4] = "HOLD", [5] = "LOITER", [6] = "FOLLOW",
+  [7] = "SIMPLE", [8] = "DOCK", [9] = "CIRCLE", [10] = "AUTO", [11] = "RTL", [12] = "SMART RTL",
+  [15] = "GUIDED", [16] = "INIT",
+}
+
 local function apModeName(n)
-  local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or PLANE
+  local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or ((s.frame == 10 or s.frame == 11) and ROVER) or PLANE
   return tbl[n] or ("MODE " .. n)
 end
 
@@ -157,12 +164,14 @@ end
 -- while that text names another PX4 mode for PX4_LATCH_S = PX4, and the text gives the mode.
 -- Any other 0x5001 mode ends it. The wait keeps an ArduPilot mode change, whose text can come
 -- before its 0x5001, from counting.
-local PX4_MODES = { MANU = "MANUAL", ALTH = "ALTITUDE", POSI = "POSITION", ORBT = "ORBIT",
-  SLOW = "POSITION SLOW", RDY = "READY", TKOF = "TAKEOFF", LOIT = "HOLD", MISS = "MISSION",
-  RTL = "RETURN", LAND = "LAND", FOLL = "FOLLOW ME", PLND = "PRECISION LAND",
-  VTKO = "VTOL TAKEOFF", GUID = "GUIDED", DESC = "DESCEND", ACRO = "ACRO", OFFB = "OFFBOARD",
-  STAB = "STABILIZED", RATT = "RATTITUDE", SIMP = "SIMPLE", TERM = "TERMINATION",
-  CRUS = "ALTITUDE CRUISE", PARK = "PARKING" }
+-- the names QGroundControl shows for them (src/FirmwarePlugin/PX4/PX4FirmwarePlugin.cc), so the
+-- radio and the ground station say the same; DESC and PARK have no QGC name: PX4's own words
+local PX4_MODES = { MANU = "Manual", ALTH = "Altitude", POSI = "Position", ORBT = "Orbit",
+  SLOW = "Position Slow", RDY = "Ready", TKOF = "Takeoff", LOIT = "Hold", MISS = "Mission",
+  RTL = "Return", LAND = "Land", FOLL = "Follow Me", PLND = "Precision Land",
+  VTKO = "VTOL Takeoff", GUID = "Guided Course", DESC = "Descend", ACRO = "Acro", OFFB = "Offboard",
+  STAB = "Stabilized", RATT = "Rattitude", SIMP = "Simple", TERM = "Termination",
+  CRUS = "Altitude Cruise", PARK = "Parking" }
 local PX4_LATCH_S = 2
 local px4Since = nil
 local function px4FromText(raw)

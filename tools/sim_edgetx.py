@@ -1605,13 +1605,13 @@ if not NATIVE and not SPORT:
     st['mode'] = 5; step(0.2, 5)
     assert not S.px4 and S.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (S.px4, S.mode)
     st['mode'] = 0; native['FM'] = 'POSI'; step(0.2, 15)
-    assert S.px4 and S.mode == 'POSITION', 'PX4 position %s %s' % (S.px4, S.mode)
+    assert S.px4 and S.mode == 'Position', 'PX4 position (QGC name) %s %s' % (S.px4, S.mode)
     native['FM'] = 'MISS'; step(0.2, 3)
-    assert S.mode == 'MISSION', 'PX4 mission %s' % S.mode
+    assert S.mode == 'Mission', 'PX4 mission %s' % S.mode
     native['FM'] = 'RTL '; step(0.2, 3)
-    assert S.mode == 'RETURN', 'PX4 return %s' % S.mode
+    assert S.mode == 'Return', 'PX4 return %s' % S.mode
     st['armed'] = False; native['FM'] = 'LAND*'; step(0.2, 3)
-    assert S.mode == 'LAND' and S.armed is False, 'PX4 land disarmed %s %s' % (S.mode, S.armed)
+    assert S.mode == 'Land' and S.armed is False, 'PX4 land disarmed %s %s' % (S.mode, S.armed)
     st['armed'] = True; st['mode'] = 5; native.pop('FM', None); step(0.2, 5)
     assert not S.px4 and S.mode == 'FBWA', 'back to ArduPilot %s %s' % (S.px4, S.mode)
     print('PX4 mode over mLRS OK')
@@ -1792,6 +1792,13 @@ if _APV and SPORT and not NATIVE:
     st['frame'] = _vt
     _apstep(0.2, 10)
     assert UIm.T.s.frame == _vt, ('MAV_TYPE in the telemetry', UIm.T.s.frame)
+    # the mode name follows the vehicle: Rover 4.7.3 numbers for a rover / boat (4 = HOLD, 12 = SMART RTL)
+    _m0 = st.get('mode')
+    st['mode'] = 4; _apstep(0.2, 10)
+    _want_m = 'HOLD' if _vt in (10, 11) else 'GUIDED'
+    assert UIm.T.s.mode == _want_m, ('mode 4 name', _APV, UIm.T.s.mode, _want_m)
+    st['mode'] = _m0 if _m0 is not None else 0; _apstep(0.2, 5)
+    print('mode 4 shows %s for %s' % (_want_m, _APV))
     # OD_USER_LIST=1: "Params page" = User with the whole example list as the pilot's own
     # (lists/ap_copter.txt / ap_rover.txt, read 4 lines an update): the same rows, through P.UL
     _UL = os.environ.get('OD_USER_LIST') == '1'

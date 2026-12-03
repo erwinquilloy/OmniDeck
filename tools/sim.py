@@ -1830,13 +1830,13 @@ if not NATIVE:
         assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (Tm.s.px4, Tm.s.mode)
         st['mode'] = 0; st['cfm'] = 'POSI'
         hear(15)
-        assert Tm.s.px4 and Tm.s.mode == 'POSITION', 'PX4 position %s %s' % (Tm.s.px4, Tm.s.mode)
+        assert Tm.s.px4 and Tm.s.mode == 'Position', 'PX4 position (QGC name) %s %s' % (Tm.s.px4, Tm.s.mode)
         st['cfm'] = 'MISS'; hear(3)
-        assert Tm.s.mode == 'MISSION', 'PX4 mission %s' % Tm.s.mode
+        assert Tm.s.mode == 'Mission', 'PX4 mission %s' % Tm.s.mode
         st['cfm'] = 'RTL '; hear(3)
-        assert Tm.s.mode == 'RETURN', 'PX4 return %s' % Tm.s.mode
+        assert Tm.s.mode == 'Return', 'PX4 return %s' % Tm.s.mode
         st['armed'] = False; st['cfm'] = 'LAND*'; hear(3)
-        assert Tm.s.mode == 'LAND' and Tm.s.armed is False, 'PX4 land disarmed %s %s' % (Tm.s.mode, Tm.s.armed)
+        assert Tm.s.mode == 'Land' and Tm.s.armed is False, 'PX4 land disarmed %s %s' % (Tm.s.mode, Tm.s.armed)
         st['armed'] = True; st['mode'] = 5; st.pop('cfm'); hear(5)
         assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'back to ArduPilot %s %s' % (Tm.s.px4, Tm.s.mode)
         print('PX4 mode over mLRS OK')

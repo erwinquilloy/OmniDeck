@@ -1535,8 +1535,7 @@ function P.init(telem, list, extraPath, ilist, bfLoad, apLoad)
       end
       pcall(f.close, f)
       P.extra.file = true
-      P.AV.text = table.concat(lines, "\n")
-      parseExtra(P.AV.text)
+      parseExtra(table.concat(lines, "\n"))   -- (the plane list only)
     end
   end
   if APLIST then APLIST.x = P.extra end
@@ -1926,10 +1925,10 @@ function P.AV.want(s)
     A.L[kind] = m
     return nil
   end
-  local keep = P.extra
-  P.extra = { file = keep.file, added = 0, skipped = 0, badLine = nil }
-  if A.text then parseExtra(A.text, l) end
-  l.x, P.extra = P.extra, keep
+  -- params.txt is the plane list's (its names are ArduPlane's: THROTTLE_NUDGE, LAND_ABORT_THR ...
+  -- only came up n/a on a copter, X20S 2026-12-03). A copter or rover gets more rows from its own
+  -- list instead: Params page = User, lists/ap_copter.txt / ap_rover.txt
+  l.x = { file = false, added = 0, skipped = 0, badLine = nil }
   return P.UL.get("ap_" .. kind, l)
 end
 
