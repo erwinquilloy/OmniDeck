@@ -37,7 +37,7 @@ def check(what, cond):
 PEAK = {'n': 0}
 
 
-def env(fc, files, mode=2, frame=1, extra=None):
+def env(fc, files, mode=2, frame=1, extra=None, ptxt=None):
     """a fresh params.lua on S.Port to a fake flight controller; files: {'ap_plane.txt': text, ...} in lists/"""
     L = (lupa.lua54 if LUA54 else lupa.lua52).LuaRuntime(unpack_returned_tuples=True)
     G = L.globals()
@@ -76,6 +76,7 @@ def env(fc, files, mode=2, frame=1, extra=None):
     os.makedirs(os.path.join(d, 'lists'))
     for n, text in files.items():
         open(os.path.join(d, 'lists', n), 'w', encoding='utf-8').write(text)
+    if ptxt is not None: open(os.path.join(d, 'params.txt'), 'w', encoding='utf-8').write(ptxt)
     P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     lst = lambda f: L.execute(open(os.path.join(DIR, f), encoding='utf-8').read())
     LOADED = []
@@ -285,6 +286,70 @@ if tgt == 'edgetx':
     X = U.P.px4x
     check('px4_copter_sample.txt: %d rows loaded, nothing skipped (%s, skipped %s)' % (len(want_rows(sm)), X.file, X.skipped),
           lst is not None and X.skipped == 0 and X.file == 'lists/px4_copter.txt' and len(lst) == len(want_rows(sm)))
+
+# 9b params.txt vehicle sections (@copter ...): rows before any @ line are the plane's
+PTXT = """# mine
+[FLIGHT]
+THROTTLE_NUDGE | Nudge
+@copter
+[FLIGHT]
+LOIT_BRK_ACC_M | Climb | 10
+@rover
+WP_ACCEL
+@bogus
+NOT_SHOWN
+@px4_copter
+[MY MC]
+MPC_TKO_SPEED | Takeoff spd | 0.1
+FW_AIRSPD_TRIM
+MPC_YAWRAUTO_MAX
+@px4_plane
+[MY FW]
+FW_T_CLMB_MAX
+FW_PSP_OFF
+"""
+E = env('ap', {}, mode=1, frame=1, ptxt=PTXT); E.run(3); n = E.names()
+check('params.txt @: plane gets the rows before any @ (THROTTLE_NUDGE), none of the others; @bogus flagged (skipped %s, line %s)'
+      % (E.P.extra.skipped, E.P.extra.badLine),
+      'THROTTLE_NUDGE' in n and not any(x in n for x in ('LOIT_BRK_ACC_M', 'WP_ACCEL', 'NOT_SHOWN', 'MPC_TKO_SPEED'))
+      and E.P.extra.added == 1 and E.P.extra.badLine == 9)
+E = env('ap', {}, mode=1, frame=2, ptxt=PTXT); E.run(8); n = E.names(); r = E.rows()
+check('params.txt @copter: LOIT_BRK_ACC_M in FLIGHT with its step, no plane / rover rows (%d rows)' % len(n),
+      'LOIT_BRK_ACC_M' in n and r['LOIT_BRK_ACC_M'][1] == 'FLIGHT' and r['LOIT_BRK_ACC_M'][7] == 10
+      and 'THROTTLE_NUDGE' not in n and 'WP_ACCEL' not in n and len(n) == 52)
+E = env('ap', {}, mode=1, frame=10, ptxt=PTXT); E.run(8); n = E.names()
+check('params.txt @rover: WP_ACCEL added (%d rows)' % len(n), 'WP_ACCEL' in n and 'LOIT_BRK_ACC_M' not in n and len(n) == 36)
+E = env('ap', {}, mode=1, frame=2, ptxt='[FLIGHT]\nTHROTTLE_NUDGE\n'); E.run(8); n = E.names()
+check('params.txt without @ lines: plane rows only, a copter shows none (the X20S n/a rows)', 'THROTTLE_NUDGE' not in n and len(n) == 51)
+E = env('ap', {}, mode=1, frame=2, ptxt=PTXT)
+l = E.P._px4List('copter'); n = [l[i][2] for i in range(1, len(l) + 1)]; r = {l[i][2]: l[i] for i in range(1, len(l) + 1)}
+check('params.txt @px4_copter: MPC_TKO_SPEED built in (skipped); FW_AIRSPD_TRIM + MPC_YAWRAUTO_MAX added (%d rows, x %s)'
+      % (len(n), l.x and l.x.added),
+      'FW_AIRSPD_TRIM' in n and 'MPC_YAWRAUTO_MAX' in n and r['MPC_YAWRAUTO_MAX'][1] == 'MY MC' and 'FW_PSP_OFF' not in n
+      and l.x.added == 2 and n.count('MPC_TKO_SPEED') == 1)
+E = env('ap', {}, mode=1, frame=20, ptxt=PTXT)
+l = E.P._px4List('vtol'); r = {l[i][2]: l[i] for i in range(1, len(l) + 1)}
+tabs = []
+for i in range(1, len(l) + 1):
+    if l[i][1] not in tabs: tabs.append(l[i][1])
+check('params.txt PX4 VTOL: @px4_plane row in MY FW, @px4_copter row in "MC MY MC" or OTHER at 14 tabs (%s, x %s)' % ([x for x in tabs if 'MY' in x], l.x and l.x.added),
+      r['FW_PSP_OFF'][1] == 'MY FW' and r['MPC_YAWRAUTO_MAX'][1] in ('MC MY MC', 'OTHER') and r['FW_T_CLMB_MAX'][1] != 'MY FW'
+      and l.x.added == 2 and len(tabs) <= 15)   # 14 + OTHER
+E = env('ap', {'ap_copter.txt': '[MINE]\nATC_ANGLE_MAX\n'}, mode=2, frame=2, ptxt=PTXT); E.run(8); n = E.names()
+check('params.txt with Params page = User and lists/ap_copter.txt: that file is the whole list (%s)' % n, n == ['ATC_ANGLE_MAX'])
+
+# the shipped params_example.txt as params.txt: each vehicle its own rows, nothing skipped
+EXP = open(os.path.join(DIR, '..', '..', '..', 'ethos', 'params_example.txt') if tgt == 'edgetx' else os.path.join(DIR, '..', 'params_example.txt'), encoding='utf-8').read()
+_got = {}
+for nm, frame in (('plane', 1), ('copter', 2), ('rover', 10)):
+    E = env('ap', {}, mode=1, frame=frame, ptxt=EXP); E.run(8 if frame != 1 else 2)
+    x = E.P._list().x
+    _got[nm] = (x.added, x.skipped) if x else None
+for nm in ('copter', 'plane'):
+    E = env('ap', {}, mode=1, frame=2, ptxt=EXP); l = E.P._px4List(nm)
+    _got['px4_' + nm] = (l.x.added, l.x.skipped) if l and l.x else None
+check('params_example.txt: rows added / skipped per vehicle %s' % _got,
+      _got == {'plane': (8, 0), 'copter': (2, 0), 'rover': (2, 0), 'px4_copter': (1, 0), 'px4_plane': (1, 0)})
 
 # 10 PX4's code is loaded only for a PX4 (Ethos: px4.lua; Lua memory on X18 and smaller radios)
 _l = []

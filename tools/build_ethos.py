@@ -47,12 +47,29 @@ def version(tree):
     return m.group(1) if m else '?'
 
 
+def starter_params(example):
+    """params.txt for a first install: params_example.txt with its rows commented out (a fresh
+    install adds nothing until the pilot takes a # away). Same text on EdgeTX and Ethos."""
+    out = []
+    for i, line in enumerate(example.decode('utf-8').replace('\r\n', '\n').split('\n')):
+        s = line.strip()
+        if i == 0:
+            line = '# OmniDeck PARAMS page: your own rows. The rows below are off (#): take the # away to use one'
+        elif s and not s.startswith(('#', '@', '[')):
+            line = '#' + line
+        out.append(line)
+    return '\n'.join(out).encode('utf-8')
+
+
 def files():
     """(path in the zip, bytes) for everything in targets/ethos"""
     out = [(DST + 'main.lua', open(os.path.join(SRC, 'main.lua'), 'rb').read())]
-    # PARAMS page: an example params.txt (the pilot renames it; never params.txt itself, so an
-    # update never overwrites the pilot's own rows)
-    out.append((DST + 'params_example.txt', open(os.path.join(SRC, 'params_example.txt'), 'rb').read()))
+    # PARAMS page: params_example.txt, and params.txt to start from (its rows commented out). The SD
+    # card zip only: copying it over an older install replaces the pilot's own params.txt (INSTALL.txt
+    # says so); the Suite package leaves it out, so a Suite update never touches it
+    ex = open(os.path.join(SRC, 'params_example.txt'), 'rb').read()
+    out.append((DST + 'params_example.txt', ex))
+    out.append((DST + 'params.txt', starter_params(ex)))
     # "Params page" = User: the example and sample lists (lists/<name>_example.txt / _sample.txt);
     # the pilot's own lists/<name>.txt are never in a zip
     for n in sorted(os.listdir(os.path.join(SRC, 'lists'))):

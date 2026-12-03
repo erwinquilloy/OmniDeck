@@ -212,7 +212,11 @@ WHAT'S NEW IN 0.4.0
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
 - params.txt: your own rows, added to the built-in list (one file for all models). See
-  params_example.txt next to the widget for the rules; rename it to params.txt to use it.
+  params_example.txt next to the widget for the rules. The zip has a params.txt to start from:
+  its example rows are off (#); take the # away from the ones you want. UPDATING: the zip's
+  params.txt replaces yours - keep a copy of your own params.txt and put it back after copying.
+  1.0.1e: a line @plane, @copter, @rover, @px4_copter or @px4_plane says which vehicle the rows
+  below it are for; rows before any @ line are the plane's (a copter no longer shows them as n/a).
 - Sensor check page: a "Params:" line (MAVlite frames sent / received / bad, params.txt rows).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b)

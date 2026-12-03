@@ -1,24 +1,31 @@
 # OmniDeck PARAMS page: your own rows (an example - rename this file to params.txt to use it)
 #
 # EdgeTX: /WIDGETS/OmniDeck/params.txt      Ethos: /scripts/omnideck/params.txt
-# One file for all models. ArduPilot planes and quadplanes only: it ADDS rows to the built-in
-# plane list (FLIGHT ... Q PID); a name that is already listed is skipped. Copters and rovers have
-# their own lists: OmniDeck Setup > Params page = User and lists/ap_copter.txt / ap_rover.txt
-# (start from lists/ap_copter_sample.txt). Restart the radio (or reselect the model) after editing.
+# One file for all models. It ADDS rows to the built-in list of the vehicle each part is for;
+# a name that is already listed is skipped. Restart the radio (or reselect the model) after editing.
 #
+#   @copter              the rows below are for this vehicle only:
+#                          @plane       ArduPlane and QuadPlane (rows before any @ line are these)
+#                          @copter      ArduCopter (and helis)
+#                          @rover       ArduPilot Rover and boats
+#                          @px4_copter  PX4 multicopter
+#                          @px4_plane   PX4 fixed wing (a PX4 VTOL gets @px4_plane and @px4_copter)
 #   [GROUP]              the rows below go to this tab. A built-in tab name (PID, TECS, LANDING, ...)
 #                        adds to that tab; a new name makes a new tab after the built-in ones
 #   [GROUP] flight       ...and these rows may be changed in flight (setting "Params: edit in
 #                        flight" = "Gains and trim"); other rows are view only while armed
-#   NAME                 an ArduPilot parameter name, 16 characters at most
+#   NAME                 a parameter name as the flight controller has it, 16 characters at most
 #   NAME | label | step  optional: the text shown in the editor and the wheel step
 #
 # Rows before any [GROUP] go to a tab called OTHER. Q_ names only show when Q_ENABLE is 1.
-# A row from this file has no range of its own (ArduPilot keeps its own limits). Without a
-# step the wheel moves 1 for whole numbers, otherwise about 1 % of the value.
-# At most 100 rows and 14 tabs; lines that can't be read are skipped (Sensor check page
-# shows how many, and the first line number).
+# A row from this file has no range of its own (the flight controller keeps its own limits).
+# Without a step the wheel moves 1 for whole numbers, otherwise about 1 % of the value.
+# At most 100 rows and 14 tabs per vehicle; lines that can't be read are skipped (Sensor check
+# page shows how many, and the first line number).
+# Params page = User: a vehicle's own lists/<vehicle>.txt is its whole list, and this file's rows
+# for that vehicle are not added (put them in that list instead).
 
+@plane
 [PID] flight
 YAW_RATE_P | Yaw P | 0.005
 YAW_RATE_I | Yaw I | 0.01
@@ -34,3 +41,21 @@ WP_RADIUS | WP radius | 5
 [SERVOS]
 SERVO1_TRIM | Aileron trim | 1
 SERVO2_TRIM | Elevator trim | 1
+
+@copter
+[FLIGHT]
+LOIT_BRK_ACC_M | Brake accel | 0.05
+PILOT_Y_RATE | Yaw rate | 5
+
+@rover
+[NAV]
+WP_ACCEL | WP accel | 0.1
+WP_PIVOT_RATE | Pivot rate | 1
+
+@px4_copter
+[FLIGHT]
+MPC_YAWRAUTO_MAX | Auto yaw rate | 5
+
+@px4_plane
+[FLIGHT]
+FW_PSP_OFF | Pitch offset | 0.5

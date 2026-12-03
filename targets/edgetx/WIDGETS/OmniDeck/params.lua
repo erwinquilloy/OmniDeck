@@ -295,40 +295,56 @@ end
 -- ---------------------------------------------------------------- params.txt (added rows)
 --[[
   One shared file next to the widget (EdgeTX /WIDGETS/OmniDeck/params.txt, Ethos
-  /scripts/omnideck/params.txt). It only ADDS rows to the built-in list:
+  /scripts/omnideck/params.txt). It only ADDS rows to a built-in list:
     # comment
+    @copter            the rows below are for this vehicle: @plane (ArduPlane / QuadPlane),
+                       @copter, @rover (ArduPilot), @px4_copter, @px4_plane (a PX4 VTOL takes both)
     [GROUP]            rows below go to this tab (a built-in tab name adds to that tab)
     [GROUP] flight     ...and may be changed in flight ("Params: edit in flight" on)
-    NAME               a parameter by its ArduPilot name (16 characters at most)
+    NAME               a parameter by its name (16 characters at most)
     NAME | label | step   optional label and wheel step
-  Names before any [GROUP] go to OTHER. A name already listed is skipped. Q_ names show only
-  with Q_ENABLE 1. A row from the file has no range of its own (ArduPilot keeps its limits);
-  without a step the wheel moves 1 for whole numbers, else about 1 % of the value.
+  Rows before any @ line are the plane's (the file was the plane list's alone until 1.0.1e: a copter
+  showed those ArduPlane names as n/a, X20S 2026-12-03). Names before any [GROUP] go to OTHER. A name
+  already listed is skipped. Q_ names show only with Q_ENABLE 1. A row from the file has no range of
+  its own (the flight controller keeps its limits); without a step the wheel moves 1 for whole
+  numbers, else about 1 % of the value. With Params page = User, a vehicle's lists/<key>.txt is its
+  whole list: params.txt adds to built-in lists only.
 ]]
+P.extraText = nil   -- the file's text, kept only when it has a section for another vehicle
 local MAX_EXTRA, MAX_GROUPS = 100, 14
 P.extra = { file = false, added = 0, skipped = 0, badLine = nil }
 local function trim(x) return (string.match(x, "^%s*(.-)%s*$")) end
 
-local function parseExtra(text, L)
-  L = L or LIST
+-- the rows of section sec (default "plane") into list L; prefix goes before its tab names (a PX4
+-- VTOL's copter rows: "MC ")
+local function parseExtra(text, L, sec, prefix)
+  L, sec, prefix = L or LIST, sec or "plane", prefix or ""
+  local SECTIONS = { plane = true, copter = true, rover = true, px4_copter = true, px4_plane = true }   -- (X18: no top-level locals left)
   local known, tabs, nTabs = {}, {}, 0
   for _, r in ipairs(L) do
     known[r[2]] = true
     if not tabs[r[1]] then tabs[r[1]] = true nTabs = nTabs + 1 end
   end
   local X = P.extra
-  local cur, curFlight, n = "OTHER", false, 0
+  local cur, curFlight, n, mine = "OTHER", false, 0, sec == "plane"
   for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
     n = n + 1
     line = trim(string.gsub(string.gsub(line, "\r", ""), "#.*$", ""))
-    if line ~= "" then
+    local at = string.match(line, "^@%s*([%w_]+)%s*$")
+    if at then
+      at = string.lower(at)
+      if SECTIONS[at] then mine = at == sec else mine, X.skipped, X.badLine = false, X.skipped + 1, X.badLine or n end
+      cur, curFlight = "OTHER", false
+    elseif string.sub(line, 1, 1) == "@" then
+      mine, X.skipped, X.badLine = false, X.skipped + 1, X.badLine or n
+    elseif line ~= "" and mine then
       local g, rest = string.match(line, "^%[([^%]]+)%](.*)$")
       if g then
         g, rest = string.upper(trim(g)), string.lower(trim(rest))
         if g == "" or (rest ~= "" and rest ~= "flight") then
           X.skipped, X.badLine = X.skipped + 1, X.badLine or n
         else
-          cur, curFlight = string.sub(g, 1, 12), rest == "flight"
+          cur, curFlight = string.sub(prefix .. g, 1, 12), rest == "flight"
         end
       else
         local f = {}
@@ -493,6 +509,17 @@ function PX.addBuiltin(J, kind)
   J.files[#J.files + 1] = fname
 end
 
+-- params.txt's @px4_<part> rows onto a built-in part of job J (the tabs J keeps count of, too)
+local function px4Extra(J, pt, parse)
+  local keep = P.extra
+  P.extra = J.x or { file = true, added = 0, skipped = 0, badLine = nil }
+  parse(P.extraText, J.list, "px4_" .. pt[1], pt[2])
+  J.x, P.extra = P.extra, keep
+  for _, r in ipairs(J.list) do
+    if not J.tabs[r[1]] then J.tabs[r[1]] = true J.tabs.n = J.tabs.n + 1 end
+    J.known[r[2]] = true
+  end
+end
 -- the list for kind: a built-in part in one call, a pilot's text file PX.LINES lines per call (a whole
 -- file in one EdgeTX update costs ~28k Lua steps, over the 20k limit). nil while loading or when it
 -- failed (P.px4x.err says)
@@ -510,6 +537,7 @@ function PX.step(kind)
   end
   local budget = PX.LINES
   while budget > 0 do
+    if J.xpart then px4Extra(J, J.xpart, parseExtra) J.xpart = nil return nil end
     if not J.lines then
       local pt = J.parts[J.pi]
       local lines, fname = PX.fileLines(pt[1])
@@ -522,6 +550,7 @@ function PX.step(kind)
       local err = PX.addBuiltin(J, pt[1])
       if err then P.px4x.err, PX.job = err, nil return nil end
       J.lines = {}                     -- done: the next call goes on to the next part
+      if P.extraText then J.xpart = pt end   -- ...after params.txt's rows for it
       return nil
     end
     if J.li > #J.lines then
@@ -530,6 +559,7 @@ function PX.step(kind)
         PX.job = nil
         P.px4x.file = table.concat(J.files, " + ")
         if #J.list == 0 then P.px4x.err = P.px4x.file .. ": no rows" return nil end
+        J.list.x = J.x
         PX.L[kind] = J.list
         return J.list
       end
@@ -1535,7 +1565,10 @@ function P.init(telem, list, extraPath, ilist, bfLoad, apLoad)
       end
       pcall(f.close, f)
       P.extra.file = true
-      parseExtra(table.concat(lines, "\n"))   -- (the plane list only)
+      local text = table.concat(lines, "\n")
+      parseExtra(text)                                    -- the plane's rows
+      -- other vehicles' sections are parsed when that vehicle's list is made
+      if string.find("\n" .. text, "\n%s*@%s*[%w_]") then P.extraText = text end
     end
   end
   if APLIST then APLIST.x = P.extra end
@@ -1925,10 +1958,11 @@ function P.AV.want(s)
     A.L[kind] = m
     return nil
   end
-  -- params.txt is the plane list's (its names are ArduPlane's: THROTTLE_NUDGE, LAND_ABORT_THR ...
-  -- only came up n/a on a copter, X20S 2026-12-03). A copter or rover gets more rows from its own
-  -- list instead: Params page = User, lists/ap_copter.txt / ap_rover.txt
-  l.x = { file = false, added = 0, skipped = 0, badLine = nil }
+  -- params.txt: its @copter / @rover rows (the rows before any @ line are the plane's)
+  local keep = P.extra
+  P.extra = { file = keep.file, added = 0, skipped = 0, badLine = nil }
+  if P.extraText then parseExtra(P.extraText, l, kind) end
+  l.x, P.extra = P.extra, keep
   return P.UL.get("ap_" .. kind, l)
 end
 

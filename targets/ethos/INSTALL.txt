@@ -220,7 +220,11 @@ WHAT'S NEW IN 0.4.0
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
 - params.txt: your own rows, added to the built-in list (one file for all models). See
-  scripts/omnideck/params_example.txt for the rules; rename it to params.txt to use it.
+  scripts/omnideck/params_example.txt for the rules. The zip has a params.txt to start from:
+  its example rows are off (#); take the # away from the ones you want. UPDATING: the zip's
+  params.txt replaces yours - keep a copy of your own params.txt and put it back after copying.
+  1.0.1e: a line @plane, @copter, @rover, @px4_copter or @px4_plane says which vehicle the rows
+  below it are for; rows before any @ line are the plane's (a copter no longer shows them as n/a).
 - Sensor check page: a "Params:" line (MAVlite frames sent / received / bad, params.txt rows).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b; X20 family and X18-size screens)
@@ -573,6 +577,8 @@ MAP TILES are not in either package. Put them on the same drive as scripts/omnid
 
 UPDATING: install the newer Suite zip, or copy the new scripts folder over the old one. Either
 way, then delete any .luac files in scripts/omnideck/, x18/ and x20/ (old compiled copies).
+Copying the scripts folder replaces your params.txt: keep a copy and put it back (the Suite
+zip leaves params.txt alone).
    From test 41 or earlier: in scripts/omnideck/ also delete the old .lua and .luac files
    (audio.lua, hud.lua, map.lua, mission.lua, mspclient.lua, summary.lua, telem.lua, tiles.lua,
    ui.lua) but keep main.lua (the new one replaces it) and the folders.

@@ -124,6 +124,17 @@ local function addBuiltin(J, kind)
   J.files[#J.files + 1] = fname
 end
 
+-- params.txt's @px4_<part> rows onto a built-in part of job J (the tabs J keeps count of, too)
+local function px4Extra(J, pt, parse)
+  local keep = P.extra
+  P.extra = J.x or { file = true, added = 0, skipped = 0, badLine = nil }
+  parse(P.extraText, J.list, "px4_" .. pt[1], pt[2])
+  J.x, P.extra = P.extra, keep
+  for _, r in ipairs(J.list) do
+    if not J.tabs[r[1]] then J.tabs[r[1]] = true J.tabs.n = J.tabs.n + 1 end
+    J.known[r[2]] = true
+  end
+end
 -- the list for kind: a built-in part in one call, a pilot's text file LINES lines per call (Ethos has
 -- no per-update instruction limit; a few calls keep a long file from stalling one paint). nil while
 -- loading or when it failed (P.px4x.err says)
@@ -141,6 +152,7 @@ function M.step(kind)
   end
   local budget = LINES
   while budget > 0 do
+    if J.xpart then px4Extra(J, J.xpart, P.parseExtra) J.xpart = nil return nil end
     if not J.lines then
       local pt = J.parts[J.pi]
       local lines, fname = fileLines(pt[1])
@@ -153,6 +165,7 @@ function M.step(kind)
       local err = addBuiltin(J, pt[1])
       if err then P.px4x.err, PX.job = err, nil return nil end
       J.lines = {}                     -- done: the next call goes on to the next part
+      if P.extraText then J.xpart = pt end   -- ...after params.txt's rows for it
       return nil
     end
     if J.li > #J.lines then
@@ -161,6 +174,7 @@ function M.step(kind)
         PX.job = nil
         P.px4x.file = table.concat(J.files, " + ")
         if #J.list == 0 then P.px4x.err = P.px4x.file .. ": no rows" return nil end
+        J.list.x = J.x
         PX.L[kind] = J.list
         return J.list
       end
