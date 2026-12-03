@@ -457,15 +457,16 @@ function T.bridgeDiag()
 end
 T.bridgeAt, T.bridgeN = nil, 0
 function T.envFrame(cmd, data)
+  -- 0x82 frames start with 0x66: the bridge bytes follow one byte later. Read in place (off), not
+  -- copied into a new table per frame (X20S 2026-12-03: less Lua garbage at mLRS rates)
+  local off = 0
   if cmd == 0x82 then
     if data[1] ~= 0x66 then return end   -- mLRS's own Lua replies, not the bridge
-    local d = {}
-    for i = 2, #data do d[i - 1] = data[i] end
-    data = d
+    off = 1
   elseif cmd ~= 0xAA then return end
   T.bridgeAt, T.bridgeN = now(), T.bridgeN + 1
-  T.bridgeBytes = (T.bridgeBytes or 0) + #data
-  if T.onMavEnv then T.onMavEnv(data) end
+  T.bridgeBytes = (T.bridgeBytes or 0) + #data - off
+  if T.onMavEnv then T.onMavEnv(data, off) end
 end
 -- Ethos: a reader of its own, as mspclient.lua has. Each crsf.getSensor() object gets every frame,
 -- and a pop with a type range drops the frames outside it on the way: the passthrough reader above

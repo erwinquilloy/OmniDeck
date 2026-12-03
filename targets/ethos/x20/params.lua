@@ -175,7 +175,7 @@ local function mavFromLite(msgid, pl)
 end
 
 local function send(msgid, payload)
-  if link == "MAVLINK" then mavFromLite(msgid, payload) return end
+  if link == "MAVLINK" then MV.idleAt = nil mavFromLite(msgid, payload) return end
   -- CRSF (ELRS / TBS, Stratos firmware): the whole message in one custom frame addressed to the
   -- flight controller - destination, origin, sub type 0xF4, len, msgid, payload. The CRSF CRC
   -- covers it, so no sequence numbers or checksum
@@ -770,15 +770,28 @@ local function mavMessage(id, b, sys, comp)
 end
 
 -- an mLRS bridge frame (telem.lua): chunk byte, size, MAVLink bytes. Packets run across frames.
-function P.onMavEnv(data)
-  if link == "MSP" and data and mspViaNow == "CRSF" then BR.input(data) return end
+function P.onMavEnv(data, off)
+  off = off or 0
+  if link == "MSP" and data and mspViaNow == "CRSF" then
+    if off > 0 then   -- (INAV / Betaflight over the bridge: rare, the old copy)
+      local d = {}
+      for k = off + 1, #data do d[k - off] = data[k] end
+      data = d
+    end
+    BR.input(data)
+    return
+  end
   if link ~= "MAVLINK" or not data then return end
   -- read only while the page, the mission download or a send uses it (service() ran lately);
   -- otherwise the stream is let go and picked up again at the next packet start
   if os.clock() - MV.usedAt > 2 then mvSt, mvSkip, P.DG.sq = 0, 0, nil return end
-  local e = 2 + (data[2] or 0)
+  -- nothing asked or waiting to go out for over 1 s (every row of the tab read): the stream isn't
+  -- parsed until something is asked again (send() clears MV.idleAt)
+  -- (only with the HEARTBEAT known: after a start-over it must be read again)
+  if MV.idleAt and MV.found and not pend and #out == 0 and os.clock() - MV.idleAt > 1 then mvSt, mvSkip, P.DG.sq = 0, 0, nil return end
+  local e = 2 + off + (data[2 + off] or 0)
   if e > #data then e = #data end
-  local i = 3
+  local i = 3 + off
   while i <= e do
     if mvSkip > 0 then
       local k = e - i + 1
@@ -1783,8 +1796,61 @@ function P.AV.want(s)
   return P.UL.get("ap_" .. kind, l)
 end
 
+-- test build (X20S emergency mode at mLRS 19 Hz, 2026-12-03): what the PARAMS page does, every 2 s,
+-- in logs/params_trace.txt (the last 60 lines, rewritten each time). If the radio stops, the last
+-- lines show the page's state just before. Lua memory, Ethos's own memory figures where it has
+-- them (system.getMemoryUsage), the link, the open tab, what is asked, the bridge rate.
+P.TR = { at = -10, lines = {}, b0 = nil, n0 = nil, t0 = nil }
+function P.TR.tick(s)
+  local R = P.TR
+  local t = os.clock()
+  if t - R.at < 2 then return end
+  R.at = t
+  local sys = ""
+  if system and system.getMemoryUsage then
+    local ok, m = pcall(system.getMemoryUsage)
+    if ok and type(m) == "table" then
+      local parts = {}
+      for k, v in pairs(m) do parts[#parts + 1] = tostring(k) .. "=" .. tostring(v) end
+      table.sort(parts)
+      sys = " " .. table.concat(parts, " ")
+    end
+  end
+  local bytes, frames = T.bridgeBytes or 0, T.bridgeN or 0
+  local bps, fps = "?", "?"
+  if R.t0 and t > R.t0 then
+    bps = string.format("%.0f", (bytes - R.b0) / (t - R.t0))
+    fps = string.format("%.1f", (frames - R.n0) / (t - R.t0))
+  end
+  R.b0, R.n0, R.t0 = bytes, frames, t
+  local g = curGroup()
+  local nread, ntab = 0, 0
+  for _, r in ipairs(vis) do
+    if r[1] == g then ntab = ntab + 1 if vals[r[2]] ~= nil then nread = nread + 1 end end
+  end
+  local D = P.DG
+  local b = blocked(s)
+  R.lines[#R.lines + 1] = string.format(
+    "%8.1f lua=%dKB%s link=%s ap=%s %s tab=%s %d/%d pend=%s out=%d idle=%s in=%sB/s %sf/s lost=%d/%d ans=%d again=%d na=%d wait=%.1f",
+    t, math.floor(collectgarbage("count")), sys, tostring(link), tostring(MV.ap), b and ("BLOCKED:" .. tostring(b)) or "ok",
+    tostring(g), nread, ntab, pend and tostring(pend.name or pend.m) or "-", #out, MV.idleAt and "y" or "n",
+    bps, fps, math.floor(D.lost or 0), math.floor(D.got or 0), math.floor(D.n or 0), math.floor(D.again or 0), math.floor(D.na or 0), D.wait())
+  if #R.lines > 60 then table.remove(R.lines, 1) end
+  pcall(function()
+    local f = io.open((P.UL.dir or "") .. "logs/params_trace.txt", "w")
+    if f then f:write(table.concat(R.lines, "\n") .. "\n") f:close() end
+  end)
+end
+
 local function service(s, pageOpen)
   if quietAt and os.clock() - quietAt >= QUIET_RETRY_S then quietAt, silent = nil, 0 end
+  if pageOpen then
+    P.TR.tick(s)   -- (test build trace)
+    -- test build: every bridge frame is a new table, and Lua lets its memory roughly double before
+    -- it collects (X20 sim: 850 -> 1415 KB in 30 s on this page). A small collector step each
+    -- update keeps that peak down while the page reads
+    collectgarbage("step", 32)
+  end
   if P.UL.job then P.UL.get(P.UL.job.key, P.UL.job.base) return end   -- a pilot's list being read
   if blocked(s) then
     if pend or #out > 0 then out, pend = {}, nil end
@@ -1822,7 +1888,7 @@ local function service(s, pageOpen)
       IN.state, IN.meta, IN.profile, IN.plat = "variant", {}, nil, nil
     end
     link = want
-    mvSt, mvSkip, MV.found, MV.ap, MV.vtype, MV.waitAt = 0, 0, false, nil, nil, os.clock()
+    mvSt, mvSkip, MV.found, MV.ap, MV.vtype, MV.waitAt, MV.idleAt = 0, 0, false, nil, nil, os.clock(), nil
     out, pend = {}, nil
     answered, silent, quietAt = false, 0, nil
     if not openSensors() then link = nil return end
@@ -2053,7 +2119,9 @@ local function service(s, pageOpen)
       return
     end
   end
-  if link ~= "MSP" then missionNext(s, now) end
+  if link ~= "MSP" and missionNext(s, now) then return end
+  -- nothing to ask or send: the bridge's stream needn't be parsed (P.onMavEnv) until something is
+  if link == "MAVLINK" and MV.found and not pend and #out == 0 and not saveReq then MV.idleAt = MV.idleAt or os.clock() end
 end
 
 function P.wakeup(s) service(s, true) end          -- PARAMS page open
