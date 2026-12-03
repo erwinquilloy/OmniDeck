@@ -89,6 +89,8 @@ end
 local function paramsFor(w)
   local p = params()
   p.flightEdit = w.flightEdit == 1
+  -- "Params page": 1 Auto (the built-in lists), 2 User (the pilot's lists/<name>.txt where there is one)
+  if p.setListMode then p.setListMode(w.paramsPage) end
   p.missionOn = w.apMission == 1
   return p
 end
@@ -1538,7 +1540,7 @@ local function pageOn(w, p)
   if p == PAGE_CHECK then return w.checkPage == 1 end
   -- ArduPilot (MAVlite) or INAV (MSP, INAV 9+; the page itself says when the FC is Betaflight or an
   -- older INAV); before the FC is known it stays out of the cycle too
-  if p == PAGE_PARAMS then return w.paramsPage == 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   return true
 end
 local function nextPage(w)

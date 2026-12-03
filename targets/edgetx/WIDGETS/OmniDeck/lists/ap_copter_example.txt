@@ -1,0 +1,82 @@
+# OmniDeck PARAMS page: an example list for ArduPilot copter and helicopter (the built-in list as it ships)
+#
+# Your own list: copy this file to ap_copter.txt in this folder (lists/), edit the copy, and set
+# OmniDeck Setup > "Params page" to "User". OmniDeck then shows your list for ArduPilot copter and helicopter,
+# and the built-in list for anything else. An update replaces this example, never your ap_copter.txt.
+#   EdgeTX: /WIDGETS/OmniDeck/lists/   Ethos: /scripts/omnideck/lists/
+# Restart the radio (or reselect the model) after editing.
+#
+#   [TAB]               the rows below go to this tab (at most 14 tabs, 12 characters each)
+#   [TAB] flight        ...and may be changed in flight ("Params: edit in flight" = "Gains and trim")
+#   NAME | label | step | min | max | unit
+#        only NAME is needed. A name from the built-in list keeps its options, range and whether it
+#        can be changed in flight; a label, step or unit here replaces its own (on ArduPilot also min / max).
+#        Any other ArduPilot parameter works too (ArduPilot checks its range).
+# Lines starting with # are skipped. At most 100 rows; a line that can't be read is skipped (the
+# PARAMS page says how many, and the first one's line number).
+
+
+[FLIGHT]
+ATC_ANGLE_MAX | Max lean angle | 1
+LOIT_SPEED_MS | Loiter speed | 0.5
+LOIT_ANG_MAX | Loiter max angle | 1
+PILOT_SPD_UP | Climb speed | 0.1
+PILOT_SPD_DN | Descent speed | 0.1
+WP_SPD | WP speed | 0.5
+WP_SPD_UP | WP climb speed | 0.1
+WP_SPD_DN | WP descent speed | 0.1
+WP_RADIUS_M | WP radius | 0.1
+ACRO_RP_RATE | Acro roll/pitch rate | 10
+MOT_THST_HOVER | Hover thrust | 0.005
+
+[TKO/LAND]
+PILOT_TKO_ALT_M | Takeoff alt | 0.1
+LAND_SPD_MS | Land speed | 0.1
+LAND_SPD_HIGH_MS | Land speed high | 0.1
+LAND_ALT_LOW_M | Slow-down alt | 0.5
+DISARM_DELAY | Disarm delay | 1
+
+[RTL]
+RTL_ALT_M | RTL altitude | 1
+RTL_ALT_FINAL_M | Final altitude | 0.1
+RTL_SPEED_MS | RTL speed | 0.5
+RTL_CLIMB_MIN_M | Min climb | 0.5
+RTL_LOIT_TIME | Loiter time | 1000
+RTL_ALT_TYPE | Altitude type | 1
+
+[FAILSAFE]
+FS_THR_ENABLE | Radio FS | 1
+FS_GCS_ENABLE | GCS FS | 1
+FS_EKF_ACTION | EKF FS | 1
+BATT_LOW_VOLT | Low volt | 0.1
+BATT_CRT_VOLT | Critical volt | 0.1
+BATT_FS_LOW_ACT | Low batt action | 1
+BATT_FS_CRT_ACT | Crit batt action | 1
+FENCE_ENABLE | Fence | 1
+FENCE_ALT_MAX | Fence max alt | 5
+FENCE_RADIUS | Fence radius | 10
+FENCE_ACTION | Fence action | 1
+
+[ARMING]
+ARMING_SKIPCHK | Skip checks | 1
+ARMING_RUDDER | Rudder arming | 1
+MOT_SPIN_ARM | Spin when armed | 0.01
+MOT_SPIN_MIN | Spin minimum | 0.01
+
+[RATE PID]
+ATC_RAT_RLL_P | Roll rate P | 0.005
+ATC_RAT_RLL_I | Roll rate I | 0.005
+ATC_RAT_RLL_D | Roll rate D | 0.0005
+ATC_RAT_PIT_P | Pitch rate P | 0.005
+ATC_RAT_PIT_I | Pitch rate I | 0.005
+ATC_RAT_PIT_D | Pitch rate D | 0.0005
+ATC_RAT_YAW_P | Yaw rate P | 0.005
+ATC_RAT_YAW_I | Yaw rate I | 0.005
+
+[ANGLE]
+ATC_ANG_RLL_P | Roll angle P | 0.1
+ATC_ANG_PIT_P | Pitch angle P | 0.1
+ATC_ANG_YAW_P | Yaw angle P | 0.1
+ATC_INPUT_TC | Input time const | 0.01
+AUTOTUNE_AGGR | Autotune aggr | 0.005
+AUTOTUNE_AXES | Autotune axes | 1

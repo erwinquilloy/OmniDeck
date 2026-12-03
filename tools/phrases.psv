@@ -115,3 +115,39 @@ bat5|Battery at 5 percent
 3843641|Takeoff complete
 1865209|Smart return to home deactivated
 4170928|GPS home acquired
+
+# PX4 flight modes (the names telem.lua gives them; audio.lua PX4_FILES). Manual, takeoff, land,
+# guided and acro use the clips above
+altitude|Altitude flight mode
+position|Position flight mode
+positionslow|Position slow flight mode
+orbit|Orbit flight mode
+hold|Hold flight mode
+mission|Mission flight mode
+return|Return flight mode
+followme|Follow me flight mode
+precland|Precision land flight mode
+vtoltakeoff|V T O L takeoff flight mode
+descend|Descend flight mode
+offboard|Offboard flight mode
+stabilized|Stabilized flight mode
+rattitude|Rattitude flight mode
+simple|Simple flight mode
+termination|Flight termination
+altcruise|Altitude cruise flight mode
+parking|Parking flight mode
+
+# PX4 status messages (audio.lua MESSAGES maps PX4 1.17's STATUSTEXT to these)
+takeoffdet|Takeoff detected
+landdetect|Landing detected
+gcslost|Ground station connection lost
+gcsok|Ground station connection regained
+critbat|Critical battery
+emergbat|Emergency battery level
+batshutdown|Dangerously low battery, shutting down
+armdenied|Arming denied
+prefltfail|Preflight check failed
+pilotover|Pilot took over
+landhere|Landing at current position
+nomission|No valid mission
+terrainstop|Terrain collision risk, descent stopped

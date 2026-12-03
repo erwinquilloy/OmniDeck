@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Generate the default PX4 PARAMS lists (px4_copter_default.txt, px4_plane_default.txt) from PX4's own
+"""Generate the default PX4 PARAMS lists (tools/px4lists/px4_copter_default.txt, px4_plane_default.txt) from PX4's own
 parameter reference, so every row's name, type, range, unit and option names are PX4's.
 
-    python tools/gen_px4_lists.py <parameter_reference.md> [outdir]
+    python tools/gen_px4_lists.py <parameter_reference.md> [outdir, default tools/px4lists]
+    python tools/gen_px4_builtin.py      (then: the built-in px4clist.lua / px4plist.lua from them)
 
 parameter_reference.md: docs/en/advanced_config/parameter_reference.md at the PX4 tag
 (v1.17.0: https://raw.githubusercontent.com/PX4/PX4-Autopilot/v1.17.0/docs/en/advanced_config/parameter_reference.md).
@@ -153,11 +154,11 @@ OPT_SHORT = {
 OPT_MAX = 20   # longest option name shown; a longer PX4 name stops the script (add it to OPT_SHORT)
 
 HEADER = '''# OmniDeck PARAMS page: the PX4 {kind} parameters it shows ({file})
-# Made from the PX4 {ver} parameter reference (tools/gen_px4_lists.py). An OmniDeck update replaces
-# this file. To change the list, copy it to {own} in the same folder and edit that copy: add,
-# remove or reorder rows. OmniDeck uses {own} when it is there, else this file.
-# EdgeTX: /WIDGETS/OmniDeck/   Ethos: /scripts/omnideck/   Restart the radio (or reselect the model)
-# after editing.
+# Made from the PX4 {ver} parameter reference (tools/gen_px4_lists.py). OmniDeck has this list built
+# in ({lua}, made from this file by tools/gen_px4_builtin.py). To change the list, copy this file to
+# {own} in the widget folder and edit that copy: add, remove or reorder rows. OmniDeck uses
+# {own} instead of the built-in list when it is there; an update never touches it.
+# EdgeTX: /WIDGETS/OmniDeck/   Restart the radio (or reselect the model) after editing.
 #
 #   [GROUP]          the rows below go to this tab (max 14 tabs)
 #   [GROUP] flight   these rows may be changed in flight ("Params: edit in flight" = "Gains and trim")
@@ -198,11 +199,11 @@ def fmt_num(s):
 
 def main():
     ref = parse_ref(sys.argv[1])
-    outdir = sys.argv[2] if len(sys.argv) > 2 else '.'
+    outdir = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'px4lists')
     missing, notes = [], []
     for kind, groups in PICKS.items():
         fname, own = 'px4_%s_default.txt' % kind, 'px4_%s.txt' % kind
-        lines = [HEADER.format(kind=kind, file=fname, own=own, ver=PX4_VERSION)]
+        lines = [HEADER.format(kind=kind, file=fname, own=own, ver=PX4_VERSION, lua='px4%slist.lua' % kind[0])]
         rows = 0
         for g, flight, items in groups:
             lines.append('[%s]%s' % (g, ' flight' if flight else ''))

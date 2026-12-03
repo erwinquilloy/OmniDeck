@@ -1,9 +1,9 @@
 # OmniDeck PARAMS page: the PX4 plane parameters it shows (px4_plane_default.txt)
-# Made from the PX4 1.17.0 parameter reference (tools/gen_px4_lists.py). An OmniDeck update replaces
-# this file. To change the list, copy it to px4_plane.txt in the same folder and edit that copy: add,
-# remove or reorder rows. OmniDeck uses px4_plane.txt when it is there, else this file.
-# EdgeTX: /WIDGETS/OmniDeck/   Ethos: /scripts/omnideck/   Restart the radio (or reselect the model)
-# after editing.
+# Made from the PX4 1.17.0 parameter reference (tools/gen_px4_lists.py). OmniDeck has this list built
+# in (px4plist.lua, made from this file by tools/gen_px4_builtin.py). To change the list, copy this file to
+# px4_plane.txt in the widget folder and edit that copy: add, remove or reorder rows. OmniDeck uses
+# px4_plane.txt instead of the built-in list when it is there; an update never touches it.
+# EdgeTX: /WIDGETS/OmniDeck/   Restart the radio (or reselect the model) after editing.
 #
 #   [GROUP]          the rows below go to this tab (max 14 tabs)
 #   [GROUP] flight   these rows may be changed in flight ("Params: edit in flight" = "Gains and trim")

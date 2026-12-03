@@ -126,9 +126,10 @@ local function configure(w)
   line = form.addLine("Sensor check page")
   form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },
     function() return w.checkPage end, function(v) w.checkPage = v end)
-  -- parameters: ArduPlane (MAVlite) and INAV 9+ (MSP)
-  line = form.addLine("Params page (ArduPilot, INAV)")
-  form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },
+  -- parameters (ArduPilot, INAV, Betaflight): Auto = the built-in list for the flight controller
+  -- and vehicle; User = the pilot's own lists/<name>.txt where there is one (else built in)
+  line = form.addLine("Params page")
+  form.addChoiceField(line, nil, { { "Off", 0 }, { "Auto", 1 }, { "User", 2 } },
     function() return w.paramsPage end, function(v) w.paramsPage = v end)
   -- in flight: PID / Q PID / TRIM rows only; everything else stays view only while armed
   line = form.addLine("Params: edit in flight")

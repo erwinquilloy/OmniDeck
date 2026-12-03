@@ -53,9 +53,11 @@ def files():
     # PARAMS page: an example params.txt (the pilot renames it; never params.txt itself, so an
     # update never overwrites the pilot's own rows)
     out.append((DST + 'params_example.txt', open(os.path.join(SRC, 'params_example.txt'), 'rb').read()))
-    # PX4 lists: the shipped defaults only (the pilot's own px4_copter.txt / px4_plane.txt are never in a zip)
-    for n in ('px4_copter_default.txt', 'px4_plane_default.txt'):
-        out.append((DST + n, open(os.path.join(SRC, n), 'rb').read()))
+    # "Params page" = User: the example lists (lists/<name>_example.txt); the pilot's own
+    # lists/<name>.txt are never in a zip
+    for n in sorted(os.listdir(os.path.join(SRC, 'lists'))):
+        assert n.endswith('_example.txt'), 'only examples in targets/ethos/lists: ' + n
+        out.append((DST + 'lists/' + n, open(os.path.join(SRC, 'lists', n), 'rb').read()))
     for sub in CODE + ('tones', 'logos'):
         base = os.path.join(SRC, sub)
         for root, _, names in os.walk(base):
@@ -86,7 +88,7 @@ def audio_files(folder=None, older_zip=None):
 
 SUITE_TOP = 'omnideck/'   # the one folder at the root of the Suite zip
 SUITE_KEY = 'com.github.erwinquilloy.omnideck'   # stable across releases (the Suite matches updates by it)
-SUITE_FILES = ['main.lua', 'params_example.txt', 'px4_copter_default.txt', 'px4_plane_default.txt', 'x18/**', 'x20/**', 'tones/**', 'logos/**', 'audio/**']
+SUITE_FILES = ['main.lua', 'params_example.txt', 'lists/**', 'x18/**', 'x20/**', 'tones/**', 'logos/**', 'audio/**']
 
 
 def build_suite(sd_zip, out_zip, suite_version=None):
@@ -98,7 +100,7 @@ def build_suite(sd_zip, out_zip, suite_version=None):
     manifest = {'manifestVersion': 1, 'name': 'OmniDeck', 'key': SUITE_KEY, 'version': ver,
                 'introduction': 'Telemetry display for ArduPilot, INAV and Betaflight (OmniDeck %s)' % version('x20'),
                 'folder': SUITE_TOP.rstrip('/'), 'files': [SUITE_TOP + p for p in SUITE_FILES]}
-    covered = re.compile(r'^(main\.lua|params_example\.txt|px4_(copter|plane)_default\.txt|(x18|x20|tones|logos|audio)/.+)$')
+    covered = re.compile(r'^(main\.lua|params_example\.txt|(lists|x18|x20|tones|logos|audio)/.+)$')
     with zipfile.ZipFile(sd_zip) as src, zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('ethos_lua_manifest.json', json.dumps(manifest, indent=2, ensure_ascii=False).encode('utf-8'))
         n = 0

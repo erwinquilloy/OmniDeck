@@ -500,7 +500,7 @@ local function bridgePop()
   -- rates: ~2.2 kB/s, 40+ frames a second, more than 3 per update keeps up with); else 3 is plenty
   -- (Marcin, X18 + mLRS 2.4 GHz 50 Hz 2026-11-14: saves slow after raising the stream rates)
   local busy = T.mavUsedAt and os.clock() - T.mavUsedAt < 2
-  for _ = 1, busy and 8 or 3 do
+  for _ = 1, busy and 12 or 3 do
     -- 0x82-0xAA: this reader is the bridge's own, so nothing else is lost by the wider range
     local ok, cmd, data = pcall(bridgeSensor.popFrame, bridgeSensor, 0x82, 0xAA)
     if not ok or cmd == nil or data == nil then return end

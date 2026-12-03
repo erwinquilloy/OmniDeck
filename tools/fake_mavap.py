@@ -32,8 +32,10 @@ class FakeAP:
         self.stale = 0
 
     def emit(self, m, lossy=True):
-        if lossy and self.rnd.random() < self.loss: return
-        self.out += m.pack(self.mv)
+        drop = lossy and self.rnd.random() < self.loss
+        b = m.pack(self.mv)
+        self.mv.seq = (self.mv.seq + 1) % 256   # (as mavlink send(): a lost packet leaves a gap)
+        if not drop: self.out += b
 
     def from_radio(self, cmd, data):
         if cmd == 0x81:   # mLRS mb envelope: 0x66, seq, size, data (mLRS checks len == size + 5)

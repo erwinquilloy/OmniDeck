@@ -1,12 +1,14 @@
-# OmniDeck PARAMS page: the PX4 copter parameters it shows (px4_copter_default.txt)
-# Made from the PX4 1.17.0 parameter reference (tools/gen_px4_lists.py). An OmniDeck update replaces
-# this file. To change the list, copy it to px4_copter.txt in the same folder and edit that copy: add,
-# remove or reorder rows. OmniDeck uses px4_copter.txt when it is there, else this file.
-# EdgeTX: /WIDGETS/OmniDeck/   Ethos: /scripts/omnideck/   Restart the radio (or reselect the model)
-# after editing.
+# OmniDeck PARAMS page: an example list for PX4 copters (the built-in list as it ships; EdgeTX)
+# Made from the PX4 1.17.0 parameter reference.
 #
-#   [GROUP]          the rows below go to this tab (max 14 tabs)
-#   [GROUP] flight   these rows may be changed in flight ("Params: edit in flight" = "Gains and trim")
+# Your own list: copy this file to px4_copter.txt in this folder (lists/), edit the copy, and set
+# OmniDeck Setup > "Params page" to "User". OmniDeck then shows your list for PX4 copters (a VTOL
+# uses px4_plane.txt and px4_copter.txt), and the built-in list for anything else. An update
+# replaces this example, never your px4_copter.txt. /WIDGETS/OmniDeck/lists/
+# Restart the radio (or reselect the model) after editing.
+#
+#   [TAB]            the rows below go to this tab (max 14 tabs)
+#   [TAB] flight     these rows may be changed in flight ("Params: edit in flight" = "Gains and trim")
 #   NAME | label | step | min | max | unit | options
 #                    only NAME is needed (16 characters at most). options: value:name pairs, e.g.
 #                    1:Hold,2:Return. Without min/max the wheel is not limited (PX4 checks nothing).

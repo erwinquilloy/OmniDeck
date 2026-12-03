@@ -495,7 +495,11 @@ local function bridgePop()
     T.bridgeInfo = "peek " .. table.concat(parts, " ")
     if ok and cmd and data then T.envFrame(cmd, data) end
   end
-  for _ = 1, 4 do   -- ~1.3 kB/s on mLRS = about 1 frame per update
+  -- while the PARAMS page or a mission uses the bridge (params.lua sets T.mavUsedAt) every frame
+  -- matters: the replies come mixed into the aircraft's whole stream (mLRS 50 Hz: up to 4.1 kB/s,
+  -- ~75 frames a second); else 4 is plenty
+  local busy = T.mavUsedAt and os.clock() - T.mavUsedAt < 2
+  for _ = 1, busy and 12 or 4 do
     -- 0x82-0xAA: this reader is the bridge's own, so nothing else is lost by the wider range
     local ok, cmd, data = pcall(bridgeSensor.popFrame, bridgeSensor, 0x82, 0xAA)
     if not ok or cmd == nil or data == nil then return end

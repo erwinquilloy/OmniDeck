@@ -469,7 +469,9 @@ function T.envFrame(cmd, data)
 end
 local function bridgePop()
   if not crsfOpen() then return end
-  for _ = 1, 4 do   -- ~1.3 kB/s on mLRS = about 1 frame per update
+  -- 4 frames before drawing; while the PARAMS page or a mission uses the bridge, T.drainCrsf reads
+  -- more after drawing with what is left of the update's Lua budget
+  for _ = 1, 4 do
     local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0xAA, 0xAA)
     if not ok or cmd == nil or data == nil then return end
     T.envFrame(cmd, data)
@@ -1219,6 +1221,20 @@ function T.drainCrsf(limitPct, maxN)
     if getUsage() >= limitPct then break end
     if not crsfPop() then break end
     n = n + 1
+  end
+  -- mLRS bridge, while the PARAMS page or a mission uses it (params.lua sets T.mavUsedAt): the
+  -- replies come mixed into the aircraft's whole stream (mLRS 50 Hz: up to 4.1 kB/s), more than
+  -- the 4 frames before drawing keep up with. Up to 8 more while the update is under 55 % (a frame
+  -- that ends a parameter answer costs a few %); EdgeTX hands Lua at most 256 bytes of telemetry
+  -- between two updates anyway (its Lua queue), so this empties what came in
+  if T.mavUsedAt and os.clock() - T.mavUsedAt < 2 then
+    for _ = 1, 8 do
+      if getUsage() >= 55 then break end
+      local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0xAA, 0xAA)
+      if not ok or cmd == nil or data == nil then break end
+      T.envFrame(cmd, data)
+      n = n + 1
+    end
   end
   return n
 end

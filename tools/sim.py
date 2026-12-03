@@ -2176,7 +2176,28 @@ _old = (G._SPORTPUSH, G._POPMSPSPORT)
 G._SPORTPUSH, G._POPMSPSPORT = _ap_push, _ap_pop
 KEY = lambda k: wt['event'](widget, consts['EVT_KEY'], consts[k], 0, 0)
 assert widget.paramsPage == 0, 'params page off by default'
-widget.paramsPage = 1; widget.page = 2 if NATIVE else 3
+# OD_USER_LIST=1: "Params page" = User with the whole example as the pilot's own list
+# (/scripts/omnideck/lists/inav.txt or ap_plane.txt): the same rows through P.UL
+_ULE = os.environ.get('OD_USER_LIST') == '1'
+if _ULE:
+    _ULK = 'inav' if NATIVE else 'ap_plane'
+    os.makedirs(sd_path('/scripts/omnideck/lists'), exist_ok=True)
+    _sh.copy(os.path.join(SRC, 'lists', _ULK + '_example.txt'), sd_path('/scripts/omnideck/lists/%s.txt' % _ULK))
+_PRfind = L.eval('''function(wt)
+  local seen = {}
+  local function find(f, d)
+    if type(f) ~= "function" or seen[f] or d > 4 then return nil end
+    seen[f] = true
+    for i = 1, 300 do
+      local n, v = debug.getupvalue(f, i)
+      if n == nil then break end
+      if n == "PR" and type(v) == "table" then return v end
+      local r = find(v, d + 1) if r then return r end
+    end
+  end
+  for _, k in ipairs({ "wakeup0", "paint0", "event0", "wakeup", "paint", "event" }) do local r = find(wt[k], 0) if r then return r end end
+end''')
+widget.paramsPage = 2 if _ULE else 1; widget.page = 2 if NATIVE else 3
 wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
 if NATIVE:
     # ---- INAV PARAMS page (X20 and X18 since 1.0.0c, INAV 9.1+ over MSPv2): read, save + EEPROM,
@@ -2207,6 +2228,9 @@ if NATIVE:
         _pr0 = _pr0 or _PRg(wt)
         if _pr0 is not None: _pr0.debug()
     PRi = _PRg(wt)
+    if _ULE and not _BF:
+        assert PRi._list().user is not None and len(PRi._list()) == 62 and PRi.phase().startswith('Your list: lists/inav.txt'), ('INAV list from lists/inav.txt', PRi.phase())
+        print('User list: lists/inav.txt (62 rows) shown')
     if _BF:
         # ---- Betaflight PARAMS (bfplist.lua; tools/fake_bf.py). OD_FC=BF45 / BF2025 / BF2026 / BFOLD
         if _BF == 'BFOLD':
@@ -2483,6 +2507,11 @@ else:
     G.crsf = L.eval('function(c, count) return { getSensor = function(...) count() return c.getSensor(...) end } end')(_orig_crsf, lambda: _gets.__setitem__(0, _gets[0] + 1))
     for _ in range(40): step(0.2)
     G.crsf = _orig_crsf
+    if _ULE and SPORT:   # (CRSF here = an FC that doesn't answer: no list is read)
+        _pu = _PRfind(wt)
+        assert _pu is not None and _pu._list().user is not None and len(_pu._list()) == 77, ('plane list from lists/ap_plane.txt', _pu and _pu.phase())
+        print('User list: lists/ap_plane.txt (77 rows) shown')
+        _pu = None   # (no hold on the module here: the page's unload after 10 s is checked below)
     if not SPORT:
         assert _gets[0] == 0, 'params page over CRSF made %d CRSF sensor(s) of its own' % _gets[0]
         print('params page over CRSF: no second CRSF sensor (sends through telem.lua) OK')

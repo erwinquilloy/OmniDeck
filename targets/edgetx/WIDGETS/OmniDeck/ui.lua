@@ -61,7 +61,7 @@ local function params()
       -- bfplist.lua: loaded by params.lua only when the flight controller is Betaflight
       m.init(T, need("plist.lua"), (OD_ROOT or "/scripts/omnideck/") .. "params.txt", need("iplist.lua"),
         function() return need("bfplist.lua") end,
-        function(kind) return need(kind == "rover" and "rplist.lua" or "cplist.lua") end)
+        function(kind) return need(({ rover = "rplist.lua", px4copter = "px4clist.lua", px4plane = "px4plist.lua" })[kind] or "cplist.lua") end)
       m.onMission = MI.setAp   -- ArduPilot mission download (Stratos firmware) -> the map
       return m
     end)
@@ -90,6 +90,8 @@ end
 local function paramsFor(w)
   local p = params()
   p.flightEdit = w.flightEdit == 1
+  -- "Params page": 1 Auto (the built-in lists), 2 User (the pilot's lists/<name>.txt where there is one)
+  if p.setListMode then p.setListMode(w.paramsPage) end
   p.missionOn = w.apMission == 1
   return p
 end
@@ -1633,7 +1635,7 @@ local function pageOn(w, p)
   if p == PAGE_CHECK then return w.checkPage == 1 end
   -- ArduPilot (MAVlite) or INAV (MSP, INAV 9+; the page itself says when the FC is Betaflight or an
   -- older INAV); before the FC is known it stays out of the cycle too
-  if p == PAGE_PARAMS then return w.paramsPage == 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   return true
 end
 local function nextPage(w)

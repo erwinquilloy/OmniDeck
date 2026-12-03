@@ -27,10 +27,12 @@ def check(what, cond):
     if not cond: fails.append(what)
 
 PEAK = {'n': 0, 'where': ''}
+LOADS = []
 
 
-def setup(mav_type=2, list_dir=None, hb_from=0.0):
-    """a fresh widget + a fake PX4; list_dir: the folder the PX4 txt files are read from"""
+def setup(mav_type=2, list_dir=None, hb_from=0.0, builtin=True):
+    """a fresh widget + a fake PX4; list_dir: the folder a pilot's own PX4 txt files are read from;
+    builtin=False: the built-in list files are missing"""
     L = lua52.LuaRuntime()
     L.execute('OD_ENV = _ENV')
     L.execute('debug = debug or require("debug")')
@@ -46,7 +48,14 @@ def setup(mav_type=2, list_dir=None, hb_from=0.0):
     P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     APL = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
     d = (list_dir or DIR).replace('\\', '/').rstrip('/') + '/'
-    P.init(T, APL, d + 'params.txt')
+    FILES = {'rover': 'rplist.lua', 'px4copter': 'px4clist.lua', 'px4plane': 'px4plist.lua'}
+    LOADS.clear()
+    def load(kind):   # ui.lua's loader: the file, run (an error when it is missing)
+        LOADS.append(kind)
+        f = os.path.join(DIR, FILES.get(kind, 'cplist.lua'))
+        if not builtin: raise lupa.LuaError('cannot open ' + FILES.get(kind, 'cplist.lua'))
+        return L.execute(open(f, encoding='utf-8').read())
+    P.init(T, APL, d + 'params.txt', None, None, load)
     S = L.eval('{ fc = "ArduPilot", link = "CRSF", armed = false, msgs = {}, homeLat = 47.39, homeLon = 8.54 }')
     CNT = L.execute('return function(f) local n = 0 debug.sethook(function() n = n + 1 end, "", 1) f() debug.sethook() return n end')
 
@@ -112,7 +121,7 @@ def helpers(L, P, S, run):
     return rows, tab_names, read_tab, goto, row, rows_of
 
 
-# 1 copter: waits for the heartbeat, then the copter list from px4_copter_default.txt
+# 1 copter: waits for the heartbeat, then the built-in copter list (px4clist.lua)
 L, P, S, ap, run, state = setup(mav_type=2, hb_from=2.0)
 rows, tab_names, read_tab, goto, row, rows_of = helpers(L, P, S, run)
 run(1.5)
@@ -120,8 +129,9 @@ check('nothing asked before the HEARTBEAT (%d reads)' % ap.reads_before_hb, ap.r
 run(2, label='list load')
 check('PX4 copter HEARTBEAT: autopilot %s, MAV_TYPE %s' % (P.mav.ap, P.mav.vtype), P.mav.ap == 12 and P.mav.vtype == 2)
 names = [n for _, n in rows()]
-check('copter list from px4_copter_default.txt (%s, %d rows)' % (P.px4x.file, len(names)),
-      P.px4x.file == 'px4_copter_default.txt' and names[0] == 'MPC_XY_VEL_MAX' and len(names) == 40 and P.px4x.skipped == 0)
+check('built-in copter list (%s, %d rows, loaded %s)' % (P.px4x.file, len(names), list(LOADS)),
+      P.px4x.file == 'px4clist.lua' and names[0] == 'MPC_XY_VEL_MAX' and len(names) == 40 and P.px4x.skipped == 0
+      and LOADS == ['px4copter'])
 tabs = tab_names()
 check('copter tabs %s' % tabs, tabs == ['FLIGHT', 'TKO/LAND', 'RETURN', 'FAILSAFE', 'BATTERY', 'RATE PID', 'ATTITUDE'])
 check('page not blocked (%s)' % (P._blocked(S),), P._blocked(S) is None)
@@ -171,19 +181,24 @@ check('armed: nothing saved (%d sets)' % (ap.sets - before), ap.sets == before)
 P.key(S, 'back'); P.key(S, 'back')
 S.armed = False
 
-# 5 the pilot's own px4_copter.txt: used instead of the default; a negative INT32; bad lines counted
+# 5 Params page = User: the pilot's own lists/px4_copter.txt replaces the built-in list; a negative
+# INT32; bad lines counted. Auto: the file is not read
 own = tempfile.mkdtemp()
-shutil.copy(os.path.join(DIR, 'px4_copter_default.txt'), own)
-with open(os.path.join(own, 'px4_copter.txt'), 'w', encoding='utf-8') as f:
+os.makedirs(os.path.join(own, 'lists'))
+shutil.copy(os.path.join(HERE, 'px4lists', 'px4_copter_default.txt'), own)   # (not read: only lists/px4_copter.txt is)
+with open(os.path.join(own, 'lists', 'px4_copter.txt'), 'w', encoding='utf-8') as f:
     f.write('# mine\n[MINE]\nRTL_LAND_DELAY | Land delay | 1 | -1 |  | s\nNAV_DLL_ACT | DL action |  |  |  |  | 0:Off,1:Hold,2:Return\n'
             'not a name\nMPC_XY_VEL_MAX | speed | x\n[GEO] flight\nGF_MAX_HOR_DIST\n')
 L, P, S, ap, run, state = setup(mav_type=2, list_dir=own)
+run(3)
+check('Auto: lists/px4_copter.txt not read (%s)' % P.px4x.file, P.px4x.file == 'px4clist.lua')
+P.setListMode(2)
 rows, tab_names, read_tab, goto, row, rows_of = helpers(L, P, S, run)
 ap.px['RTL_LAND_DELAY'] = (9, -1.0)
 ap.px['NAV_DLL_ACT'] = (6, 1)
 run(3)
-check("own px4_copter.txt used (%s): 3 rows, 2 bad lines skipped (first line %s)" % (P.px4x.file, P.px4x.badLine),
-      P.px4x.file == 'px4_copter.txt' and [n for _, n in rows()] == ['RTL_LAND_DELAY', 'NAV_DLL_ACT', 'GF_MAX_HOR_DIST']
+check("User: own lists/px4_copter.txt used (%s): 3 rows, 2 bad lines skipped (first line %s)" % (P.px4x.file, P.px4x.badLine),
+      P.px4x.file == 'lists/px4_copter.txt' and [n for _, n in rows()] == ['RTL_LAND_DELAY', 'NAV_DLL_ACT', 'GF_MAX_HOR_DIST']
       and P.px4x.skipped == 2 and P.px4x.badLine == 5)
 check('[GEO] flight: row may be edited in flight', row('GF_MAX_HOR_DIST').fl is True)
 read_tab('MINE')
@@ -203,8 +218,8 @@ L, P, S, ap, run, state = setup(mav_type=1)
 rows, tab_names, read_tab, goto, row, rows_of = helpers(L, P, S, run)
 run(3)
 pn = [n for _, n in rows()]
-check('plane (MAV_TYPE 1): px4_plane_default.txt, %d rows, first %s' % (len(pn), pn[0]),
-      P.px4x.file == 'px4_plane_default.txt' and len(pn) == 46 and pn[0] == 'FW_AIRSPD_STALL')
+check('plane (MAV_TYPE 1): px4plist.lua, %d rows, first %s' % (len(pn), pn[0]),
+      P.px4x.file == 'px4plist.lua' and len(pn) == 46 and pn[0] == 'FW_AIRSPD_STALL')
 read_tab('LAUNCH')
 check('FW_LAUN_DETCN_ON (INT32 boolean) %s shown "%s"' % (P.valueOf('FW_LAUN_DETCN_ON'), row('FW_LAUN_DETCN_ON').om[0]),
       P.valueOf('FW_LAUN_DETCN_ON') == 0 and row('FW_LAUN_DETCN_ON').om[0] == 'Off')
@@ -214,8 +229,30 @@ run(3)
 vn = [n for _, n in rows()]
 vt = tab_names()
 check('VTOL (MAV_TYPE 22): plane + copter rows it lacks (%d rows, no name twice)' % len(vn),
-      len(vn) == len(set(vn)) and vn[:46] == pn and 'MC_ROLLRATE_P' in vn and P.px4x.file == 'px4_plane_default.txt + px4_copter_default.txt')
+      len(vn) == len(set(vn)) and vn[:46] == pn and 'MC_ROLLRATE_P' in vn and P.px4x.file == 'px4plist.lua + px4clist.lua')
 check('VTOL tabs (%d) %s' % (len(vt), vt), len(vt) <= 14 and 'MC FLIGHT' in vt and 'MC RATE PID' in vt and 'MC FAILSAFE' not in vt)
+
+vtl = vt
+# 7b the built-in rows are the text files' rows: the same list through the text parser
+for kind, mt in (('copter', 2), ('plane', 1)):
+    own = tempfile.mkdtemp()
+    os.makedirs(os.path.join(own, 'lists'))
+    shutil.copy(os.path.join(HERE, 'px4lists', 'px4_%s_default.txt' % kind), os.path.join(own, 'lists', 'px4_%s.txt' % kind))
+    L, P, S, ap, run, state = setup(mav_type=mt, list_dir=own)
+    P.setListMode(2)
+    a = P._px4List(kind)
+    assert P.px4x.file == 'lists/px4_%s.txt' % kind, P.px4x.file   # (the text, through the parser)
+    txt = [[a[i][k] for k in range(1, 11)] + [a[i].fl, a[i].free, a[i].ov and tuple(a[i].ov.values()), a[i].om and tuple(sorted(a[i].om.items()))] for i in range(1, len(a) + 1)]
+    L2, P2, S2, ap2, run2, state2 = setup(mav_type=mt)
+    b = P2._px4List(kind)
+    blt = [[b[i][k] for k in range(1, 11)] + [b[i].fl, b[i].free, b[i].ov and tuple(b[i].ov.values()), b[i].om and tuple(sorted(b[i].om.items()))] for i in range(1, len(b) + 1)]
+    check('built-in %s rows == px4_%s_default.txt through the parser (%d rows)' % (kind, kind, len(blt)), txt == blt and P2.px4x.file == ('px4%slist.lua' % kind[0]))
+    shutil.rmtree(own, ignore_errors=True)
+# 7c a built-in file missing: says which
+L, P, S, ap, run, state = setup(mav_type=2, builtin=False)
+run(3)
+b = P._blocked(S)
+check('px4clist.lua missing: %s' % (b,), b is not None and b[0] == 'PX4 parameter list did not load' and 'px4clist.lua' in b[1])
 
 # 8 a PX4 rover: no list; PX4 without the bridge: the cbridge message
 L, P, S, ap, run, state = setup(mav_type=10)

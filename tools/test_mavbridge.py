@@ -227,7 +227,7 @@ S.armed = False
 # 6 sensor check page: how long the parameter answers took over the bridge
 a = P.answerDiag()
 print('  ', a)
-check('answer times on the check page (%s)' % a, a is not None and a.startswith('Param answers: ') and int(a.split()[2]) > 0)
+check('answer times on the check page (%s)' % a, a is not None and a.startswith('Answers ') and int(a.split()[1]) > 0 and 'lost 0%' in a)
 
 print('%s %s: %d failed' % (target, 'lua54' if LUA54 else 'lua52', len(fails)))
 sys.exit(1 if fails else 0)

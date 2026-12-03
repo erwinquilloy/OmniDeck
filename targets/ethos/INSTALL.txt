@@ -6,6 +6,20 @@ Avionics + moving map telemetry widget for ArduPilot, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.0.1c (test build, after 1.0.0)
+- PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
+  list for the flight controller and vehicle. User shows your own list from lists/<name>.txt where
+  you made one, the built-in list elsewhere. Names: ap_plane, ap_copter, ap_rover, inav, bf.
+  Copy lists/<name>_example.txt (the built-in list) to <name>.txt to start.
+- PARAMS: built-in lists for ArduCopter (and helicopters) and Rover (and boats), picked from the
+  vehicle type ArduPilot sends. Planes and VTOLs keep the 1.0.0 list.
+- PX4 over mLRS: the flight mode shows (mLRS 1.5.01 or later), and the voice says PX4's modes
+  and messages (takeoff / landing detected, battery levels, ground station lost, arming denied, ...).
+- mLRS: parameters read and save much faster at 50 Hz. Sensor check page: what arrives over the
+  bridge, parameter answer times and packets lost. If "lost" stays above a few %, lower
+  ArduPilot's stream rates on the mLRS port.
+- PARAMS: the -10 / +10 buttons show their real jump (e.g. +500 on a 50 ms row).
+
 WHAT'S NEW IN 1.0.0 (after the 1.0.0f test build)
 - Page switch (widget settings, new): pick a switch to turn the pages, also when OmniDeck is
   not full screen. "Page switch action": "Up previous, down next" (default, for a 3-position
