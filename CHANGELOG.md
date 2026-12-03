@@ -2,12 +2,58 @@
 
 OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-and-white EdgeTX radios. Newest first. Each entry lists what changed since the previous public release, as it behaves in that version. The parameter tool for black-and-white radios, the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor), has its own releases.
 
+- [OmniDeck 1.0.1](#omnideck-101--not-released-yet)
 - [OmniDeck 1.0.0](#omnideck-100--2026-11-27)
 - [OmniDeck Mono 0.1.2](#omnideck-mono-012--2026-11-27)
 - [OmniDeck 0.4.1](#omnideck-041--2026-11-23)
 - [OmniDeck Mono 0.1.1](#omnideck-mono-011--2026-11-23)
 - [OmniDeck Mono 0.1.0](#omnideck-mono-010--2026-11-20)
 - [OmniDeck 0.3.0](#omnideck-030--2026-11-12)
+
+## OmniDeck 1.0.1 — not released yet
+
+Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and EdgeTX colour radios (TX16S MK2 480 × 272, TX16S MK3 800 × 480).
+
+### PX4 over mLRS (new)
+
+- **Flight mode** in the top bar with the names QGroundControl shows: Manual, Altitude, Position, Position Slow, Orbit, Hold, Mission, Return, Takeoff, Land, Follow Me, Precision Land, VTOL Takeoff, Guided Course, Acro, Offboard, Stabilized, Rattitude, Simple, Termination, Altitude Cruise; Descend and Parking as PX4 calls them (QGroundControl has no name for them). It comes from mLRS's mode text and needs **mLRS Tx firmware from 2026-11-29 or later**; with the official mLRS 1.5 the top bar stays on STABILIZE / MANUAL (mLRS sends PX4's mode only as text). OmniDeck takes the aircraft for a PX4 once that text has named a PX4 mode for 2 s.
+- **Voice:** every PX4 mode, and PX4's messages worth hearing (takeoff and landing detected, failsafe, low / critical / emergency battery, ground station link lost and regained, arming denied, preflight check failed, pilot took over, mission complete, no valid mission, mode change failed, terrain collision risk). In every voice pack, Italian included.
+- **PARAMS page for PX4**, over mLRS with Tx Ser Port = cbridge: built-in lists from the PX4 1.17 parameter reference, picked by the vehicle type PX4 reports.
+  - Copter, 40 parameters: FLIGHT, TKO/LAND, RETURN, FAILSAFE, BATTERY, RATE PID, ATTITUDE.
+  - Plane, 46 parameters: FLIGHT, TECS, LAUNCH, LANDING, RETURN, FAILSAFE, BATTERY, RATE PID, ATTITUDE.
+  - VTOL: the plane list, then the copter groups it doesn't have yet, named MC ....
+  - Option rows by PX4's names (with PX4's gaps in the values); each save sent as the parameter's own type (whole number or decimal) and read back.
+  - In flight with Gains and trim: RATE PID and ATTITUDE.
+  - On Ethos the PX4 code and lists load only when a PX4 is connected, so other aircraft use no extra memory.
+  - PX4 parameters need mLRS: ExpressLRS, Crossfire and S.Port can't carry PX4's MAVLink to the radio.
+
+### PARAMS page
+
+- **ArduCopter and Rover lists** (new), picked from the vehicle type ArduPilot sends with the telemetry:
+  - ArduCopter and helicopters, 51 parameters: FLIGHT, TKO/LAND, RTL, FAILSAFE, ARMING, RATE PID, ANGLE.
+  - Rover and boats, 35 parameters: SPEED, STEERING, NAV, FAILSAFE, ARMING, STEER PID, SPEED PID.
+  - Planes and VTOLs keep the 77-row list. Until the type arrives the page says "Reading the vehicle type"; with none after 6 s it shows the plane list.
+  - Every name checked against ArduPilot 4.7.3's parameter list.
+- **Setting "Params page": Off / Auto / User** (was "Params page (ArduPilot, INAV)", Off / On; On becomes Auto).
+  - **Auto:** the built-in list for the flight controller and vehicle.
+  - **User:** your own list from `params.txt`, which has one part per flight controller or vehicle: `@plane` (rows before any `@` line too), `@copter`, `@rover`, `@px4_copter`, `@px4_plane`, `@inav`, `@bf`. The part for what is connected is the whole list; a flight controller or vehicle with no rows in the file keeps its built-in list, and the page says so.
+  - A built-in name keeps its option names, the arming-check list, the quadplane rule, INAV's units and its in-flight rule; a line can set its label, step and unit (ArduPilot also min / max). Other ArduPilot, INAV and PX4 names work too; Betaflight has only its own 58. `[GROUP] flight` makes a group's rows changeable in flight.
+  - The page says which list is in use ("Your list: params.txt @plane") and how many lines it skipped, with the first one's line number.
+  - The zips have a `params.txt` to start from (a short list per part, rows off with `#`) and `params_example.txt` with every built-in list in the same format.
+- **Changed:** `params.txt` no longer adds rows to the built-in list (1.0.0 did, with the page On). Its rows show only with Params page = User, and then they are the whole list.
+- **Big step buttons move ten steps of the row** and are labelled with the real jump: the X18's -10 / +10 (for example -500 / +500 on a 50 ms step), and on the X20 and EdgeTX a row above - + where it fits. They used to say ±10 whatever the step. The INAV throttle rows are back to a 10 µs step on the X18, as on the other radios.
+- An n/a row of the open group is asked again by itself after 10 s over mLRS (30 s before), since an answer can be lost on the way.
+
+### mLRS
+
+- **Faster PARAMS at 50 Hz:** the radio reads more bridge frames per update while the PARAMS page or a mission waits for answers (X20 and X18 up to 12; EdgeTX up to 12, the extra ones only while the update has CPU to spare).
+- A missing answer is asked again after three times the measured answer time (2 to 8 s) instead of a fixed 3.5 s.
+- **Ethos uses less Lua memory** on the PARAMS page over mLRS: bridge frames are read in place, the MAVLink stream is not parsed while nothing waits for an answer, and Lua's memory is collected a little each update. This fixes an X20S restarting into emergency mode while reading at 19 Hz.
+- **Sensor check page:** "mLRS bridge in" (bytes and frames a second, frames EdgeTX dropped), "Param answers" (count, average / longest / last time, asked again, n/a) and **lost %**, the share of the aircraft's MAVLink stream that never reached the radio.
+
+### Flight modes
+
+- **Rover and boats** show their own mode names (Rover 4.7.3): HOLD read "ACRO", and STEERING, DOCK, SMART RTL had no name. A rover's HOLD says "Hold" in the voice.
 
 ## OmniDeck 1.0.0 — 2026-11-27
 
