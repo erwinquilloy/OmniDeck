@@ -3,6 +3,7 @@
 OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-and-white EdgeTX radios. Newest first. Each entry lists what changed since the previous public release, as it behaves in that version. The parameter tool for black-and-white radios, the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor), has its own releases.
 
 - [OmniDeck 1.0.1](#omnideck-101--not-released-yet)
+- [OmniDeck Mono 0.1.3](#omnideck-mono-013--not-released-yet)
 - [OmniDeck 1.0.0](#omnideck-100--2026-11-27)
 - [OmniDeck Mono 0.1.2](#omnideck-mono-012--2026-11-27)
 - [OmniDeck 0.4.1](#omnideck-041--2026-11-23)
@@ -56,6 +57,16 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 ### Flight modes
 
 - **Rover and boats** show their own mode names (Rover 4.7.3): HOLD read "ACRO", and STEERING, DOCK, SMART RTL had no name. A rover's HOLD says "Hold" in the voice.
+
+## OmniDeck Mono 0.1.3 — not released yet
+
+Changes since Mono 0.1.2 (black-and-white EdgeTX radios).
+
+- **PX4 over mLRS:** the flight mode with the names QGroundControl shows (Position, Hold, Mission, Return ...; Cruise and Orbit on a plane), from mLRS's mode text, as in OmniDeck 1.0.1. Needs mLRS Tx firmware from 2026-11-29 or later; with the official mLRS 1.5 the mode stays on STABILIZE / MANUAL. Return shows plain "Return" (the return type needs the mLRS bridge, which Mono doesn't read: TX12 memory).
+- **Voice:** PX4's modes and messages (takeoff / landing detected, battery levels, ground station link lost / regained, arming denied, ...). The Aria and Guy packs in the zip have the new clips.
+- **Rover and boats:** their own flight mode names (HOLD showed "ACRO"); a rover's HOLD says "Hold".
+- Busiest update 7,300 Lua instructions on 128 x 64 (was 7,200), 8,800 on 212 x 64: well inside EdgeTX's limit.
+- Parameters for PX4, ArduCopter and Rover, and your own list: [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 0.3.0.
 
 ## OmniDeck 1.0.0 — 2026-11-27
 
