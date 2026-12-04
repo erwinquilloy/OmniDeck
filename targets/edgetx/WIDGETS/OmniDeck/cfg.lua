@@ -46,7 +46,7 @@ C.ITEMS = {
   { "sumAuto", "Flight summary on disarm", { { 1, "On" }, { 0, "Off" } } },
   { "checkPage", "Sensor check page", { { 0, "Off" }, { 1, "On" } } },
   -- parameters: ArduPlane (MAVlite) and INAV 9.1+ (MSP), params.lua
-  { "paramsPage", "Params page (ArduPilot, INAV)", { { 0, "Off" }, { 1, "On" } } },
+  { "paramsPage", "Params page", { { 0, "Off" }, { 1, "Auto" }, { 2, "User" } } },
   -- in flight: PID / Q PID / TRIM rows only; everything else stays view only while armed
   { "flightEdit", "Params: edit in flight", { { 0, "Off" }, { 1, "Gains and trim" } } },
   -- voice and alarms

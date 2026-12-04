@@ -373,17 +373,19 @@ end
 class _RadioQueue(list):
     """The radio's Lua telemetry queue. OpenTX 2.3: one 256-byte FIFO (telemetry.h
     LUA_TELEMETRY_INPUT_FIFO_SIZE) holding 8-byte S.Port packets, or CRSF frames as length + command
-    + payload; a frame that doesn't fit is dropped (counted). EdgeTX: no limit modelled."""
+    + payload; a frame that doesn't fit is dropped (counted). EdgeTX has the same 256 bytes (2.9 to
+    main): modelled with OD_BRIDGE_RATE (the mLRS bridge load test), else no limit."""
     def __init__(self, crsf):
         super().__init__()
         self.crsf, self.dropped = crsf, 0
     def _size(self, item):
         return (len(item[1]) + 2) if self.crsf else 8
     def append(self, item):
-        if OTX and sum(self._size(i) for i in self) + self._size(item) > 255:
+        if (OTX or _FIFO256) and sum(self._size(i) for i in self) + self._size(item) > 255:
             self.dropped += 1
             return
         super().append(item)
+_FIFO256 = False   # True only while the bridge test (OD_BRIDGE_RATE) runs
 crsf_q, sport_q = _RadioQueue(True), _RadioQueue(False)
 streaming = [True]
 G.getRSSI = lambda: 90 if streaming[0] else 0
@@ -535,6 +537,7 @@ def frame(evt=0, touch=None, zone=None):
 # the radio updates the widget about every 50 ms; ArduPilot's passthrough brings
 # one full set of values (about three CRSF frames) every quarter second
 REFRESH_S, FEED_S = 0.05, 0.25
+pre_frame = []   # called before every refresh (the bridge load: frames arrive between updates)
 last_feed = [-1.0]
 def step(dt=0.1, n=1):
     for _ in range(n):
@@ -544,6 +547,7 @@ def step(dt=0.1, n=1):
             if sim_time[0] - last_feed[0] >= FEED_S - 1e-9:
                 last_feed[0] = sim_time[0]
                 feed()
+            for _h in pre_frame: _h()
             frame()
 
 UIm = None
@@ -881,6 +885,21 @@ def _ap_pump():
 G.sportTelemetryPush = _push
 assert wd.paramsPage == 0, 'params page off by default'
 wd.paramsPage = 1
+# OD_USER_LIST=1 (ArduPilot runs): "Params page" = User with params_example.txt as the pilot's
+# params.txt: its @plane part = the same 77 rows, through P.UL (split, then 4 lines an update), under
+# the real limit
+# OD_USER_LIST=sample: tools/list_samples/plane.txt instead (a short list, for the README's screens)
+_ULP = os.environ.get('OD_USER_LIST') in ('1', 'sample') and not NATIVE
+_ULN = 77
+if _ULP:
+    if os.environ.get('OD_USER_LIST') == 'sample':
+        _smp = os.path.join(HERE, 'list_samples', 'plane.txt')
+        _ap.p.update({'RTL_ALTITUDE': 100.0, 'FS_LONG_ACTN': 1.0, 'TKOFF_ALT': 50.0, 'TKOFF_THR_MAX': 100.0})   # (screen values)
+        shutil.copy(_smp, sd_path('/WIDGETS/OmniDeck/params.txt'))
+        _ULN = sum(1 for _l in open(_smp, encoding='utf-8') if _l.split('#')[0].strip() and not _l.strip().startswith(('[', '@')))
+    else:
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
+    wd.paramsPage = 2
 wd.page = 3 if not NATIVE else 2
 frame(G.EVT_VIRTUAL_ENTER)
 if NATIVE:
@@ -1166,6 +1185,9 @@ else:
         _ap_pump(); step(0.05)
     _ap_pump(); frame()
     render('etx_params_%s.png' % tag, 6)
+    if os.environ.get('OD_USER_LIST') == 'sample':   # README screens only: the rest needs the built-in list
+        print('User list sample: screens drawn')
+        sys.exit(0)
     # two columns (Marcin 2026-11-15): the wheel on the tabs moves a highlight only
     for _ in range(_plist_pos('TECS_CLMB_MAX', False, _PL)[0]): frame(G.EVT_VIRTUAL_NEXT)
     for _ in range(10): _ap_pump(); step(0.05)
@@ -1492,6 +1514,24 @@ if SPORT and not NATIVE:
     step(0.2)
     assert UIm.MI.current()[1] != 'ardupilot', 'setting Off clears the downloaded mission'
     print('mission download Off: the downloaded mission leaves the map OK')
+if _ULP:
+    _findUL = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PRu = _findUL(UIm) or _findUL(widget_def)
+    assert _PRu is not None and _PRu._list().user is not None and len(_PRu._list()) == _ULN, ('the plane list from params.txt @plane', _ULN, _PRu and _PRu.phase())
+    print('User list: params.txt @plane (%d rows) shown for the plane' % _ULN)
 wd.paramsPage = 0
 G.sportTelemetryPush = lambda *a: True
 wd.page = 2
@@ -1564,6 +1604,287 @@ if not NATIVE and not SPORT:
     st['armed'] = True
     step(0.2, 15)
 
+# PX4 over mLRS (mLRS issue #561): 0x5001 is always mode 0 (custom_mode + 1 = 1) and mLRS 1.5.01+
+# puts PX4's mode into the CRSF "FM" text. ArduPilot first: a mode change whose text arrives
+# before its 0x5001 must not read as PX4.
+if not NATIVE and not SPORT:
+    S = UIm.T.s
+    if 'FM' not in sensor_list: sensor_list.append('FM')
+    st['mode'] = 0; native['FM'] = 'MANU'; step(0.2, 15)
+    assert not S.px4 and S.mode == 'MANUAL', 'AP manual %s %s' % (S.px4, S.mode)
+    native['FM'] = 'FBWA'; step(0.2, 5)                  # text 1 s ahead of 0x5001
+    st['mode'] = 5; step(0.2, 5)
+    assert not S.px4 and S.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (S.px4, S.mode)
+    st['mode'] = 0; native['FM'] = 'POSI'; step(0.2, 15)
+    assert S.px4 and S.mode == ('Cruise' if S.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (S.px4, S.mode, S.frame)
+    native['FM'] = 'MISS'; step(0.2, 3)
+    assert S.mode == 'Mission', 'PX4 mission %s' % S.mode
+    native['FM'] = 'RTL '; step(0.2, 3)
+    assert S.mode == 'Return', 'PX4 return %s' % S.mode
+    st['armed'] = False; native['FM'] = 'LAND*'; step(0.2, 3)
+    assert S.mode == 'Land' and S.armed is False, 'PX4 land disarmed %s %s' % (S.mode, S.armed)
+    st['armed'] = True; st['mode'] = 5; native.pop('FM', None); step(0.2, 5)
+    assert not S.px4 and S.mode == 'FBWA', 'back to ArduPilot %s %s' % (S.px4, S.mode)
+    print('PX4 mode over mLRS OK')
+
+# ---- PX4 PARAMS over the mLRS bridge (OD_PX4=copter|plane|vtol): mLRS sends its passthrough (the
+# usual feed) plus the aircraft's MAVLink in 0x82 bridge frames; tools/fake_px4.py answers as PX4 1.17.
+# The whole widget runs under the CPU limit; the list loads a few lines per update.
+_PX4 = os.environ.get('OD_PX4', '')
+if _PX4 and not NATIVE and not SPORT:
+    from fake_px4 import FakePX4
+    _px = FakePX4({'copter': 2, 'plane': 1, 'vtol': 22}[_PX4])
+    _pl = lambda t: [int(t[k]) for k in range(1, len(t) + 1)] if not isinstance(t, (list, tuple)) else list(t)
+    _pxerr = []
+    def _pxpush(cmd=None, data=None):
+        if cmd is None: return True              # EdgeTX: no arguments = "ready to send?"
+        try:
+            if int(cmd) in (0x81, 0xAA): _px.from_radio(int(cmd), _pl(data))
+        except Exception as _e:
+            _pxerr.append(repr(_e)[:200]); raise
+        return True
+    G.crossfireTelemetryPush = _pxpush
+    st['mode'] = 0; native['FM'] = 'POSI*'      # PX4 Position, disarmed (the mLRS mode text)
+    _f0 = st.get('frame'); st['frame'] = {'copter': 2, 'plane': 1, 'vtol': 22}[_PX4]   # MAV_TYPE in the passthrough
+    _feed0 = feed
+    # OD_BRIDGE_RATE=4100: the aircraft streams that many bytes a second (filler messages the radio has
+    # no use for, as AHRS2 / GPS_RAW_INT ...), the link carries at most that, frames arrive before every
+    # update, and EdgeTX's 256-byte queue drops what doesn't fit (as on the radio)
+    _BR = float(os.environ.get('OD_BRIDGE_RATE', 0) or 0)
+    if _BR:
+        # OD_REFRESH_S=0.08: the radio updates the widget less often during the bridge test only
+        REFRESH_S = float(os.environ.get('OD_REFRESH_S', 0.05))
+        _FIFO256 = True
+        _px.bytes_per_tick = _BR * REFRESH_S
+        _brst = {'drop0': 0}
+        def _bridge_tick():
+            _before = len(_px.out)
+            _px.tick(sim_time[0])
+            _want = _BR * REFRESH_S - (len(_px.out) - _before)
+            if len(_px.out) < 4 * _BR * REFRESH_S:          # (the aircraft's own buffer: the rest is held back)
+                while _want > 0:
+                    _px.emit(_px.mv.named_value_float_encode(int(sim_time[0] * 1000), b'FILL', 1.0), lossy=False); _want -= 30
+            for _c, _f in _px.frames(): crsf_q.append((_c, _f))
+        pre_frame.append(_bridge_tick)
+        def feed(): _feed0()
+    else:
+        def feed():
+            _feed0()
+            _px.tick(sim_time[0])
+            for _c, _f in _px.frames(): crsf_q.append((_c, _f))
+    st['armed'] = False
+    step(0.2, 15)                 # the disarm opens the flight summary (sumAuto); then the PARAMS page
+    # OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt: its
+    # @px4_copter / @px4_plane parts (a VTOL reads both) through the text parser, 4 lines an update
+    _ULX = os.environ.get('OD_USER_LIST') == '1'
+    if _ULX:
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
+        wd.paramsPage = 2
+    if os.environ.get('OD_SHIFT'): step(float(os.environ['OD_SHIFT']))   # (the same run shifted in time: peaks vs timing)
+    wd.page = 6; frame()
+    _findPX = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PR = None
+    for _ in range(200):
+        step(0.1)
+        _PR = _PR or _findPX(UIm) or _findPX(widget_def)
+        if _PR is not None and _PR.mav.ap == 12 and _PR._list()[1][2] == {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4] and not _PR._blocked(UIm.T.s): break
+    assert _PR is not None, 'params module'
+    _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]
+    assert _PR.mav.ap == 12 and _PR._list()[1][2] == _first, ('PX4 list loaded', _PR.mav.ap, _PR._list()[1][2], _PR._blocked(UIm.T.s))
+    # fixed wing: Position reads "Cruise" (PX4 / QGroundControl's name for a plane)
+    _wantpos = 'Cruise' if _PX4 == 'plane' else 'Position'
+    assert UIm.T.s.mode == _wantpos, ('PX4 position mode name', _PX4, UIm.T.s.mode)
+    # Return: RTL_TYPE read through the bridge (telem.lua, PARAMS page or not): the top bar's name
+    _rt = int(_px.px['RTL_TYPE'][1])
+    native['FM'] = 'RTL *'
+    for _ in range(60):
+        step(0.1)
+        if UIm.T.s.rtlType is not None: break
+    assert UIm.T.s.mode == 'Return' and UIm.T.s.rtlType == _rt, ('PX4 return type', UIm.T.s.mode, UIm.T.s.rtlType, _rt)
+    _short = UIm.T.RTL_SHORT[_rt]
+    render('etx_px4_%s_return.png' % _PX4, 1)
+    print('PX4 Return: RTL_TYPE %d -> top bar "%s"' % (_rt, _short))
+    native['FM'] = 'POSI*'; step(1)
+    if _ULX:
+        _want_f = {'copter': 'params.txt @px4_copter', 'plane': 'params.txt @px4_plane', 'vtol': 'params.txt @px4_plane + params.txt @px4_copter'}[_PX4]
+        assert _PR.px4x.file == _want_f, ('the own PX4 lists', _PR.px4x.file)
+        print('User list: %s (%d rows) shown' % (_PR.px4x.file, len(_PR._list())))
+    render('etx_px4_%s_tabs.png' % _PX4, 6)
+    # every tab: open it, wait for its rows (the full widget, the real per-update limit)
+    _tabs, _ttimes = [], []
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        _t = _PR._hi()
+        if _t in _tabs: break
+        _tabs.append(_t)
+        frame(G.EVT_VIRTUAL_ENTER)
+        _rows = [_PR._list()[i][2] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][1] == _t]
+        _tt0 = sim_time[0]
+        for _ in range(400 if not _BR else 1200):
+            step(0.1)
+            if all(_PR.valueOf(n) is not None and (not _BR or _PR.valueOf(n) is not False) for n in _rows): break
+        _ttimes.append(round(sim_time[0] - _tt0, 1))
+        assert all(_PR.valueOf(n) is not None for n in _rows), ('tab read', _t, [n for n in _rows if _PR.valueOf(n) is None], _PR.debug(), _PR.debugCore(), 'state', _PR._state(), 'page', wd.page, 'hi', _PR._hi(), 'focus', _PR._focus(), 'frames_in', _px.frames_in, 'err', _pxerr[:3], 'sets', _px.sets, 'stats', _PR.stats.tx, _PR.stats.rx, _PR.stats.bad, 'q', len(crsf_q))
+        _bad = [n for n in _rows if abs(_PR.valueOf(n) - _px.px[n][1]) > 1e-4 * max(1, abs(_px.px[n][1]))]
+        assert not _bad, ('values as PX4 has them', _t, _bad, _ttimes, _PR.answerDiag(), 'edgetx drop', crsf_q.dropped, 'crc bad', _PR.stats.bad, 'rx', _PR.stats.rx, _PR.debugCore())
+        if len(_tabs) == 1: render('etx_px4_%s_rows.png' % _PX4, 6)
+        frame(G.EVT_VIRTUAL_EXIT)
+        frame(G.EVT_VIRTUAL_NEXT)
+    # editors: an option row (gaps), a one-sided range, a ranged number; each drawn, then closed
+    def _editor(name, png):
+        for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+        wd.page = 6; frame()
+        _tab = next(_PR._list()[i][1] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][2] == name)
+        for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+        for _ in range(20):
+            if _PR._hi() == _tab: break
+            frame(G.EVT_VIRTUAL_NEXT)
+        frame(G.EVT_VIRTUAL_ENTER)
+        for _ in range(60):
+            if _PR._row() == name: break
+            frame(G.EVT_VIRTUAL_NEXT)
+        frame(G.EVT_VIRTUAL_ENTER); step(0.5)
+        assert _PR.editing(), ('editor open', name)
+        render(png, 6)
+        frame(G.EVT_VIRTUAL_EXIT); frame(G.EVT_VIRTUAL_EXIT)
+    _editor('NAV_RCL_ACT', 'etx_px4_%s_edit_option.png' % _PX4)
+    _editor('RTL_RETURN_ALT', 'etx_px4_%s_edit_minonly.png' % _PX4)
+    _editor('BAT_LOW_THR', 'etx_px4_%s_edit_range.png' % _PX4)
+    # a save through the whole widget: NAV_RCL_ACT 2 -> 3, INT32 to the aircraft
+    _px.px['NAV_RCL_ACT'] = (6, 2)
+    for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+    _tab = next(_PR._list()[i][1] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][2] == 'NAV_RCL_ACT')
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        if _PR._hi() == _tab: break
+        frame(G.EVT_VIRTUAL_NEXT)
+    frame(G.EVT_VIRTUAL_ENTER)
+    for _ in range(60):
+        if _PR._row() == 'NAV_RCL_ACT': break
+        frame(G.EVT_VIRTUAL_NEXT)
+    step(2)
+    frame(G.EVT_VIRTUAL_ENTER); step(0.5); frame(G.EVT_VIRTUAL_NEXT); frame(G.EVT_VIRTUAL_ENTER)
+    for _ in range(60):
+        step(0.1)
+        if _PR.phase() == 'Saved and verified': break
+    assert _px.px['NAV_RCL_ACT'] == (6, 3) and not _px.refused and _PR.phase() == 'Saved and verified', (_px.px['NAV_RCL_ACT'], _px.refused, _PR.phase())
+    render('etx_px4_%s_saved.png' % _PX4, 6)
+    frame(G.EVT_VIRTUAL_EXIT); frame(G.EVT_VIRTUAL_EXIT)
+    print('PX4 %s PARAMS over mLRS (whole widget): %d tabs read, option save INT32 OK' % (_PX4, len(_tabs)))
+    if _BR:
+        _ed = G.OD_ENV.OD_ENVDROP() if G.OD_ENV and G.OD_ENV.OD_ENVDROP else '?'
+        print('  bridge %d B/s, update every %d ms: tab read times %s s (total %.1f s); EdgeTX queue dropped %d frames, OmniDeck queue dropped %s; %s; crc bad %d' % (
+            _BR, REFRESH_S * 1000, _ttimes, sum(_ttimes), crsf_q.dropped, _ed, _PR.answerDiag(), _PR.stats.bad))
+        pre_frame.remove(_bridge_tick)
+        REFRESH_S, _FIFO256 = 0.05, False   # the rest of the run as without the test
+    feed = _feed0
+    G.crossfireTelemetryPush = lambda cmd, data: True
+    st['armed'] = True
+    wd.page = 1; step(0.2, 5)
+
+# ---- ArduCopter / Rover PARAMS (OD_AP_VEHICLE=copter|heli|rover|boat, with --sport): the MAV_TYPE in
+# the passthrough changes, the page loads cplist.lua / rplist.lua (the file in one update, params.txt
+# in the next) and reads every tab: the whole widget, under the real per-update limit.
+_APV = os.environ.get('OD_AP_VEHICLE', '')
+if _APV and SPORT and not NATIVE:
+    import re as _re
+    _vt = {'copter': 2, 'heli': 4, 'rover': 10, 'boat': 11}[_APV]
+    _lf = 'rplist.lua' if _vt in (10, 11) else 'cplist.lua'
+    _src = open(os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck', _lf), encoding='utf-8').read()
+    _rows = _re.findall(r'^  \{ "[^"]+", "([A-Z0-9_]+)", "[^"]*", "[^"]*", (-?[0-9.]+), (-?[0-9.]+)', _src, _re.M)
+    _absent = 'ACRO_RP_RATE' if _vt not in (10, 11) else 'WP_PIVOT_ANGLE'
+    for _n, _mn, _mx in _rows:
+        _ap.p.pop(_n, None)
+        if _n != _absent: _ap.p[_n] = (float(_mn) + float(_mx)) / 2 if _n != 'ARMING_SKIPCHK' else 0.0
+    G.sportTelemetryPush = _push
+    def _apstep(dt=0.1, n=1):
+        for _ in range(n):
+            _ap_pump(); step(dt)
+    st['armed'] = False
+    _apstep(0.2, 15)
+    st['frame'] = _vt
+    _apstep(0.2, 10)
+    assert UIm.T.s.frame == _vt, ('MAV_TYPE in the telemetry', UIm.T.s.frame)
+    # the mode name follows the vehicle: Rover 4.7.3 numbers for a rover / boat (4 = HOLD, 12 = SMART RTL)
+    _m0 = st.get('mode')
+    st['mode'] = 4; _apstep(0.2, 10)
+    _want_m = 'HOLD' if _vt in (10, 11) else 'GUIDED'
+    assert UIm.T.s.mode == _want_m, ('mode 4 name', _APV, UIm.T.s.mode, _want_m)
+    st['mode'] = _m0 if _m0 is not None else 0; _apstep(0.2, 5)
+    print('mode 4 shows %s for %s' % (_want_m, _APV))
+    # OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt: its
+    # @copter / @rover part (split, then 4 lines an update) = the same rows, through P.UL
+    _UL = os.environ.get('OD_USER_LIST') == '1'
+    if _UL:
+        _key = 'rover' if _vt in (10, 11) else 'copter'
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
+        wd.paramsPage = 2
+    wd.page = 6; frame()
+    _findAV = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PR = None
+    _first = _rows[0][0]
+    for _ in range(200):
+        _apstep(0.1)
+        _PR = _PR or _findAV(UIm) or _findAV(widget_def)
+        if _PR is not None and _PR._list()[1][2] == _first and not _PR._blocked(UIm.T.s): break
+    assert _PR is not None and _PR._list()[1][2] == _first, ('%s list loaded' % _APV, _PR and _PR._list()[1][2], _PR and _PR._blocked(UIm.T.s))
+    if _UL:
+        assert _PR._list().user is not None and _PR.phase() == 'Your list: params.txt @%s' % _key, ('the own list', _PR.phase())
+        print('User list: params.txt @%s (%d rows) shown' % (_key, len(_PR._list())))
+    render('etx_ap_%s_tabs.png' % _APV, 6)
+    _tabs = []
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        _t = _PR._hi()
+        if _t in _tabs: break
+        _tabs.append(_t)
+        frame(G.EVT_VIRTUAL_ENTER)
+        _tr = [_PR._list()[i][2] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][1] == _t]
+        for _ in range(600):
+            _apstep(0.1)
+            if all(_PR.valueOf(n) is not None for n in _tr): break
+        assert all(_PR.valueOf(n) is not None for n in _tr), ('tab read', _APV, _t, [n for n in _tr if _PR.valueOf(n) is None], _PR.debug())
+        _bad = [n for n in _tr if (_PR.valueOf(n) is False) != (n not in _ap.p)
+                or (n in _ap.p and abs(_PR.valueOf(n) - _ap.p[n]) > 1e-4 * max(1, abs(_ap.p[n])))]
+        assert not _bad, ('values as ArduPilot has them', _t, _bad)
+        if len(_tabs) == 1: render('etx_ap_%s_rows.png' % _APV, 6)
+        frame(G.EVT_VIRTUAL_EXIT)
+        frame(G.EVT_VIRTUAL_NEXT)
+    _want = {'copter': 7, 'heli': 7, 'rover': 7, 'boat': 7}[_APV]
+    assert len(_tabs) >= _want, ('tabs', _tabs)
+    print('ArduPilot %s PARAMS (whole widget, S.Port): %s, %d tabs read, %s n/a' % (_APV, _lf, len(_tabs), _absent))
+    for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+    st['frame'] = 1
+    st['armed'] = True
+    wd.page = 1; _apstep(0.2, 5)
+
+
 # ArduPilot over ELRS sends no 0x0800 in passthrough, only the native CRSF GPS frame: the
 # position must follow the "GPS" sensor (X20 + ELRS 2026-11-08: map kept the saved position)
 if not NATIVE and not SPORT:
@@ -1575,10 +1896,12 @@ if not NATIVE and not SPORT:
         st['lat'], st['lon'] = project(keep_pos[0], keep_pos[1], 30 * (k + 1), 70)
         native['GPS'] = {'lat': st['lat'], 'lon': st['lon']}
         step(0.2)
+    step(0.3)   # the link sensors (and this GPS) are read 5 times a second: the last read may be 0.25 s old
     S = UIm.T.s
     assert S.fc == 'ArduPilot', 'still passthrough: %s' % S.fc
     assert abs(S.lat - st['lat']) < 1e-4 and abs(S.lon - st['lon']) < 1e-4, \
-        'native CRSF position followed (%s, %s) vs (%s, %s)' % (S.lat, S.lon, st['lat'], st['lon'])
+        'native CRSF position followed (%s, %s) vs (%s, %s)' % (S.lat, S.lon, st['lat'], st['lon']) + ' posAt age %s nativePosAt age %s lastPt age %s q %d lq %s link %s px4 %s' % (
+            sim_time[0] - (S.posAt or -99), sim_time[0] - (S.nativePosAt or -99), sim_time[0] - (S.lastPt or -99), len(crsf_q), S.lq, S.link, S.px4)
     # passthrough pausing past 3 s with the link up (ArduPilot slows it to every 3 s on TBS at low
     # rates, AP_CRSF_Telem): the GPS sensor keeps the position moving (test42)
     def packets(s, _p=real_packets): return []
@@ -1587,6 +1910,7 @@ if not NATIVE and not SPORT:
         st['lat'], st['lon'] = project(keep2[0], keep2[1], 30 * (k + 1), 160)
         native['GPS'] = {'lat': st['lat'], 'lon': st['lon']}
         step(0.2)
+    step(0.3)   # (as above)
     S = UIm.T.s
     assert S.fc == 'ArduPilot' and abs(S.lat - st['lat']) < 1e-4, 'passthrough gap: position followed (%s vs %s, %s)' % (S.lat, st['lat'], S.fc)
     print('AP CRSF passthrough gap OK')
@@ -1765,6 +2089,7 @@ for page in (1, 2):
 print('updates that hit the safety net: %d' % starved)
 
 print('heaviest:', sorted(heavy, reverse=True)[:12], len(heavy))
+if os.environ.get('OD_HEAVY'): print('heaviest updates (hooks x200, time, page, event):', sorted(heavy, reverse=True)[:10])
 print('max instructions per call (x200):', {k: v for k, v in maxn.items()}, 'refresh by page:', worst)
 # 88 %: test15 drains the radio's telemetry queues completely every update (+1-2 %); the
 # widget's own net skips drawing at 90 %, EdgeTX stops it at 100 %
@@ -1819,6 +2144,14 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     txt = open(cfgp).read()
     assert 'linkMode=1' in txt and 'spdUnit=2' in txt, 'setup values saved: %s' % txt
     assert 'voice=Aria' in txt, 'a first save keeps the voice on: %s' % txt
+    # README screen: the Params rows (User, Gains and trim), from a fresh run of the tool
+    open(cfgp, 'a').write('paramsPage=2\nflightEdit=1\n')
+    st_d = setup(); st_d.init(); st_d.run(0)
+    for e in ['EVT_VIRTUAL_NEXT'] * _keys.index('flightEdit'): st_d.run(G_[e])
+    cv.img.save(os.path.join(OUT, 'etx_setup_params_%s.png' % tag))
+    for e in ['EVT_VIRTUAL_NEXT'] * (len(_keys) - 1 - _keys.index('flightEdit')): st_d.run(G_[e])
+    cv.img.save(os.path.join(OUT, 'etx_setup_end_%s.png' % tag))
+    open(cfgp, 'w').write(txt)
     # page switch outside full screen: SH pressed (momentary) -> next page; position mode on SC
     G_._GFI_OLD = G_.getFieldInfo
     G_.getFieldInfo = L.eval('function(n) if n == "sh" or n == "sc" or n == "s1" then return { name = n } end return _GFI_OLD and _GFI_OLD(n) end')

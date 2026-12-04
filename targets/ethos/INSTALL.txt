@@ -1,10 +1,43 @@
-OmniDeck 1.0.0 for FrSky Ethos radios (X20 family 800x480, X18 480x320)
-One telemetry display for ArduPilot, INAV and Betaflight.
-Avionics + moving map telemetry widget for ArduPilot, INAV and Betaflight.
+OmniDeck 1.0.1 for FrSky Ethos radios (X20 family 800x480, X18 480x320)
+One telemetry display for ArduPilot, PX4, INAV and Betaflight.
+Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
+
+WHAT'S NEW IN 1.0.1 (after 1.0.0)
+- PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
+  list for the flight controller and vehicle. User shows YOUR list from params.txt instead - only
+  the rows you put there, for people who want fewer. params.txt has one part per flight controller
+  / vehicle, each starting with a line @plane, @copter, @rover, @px4_copter, @px4_plane, @inav or
+  @bf (rows before any @ line are the plane's). A vehicle with no rows in params.txt keeps its
+  built-in list (the PARAMS page says so). The zip's params.txt has a short list for each, its rows
+  off (#): take the # away from the ones you want. params_example.txt has every built-in list in
+  the same format, to copy rows from. After editing: leave the PARAMS page for 10 s and come back.
+  NOTE: Auto no longer adds params.txt's rows to the built-in list (1.0.0 did): set User instead.
+- PARAMS: built-in lists for ArduCopter (and helicopters) and Rover (and boats), picked from the
+  vehicle type ArduPilot sends. Planes and VTOLs keep the 1.0.0 list.
+- PARAMS for PX4 over mLRS (Tx Ser Port = cbridge): copter, plane and VTOL lists built in. The
+  PX4 part is loaded only when a PX4 is connected, so other aircraft use no extra memory.
+- PX4 over mLRS: the flight mode with the names QGroundControl shows (Position, Hold, Mission,
+  Return ...). Needs mLRS Tx firmware from 2026-11-29 or later; with the official mLRS 1.5 the top
+  bar stays on STABILIZE / MANUAL. The voice says PX4's modes and messages (takeoff / landing
+  detected, battery levels, ground station lost, arming denied, ...).
+- PX4 on a plane: Position reads Cruise and Hold reads Orbit (as PX4 / QGroundControl name them).
+- PX4 Return shows where it goes, from PX4's RTL_TYPE (read over mLRS cbridge): Return Home (home
+  or closest rally), Return Land (mission landing or rally), Return Path (mission path), Return
+  Near (closest of home / landing / rally), Return Short (landing or reverse mission, fewer
+  waypoints), Return Rally, Return Batt. Plain "Return" without cbridge.
+- Rover and boats: their own flight mode names (HOLD showed "ACRO").
+- mLRS: parameters read and save much faster at 50 Hz. Sensor check page: what arrives over the
+  bridge, parameter answer times and packets lost. If "lost" stays above a few %, lower
+  ArduPilot's stream rates on the mLRS port.
+- mLRS: less Lua memory on the PARAMS page (fixes an X20S restarting into emergency mode while
+  reading at 19 Hz).
+- PARAMS: the -10 / +10 buttons show their real jump (e.g. +500 on a 50 ms row).
+- UPDATING: copying the zip replaces your params.txt with the starter: keep a copy and put it
+  back. The Suite zip leaves it alone.
 
 WHAT'S NEW IN 1.0.0 (after the 1.0.0f test build)
 - Page switch (widget settings, new): pick a switch to turn the pages, also when OmniDeck is
@@ -201,9 +234,9 @@ WHAT'S NEW IN 0.4.0
   - Armed: view only. Setting "ArduPilot params: edit in flight" = "Gains and trim" lets the PID, Q PID and the
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
-- params.txt: your own rows, added to the built-in list (one file for all models). See
-  scripts/omnideck/params_example.txt for the rules; rename it to params.txt to use it.
-- Sensor check page: a "Params:" line (MAVlite frames sent / received / bad, params.txt rows).
+- params.txt: your own list (Params page = User; see above and the file's own notes).
+  UPDATING: copying the zip replaces your params.txt - keep a copy and put it back after copying.
+- Sensor check page: a "Params:" line (MAVlite frames sent / received / bad).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b; X20 family and X18-size screens)
 - ArduPilot over TBS Crossfire at 50 Hz (forced, or Dynamic dropping to 50 Hz at range): ArduPilot
@@ -555,6 +588,8 @@ MAP TILES are not in either package. Put them on the same drive as scripts/omnid
 
 UPDATING: install the newer Suite zip, or copy the new scripts folder over the old one. Either
 way, then delete any .luac files in scripts/omnideck/, x18/ and x20/ (old compiled copies).
+Copying the scripts folder replaces your params.txt: keep a copy and put it back (the Suite
+zip leaves params.txt alone).
    From test 41 or earlier: in scripts/omnideck/ also delete the old .lua and .luac files
    (audio.lua, hud.lua, map.lua, mission.lua, mspclient.lua, summary.lua, telem.lua, tiles.lua,
    ui.lua) but keep main.lua (the new one replaces it) and the folders.

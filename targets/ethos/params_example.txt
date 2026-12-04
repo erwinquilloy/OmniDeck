@@ -1,34 +1,526 @@
-# OmniDeck PARAMS page: your own rows (an example - rename this file to params.txt to use it)
+# OmniDeck PARAMS page: every built-in list, as it ships (an example: OmniDeck doesn't read it)
+# Copy the rows you want into params.txt, under the same @ line.
 #
-# EdgeTX: /WIDGETS/OmniDeck/params.txt      Ethos: /scripts/omnideck/params.txt
-# One file for all models. It only ADDS rows to the built-in list (FLIGHT ... Q PID);
-# a name that is already listed is skipped. Restart the radio (or reselect the model) after editing.
+# OmniDeck Setup > "Params page":
+#   Auto   the built-in lists (this file is not read)
+#   User   this file: the part for the connected flight controller / vehicle is its whole list
+#          (only the rows you put there). A vehicle with no rows here keeps its built-in list (the
+#          PARAMS page says so).
+# The file: EdgeTX /WIDGETS/OmniDeck/params.txt   Ethos /scripts/omnideck/params.txt
+# After editing: leave the PARAMS page for 10 s and come back (or reselect the model).
 #
-#   [GROUP]              the rows below go to this tab. A built-in tab name (PID, TECS, LANDING, ...)
-#                        adds to that tab; a new name makes a new tab after the built-in ones
-#   [GROUP] flight       ...and these rows may be changed in flight (setting "Params: edit in
-#                        flight" = "Gains and trim"); other rows are view only while armed
-#   NAME                 an ArduPilot parameter name, 16 characters at most
-#   NAME | label | step  optional: the text shown in the editor and the wheel step
-#
-# Rows before any [GROUP] go to a tab called OTHER. Q_ names only show when Q_ENABLE is 1.
-# A row from this file has no range of its own (ArduPilot keeps its own limits). Without a
-# step the wheel moves 1 for whole numbers, otherwise about 1 % of the value.
-# At most 100 rows and 14 tabs; lines that can't be read are skipped (Sensor check page
-# shows how many, and the first line number).
+#   @copter                 the part for one flight controller / vehicle:
+#                             @plane @copter @rover     ArduPilot (rows before any @ line: @plane)
+#                             @px4_copter @px4_plane    PX4 (a VTOL: @px4_plane, then @px4_copter)
+#                             @inav @bf                 INAV, Betaflight
+#   [TAB]                   the rows below go to this tab (at most 14 tabs, 12 characters each)
+#   [TAB] flight            ...and may be changed in flight ("Params: edit in flight" = "Gains and trim")
+#   NAME | label | step | min | max | unit | options
+#        only NAME is needed (16 characters at most). A name from the built-in list keeps its
+#        options, range and in-flight rule; a label, step or unit here replaces its own (ArduPilot:
+#        min / max too). options (PX4 only): value:name pairs, e.g. 1:Hold,2:Return
+# Lines starting with # are skipped. At most 100 rows per part; a line that can't be read is
+# skipped (the PARAMS page says how many, and the first one's line number).
 
-[PID] flight
-YAW_RATE_P | Yaw P | 0.005
-YAW_RATE_I | Yaw I | 0.01
+# ==============================================================================================
+# ArduPilot plane and quadplane (rows before any @ line are these too): any other ArduPilot parameter works too (ArduPilot checks its range); Q_ names show only with Q_ENABLE 1
+@plane
+
+[FLIGHT]
+ROLL_LIMIT_DEG | Max bank | 1
+PTCH_LIM_MAX_DEG | Max pitch up | 1
+PTCH_LIM_MIN_DEG | Max pitch down | 1
+ARSPD_USE | Use airspeed | 1
+NAVL1_PERIOD | Nav period (L1) | 1
+THR_MIN | Min throttle | 1
+PTCH_TRIM_DEG | Pitch trim | 0.1
+KFF_THRAT2ELEV | Thrust to elevator | 1
+KFF_RDDRMIX | Rudder mix | 0.01
+YAW2SRV_DAMP | Yaw damper | 0.05
+
+[LAUNCH]
+TKOFF_ALT | Takeoff alt | 1
+TKOFF_LVL_PITCH | Takeoff pitch | 1
+TKOFF_THR_MINACC | Launch accel | 0.1
+TKOFF_THR_DELAY | Motor delay | 1
+TKOFF_THR_MAX | Launch throttle | 1
+
+[RETURN]
+RTL_ALTITUDE | RTL altitude | 1
+RTL_RADIUS | RTL loiter | 5
+WP_LOITER_RAD | Loiter radius | 5
+RTL_AUTOLAND | RTL autoland | 1
+
+[FAILSAFE]
+FS_SHORT_ACTN | Short FS | 1
+FS_LONG_ACTN | Long FS | 1
+FS_LONG_TIMEOUT | Long FS time | 0.5
+BATT_LOW_VOLT | Low volt | 0.1
+BATT_CRT_VOLT | Critical volt | 0.1
+BATT_FS_LOW_ACT | Low batt action | 1
+
+[ARMING]
+ARMING_SKIPCHK | Skip checks | 1
+ARMING_RUDDER | Rudder arming | 1
+ARMING_REQUIRE | Require arming | 1
 
 [TECS]
-TECS_SPDWEIGHT | Speed weight | 0.1
-TECS_TIME_CONST | Time constant | 0.5
+TRIM_THROTTLE | Cruise throttle | 1
+AIRSPEED_CRUISE | Cruise speed | 0.5
+THR_MAX | Max throttle | 1
+AIRSPEED_MAX | Max airspeed | 1
+TECS_PITCH_MAX | Max pitch (auto) | 1
+TECS_CLMB_MAX | Max climb | 0.1
+FBWB_CLIMB_RATE | FBWB climb rate | 0.1
+AIRSPEED_MIN | Min airspeed | 1
+STAB_PITCH_DOWN | Low-thr pitch down | 0.1
+TECS_SINK_MIN | Min sink | 0.1
+TECS_PITCH_MIN | Min pitch (auto) | 1
+TECS_SINK_MAX | Max sink | 0.1
+KFF_THR2PTCH | Throttle to pitch | 0.01
+
+[LANDING]
+LAND_FLARE_ALT | Flare altitude | 0.1
+LAND_FLARE_SEC | Flare time | 0.1
+LAND_PITCH_DEG | Flare pitch | 0.5
+TECS_LAND_ARSPD | Approach speed | 1
+
+[PID]
+RLL_RATE_P | Roll P | 0.005
+RLL_RATE_I | Roll I | 0.01
+RLL_RATE_D | Roll D | 0.001
+RLL_RATE_FF | Roll FF | 0.001
+PTCH_RATE_P | Pitch P | 0.005
+PTCH_RATE_I | Pitch I | 0.01
+PTCH_RATE_D | Pitch D | 0.001
+PTCH_RATE_FF | Pitch FF | 0.001
+RLL2SRV_TCONST | Roll time const | 0.05
+PTCH2SRV_TCONST | Pitch time const | 0.05
+RLL2SRV_RMAX | Max roll rate | 1
+PTCH2SRV_RMAX_UP | Max pitch up rate | 1
+PTCH2SRV_RMAX_DN | Max pitch dn rate | 1
+AUTOTUNE_LEVEL | Autotune level | 1
+
+[VTOL]
+Q_ASSIST_SPEED | Assist speed | 0.1
+Q_ASSIST_ALT | Assist altitude | 1
+Q_RTL_MODE | VTOL RTL | 1
+Q_TRANSITION_MS | Transition time | 100
+Q_LAND_FINAL_SPD | Final descent | 0.1
+Q_FS_EKF_HOLD | EKF FS hold | 1
+Q_A_ANGLE_MAX | Max hover lean | 1
+
+[Q PID]
+Q_A_RAT_RLL_P | Hover roll P | 0.005
+Q_A_RAT_RLL_I | Hover roll I | 0.005
+Q_A_RAT_RLL_D | Hover roll D | 0.0005
+Q_A_RAT_PIT_P | Hover pitch P | 0.005
+Q_A_RAT_PIT_I | Hover pitch I | 0.005
+Q_A_RAT_PIT_D | Hover pitch D | 0.0005
+Q_A_RAT_YAW_P | Hover yaw P | 0.005
+Q_A_RAT_YAW_I | Hover yaw I | 0.001
+Q_A_ANG_RLL_P | Hover roll angle P | 0.1
+Q_A_ANG_PIT_P | Hover pitch angle P | 0.1
+Q_A_ANG_YAW_P | Hover yaw angle P | 0.1
+
+# ==============================================================================================
+# ArduPilot copter and helicopter: any other ArduPilot parameter works too
+@copter
+
+[FLIGHT]
+ATC_ANGLE_MAX | Max lean angle | 1
+LOIT_SPEED_MS | Loiter speed | 0.5
+LOIT_ANG_MAX | Loiter max angle | 1
+PILOT_SPD_UP | Climb speed | 0.1
+PILOT_SPD_DN | Descent speed | 0.1
+WP_SPD | WP speed | 0.5
+WP_SPD_UP | WP climb speed | 0.1
+WP_SPD_DN | WP descent speed | 0.1
+WP_RADIUS_M | WP radius | 0.1
+ACRO_RP_RATE | Acro roll/pitch rate | 10
+MOT_THST_HOVER | Hover thrust | 0.005
+
+[TKO/LAND]
+PILOT_TKO_ALT_M | Takeoff alt | 0.1
+LAND_SPD_MS | Land speed | 0.1
+LAND_SPD_HIGH_MS | Land speed high | 0.1
+LAND_ALT_LOW_M | Slow-down alt | 0.5
+DISARM_DELAY | Disarm delay | 1
+
+[RTL]
+RTL_ALT_M | RTL altitude | 1
+RTL_ALT_FINAL_M | Final altitude | 0.1
+RTL_SPEED_MS | RTL speed | 0.5
+RTL_CLIMB_MIN_M | Min climb | 0.5
+RTL_LOIT_TIME | Loiter time | 1000
+RTL_ALT_TYPE | Altitude type | 1
+
+[FAILSAFE]
+FS_THR_ENABLE | Radio FS | 1
+FS_GCS_ENABLE | GCS FS | 1
+FS_EKF_ACTION | EKF FS | 1
+BATT_LOW_VOLT | Low volt | 0.1
+BATT_CRT_VOLT | Critical volt | 0.1
+BATT_FS_LOW_ACT | Low batt action | 1
+BATT_FS_CRT_ACT | Crit batt action | 1
+FENCE_ENABLE | Fence | 1
+FENCE_ALT_MAX | Fence max alt | 5
+FENCE_RADIUS | Fence radius | 10
+FENCE_ACTION | Fence action | 1
+
+[ARMING]
+ARMING_SKIPCHK | Skip checks | 1
+ARMING_RUDDER | Rudder arming | 1
+MOT_SPIN_ARM | Spin when armed | 0.01
+MOT_SPIN_MIN | Spin minimum | 0.01
+
+[RATE PID]
+ATC_RAT_RLL_P | Roll rate P | 0.005
+ATC_RAT_RLL_I | Roll rate I | 0.005
+ATC_RAT_RLL_D | Roll rate D | 0.0005
+ATC_RAT_PIT_P | Pitch rate P | 0.005
+ATC_RAT_PIT_I | Pitch rate I | 0.005
+ATC_RAT_PIT_D | Pitch rate D | 0.0005
+ATC_RAT_YAW_P | Yaw rate P | 0.005
+ATC_RAT_YAW_I | Yaw rate I | 0.005
+
+[ANGLE]
+ATC_ANG_RLL_P | Roll angle P | 0.1
+ATC_ANG_PIT_P | Pitch angle P | 0.1
+ATC_ANG_YAW_P | Yaw angle P | 0.1
+ATC_INPUT_TC | Input time const | 0.01
+AUTOTUNE_AGGR | Autotune aggr | 0.005
+AUTOTUNE_AXES | Autotune axes | 1
+
+# ==============================================================================================
+# ArduPilot rover and boat: any other ArduPilot parameter works too
+@rover
+
+[SPEED]
+CRUISE_SPEED | Cruise speed | 0.1
+CRUISE_THROTTLE | Cruise throttle | 1
+WP_SPEED | WP speed | 0.1
+SPEED_MAX | Max speed | 0.1
+ATC_ACCEL_MAX | Max accel | 0.1
+ATC_DECEL_MAX | Max decel | 0.1
+
+[STEERING]
+ATC_STR_RAT_MAX | Max turn rate | 5
+ACRO_TURN_RATE | Acro turn rate | 5
+TURN_RADIUS | Turn radius | 0.1
+PILOT_STEER_TYPE | Steering type | 1
 
 [NAV]
-NAVL1_DAMPING | L1 damping | 0.05
-WP_RADIUS | WP radius | 5
+WP_RADIUS | WP radius | 0.1
+WP_PIVOT_ANGLE | Pivot angle | 1
+LOIT_TYPE | Loiter type | 1
+LOIT_RADIUS | Loiter radius | 1
+RTL_SPEED | RTL speed | 0.1
 
-[SERVOS]
-SERVO1_TRIM | Aileron trim | 1
-SERVO2_TRIM | Elevator trim | 1
+[FAILSAFE]
+FS_ACTION | FS action | 1
+FS_TIMEOUT | FS timeout | 0.5
+FS_THR_ENABLE | Radio FS | 1
+FS_GCS_ENABLE | GCS FS | 1
+BATT_LOW_VOLT | Low volt | 0.1
+BATT_CRT_VOLT | Critical volt | 0.1
+BATT_FS_LOW_ACT | Low batt action | 1
+BATT_FS_CRT_ACT | Crit batt action | 1
+
+[ARMING]
+ARMING_SKIPCHK | Skip checks | 1
+ARMING_RUDDER | Rudder arming | 1
+MOT_THR_MIN | Min throttle | 1
+MOT_THR_MAX | Max throttle | 1
+
+[STEER PID]
+ATC_STR_RAT_P | Steer rate P | 0.005
+ATC_STR_RAT_I | Steer rate I | 0.005
+ATC_STR_RAT_D | Steer rate D | 0.001
+ATC_STR_RAT_FF | Steer rate FF | 0.005
+
+[SPEED PID]
+ATC_SPEED_P | Speed P | 0.01
+ATC_SPEED_I | Speed I | 0.01
+ATC_SPEED_D | Speed D | 0.001
+ATC_SPEED_FF | Speed FF | 0.01
+
+# ==============================================================================================
+# PX4 multicopter (a VTOL uses @px4_plane, then @px4_copter): any other PX4 parameter works too: give step / min / max yourself, PX4 checks no range
+@px4_copter
+
+[FLIGHT]
+MPC_XY_VEL_MAX | Max horiz speed | 0.5 | 0 | 20 | m/s
+MPC_XY_CRUISE | Cruise speed | 0.5 | 3 | 20 | m/s
+MPC_Z_VEL_MAX_UP | Max climb | 0.5 | 0.5 | 8 | m/s
+MPC_Z_VEL_MAX_DN | Max descent | 0.5 | 0.5 | 4 | m/s
+MPC_TILTMAX_AIR | Max tilt | 1 | 20 | 89 | deg
+MPC_MAN_TILT_MAX | Max tilt manual | 1 | 1 | 70 | deg
+MPC_MAN_Y_MAX | Max yaw rate | 5 | 0 | 400 | deg/s
+MPC_THR_HOVER | Hover throttle | 0.01 | 0.1 | 0.8
+
+[TKO/LAND]
+MIS_TAKEOFF_ALT | Takeoff alt | 0.5 | 0 |  | m
+MPC_TKO_SPEED | Takeoff speed | 0.1 | 1 | 5 | m/s
+MPC_LAND_SPEED | Land speed | 0.1 | 0.6 |  | m/s
+MPC_LAND_ALT1 | Slow down alt | 0.5 | 0 | 122 | m
+MPC_LAND_ALT2 | Land speed alt | 0.5 | 0 | 122 | m
+COM_DISARM_LAND | Disarm after land | 0.5 |  |  | s
+
+[RETURN]
+RTL_RETURN_ALT | Return alt | 1 | 0 |  | m
+RTL_DESCEND_ALT | Descend alt | 1 | 0 |  | m
+RTL_LAND_DELAY | Land delay | 1 | -1 |  | s
+RTL_TYPE | Return type |  |  |  |  | 0:Home or rally,1:Not home,2:Mission landing,3:Closest,4:Mission or reverse
+
+[FAILSAFE]
+COM_RC_LOSS_T | RC loss time | 0.5 | 0 | 35 | s
+NAV_RCL_ACT | RC loss action |  | 1 | 6 |  | 1:Hold,2:Return,3:Land,5:Terminate,6:Disarm
+COM_DL_LOSS_T | Data loss time | 1 | 5 | 300 | s
+NAV_DLL_ACT | Data loss action |  | 0 | 6 |  | 0:Disabled,1:Hold,2:Return,3:Land,5:Terminate,6:Disarm
+COM_LOW_BAT_ACT | Low battery action |  |  |  |  | 0:Warning,2:Land,3:Return then land
+GF_ACTION | Geofence action |  | 0 | 5 |  | 0:None,1:Warning,2:Hold,3:Return,4:Terminate,5:Land
+GF_MAX_HOR_DIST | Fence max dist | 10 | 0 | 10000 | m
+GF_MAX_VER_DIST | Fence max alt | 5 | 0 | 10000 | m
+
+[BATTERY]
+BAT_LOW_THR | Low level | 0.01 | 0.12 | 0.5
+BAT_CRIT_THR | Critical level | 0.01 | 0.05 | 0.5
+BAT_EMERGEN_THR | Emergency level | 0.01 | 0.03 | 0.5
+
+[RATE PID] flight
+MC_ROLLRATE_P | Roll rate P | 0.005 | 0.01 | 0.5
+MC_ROLLRATE_I | Roll rate I | 0.005 | 0
+MC_ROLLRATE_D | Roll rate D | 0.0005 | 0 | 0.01
+MC_PITCHRATE_P | Pitch rate P | 0.005 | 0.01 | 0.6
+MC_PITCHRATE_I | Pitch rate I | 0.005 | 0
+MC_PITCHRATE_D | Pitch rate D | 0.0005 | 0
+MC_YAWRATE_P | Yaw rate P | 0.01 | 0 | 0.6
+MC_YAWRATE_I | Yaw rate I | 0.01 | 0
+
+[ATTITUDE] flight
+MC_ROLL_P | Roll P | 0.1 | 0 | 12
+MC_PITCH_P | Pitch P | 0.1 | 0 | 12
+MC_YAW_P | Yaw P | 0.1 | 0 | 5
+
+# ==============================================================================================
+# PX4 fixed wing and VTOL: any other PX4 parameter works too
+@px4_plane
+
+[FLIGHT]
+FW_AIRSPD_STALL | Stall speed | 0.5 | 0.5 |  | m/s
+FW_AIRSPD_MIN | Min airspeed | 0.5 | 0.5 |  | m/s
+FW_AIRSPD_TRIM | Cruise airspeed | 0.5 | 0.5 |  | m/s
+FW_AIRSPD_MAX | Max airspeed | 0.5 | 0.5 |  | m/s
+FW_R_LIM | Max bank | 1 | 35 | 75 | deg
+FW_P_LIM_MAX | Max pitch up | 1 | 0 | 80 | deg
+FW_P_LIM_MIN | Max pitch down | 1 | -60 | 0 | deg
+FW_THR_MIN | Min throttle | 0.01 | 0 | 1
+FW_THR_TRIM | Cruise throttle | 0.01 | 0 | 1
+FW_THR_MAX | Max throttle | 0.01 | 0 | 1
+
+[TECS]
+FW_T_CLMB_MAX | Max climb rate | 0.5 | 1 |  | m/s
+FW_T_SINK_MIN | Min sink rate | 0.1 | 1 |  | m/s
+FW_T_SINK_MAX | Max sink rate | 0.5 | 1 | 15 | m/s
+FW_T_SPDWEIGHT | Speed weight | 0.1 | 0 | 2
+
+[LAUNCH]
+FW_LAUN_DETCN_ON | Launch detection |  |  |  |  | 0:Off,1:On
+FW_LAUN_AC_THLD | Launch accel | 1 | 0 |  | m/s^2
+FW_LAUN_MOT_DEL | Motor delay | 0.1 | 0 | 10 | s
+MIS_TAKEOFF_ALT | Takeoff alt | 1 | 0 |  | m
+
+[LANDING]
+FW_LND_ANG | Glide slope | 0.5 | 1 | 45 | deg
+FW_LND_FLALT | Flare alt | 0.5 | 0 |  | m
+FW_LND_AIRSPD | Landing airspeed | 0.5 | -1 |  | m/s
+
+[RETURN]
+RTL_RETURN_ALT | Return alt | 5 | 0 |  | m
+RTL_DESCEND_ALT | Descend alt | 5 | 0 |  | m
+RTL_TYPE | Return type |  |  |  |  | 0:Home or rally,1:Not home,2:Mission landing,3:Closest,4:Mission or reverse
+NAV_LOITER_RAD | Loiter radius | 5 | -10000 | 10000 | m
+
+[FAILSAFE]
+COM_RC_LOSS_T | RC loss time | 0.5 | 0 | 35 | s
+NAV_RCL_ACT | RC loss action |  | 1 | 6 |  | 1:Hold,2:Return,3:Land,5:Terminate,6:Disarm
+COM_DL_LOSS_T | Data loss time | 1 | 5 | 300 | s
+NAV_DLL_ACT | Data loss action |  | 0 | 6 |  | 0:Disabled,1:Hold,2:Return,3:Land,5:Terminate,6:Disarm
+COM_LOW_BAT_ACT | Low battery action |  |  |  |  | 0:Warning,2:Land,3:Return then land
+GF_ACTION | Geofence action |  | 0 | 5 |  | 0:None,1:Warning,2:Hold,3:Return,4:Terminate,5:Land
+GF_MAX_HOR_DIST | Fence max dist | 50 | 0 | 10000 | m
+GF_MAX_VER_DIST | Fence max alt | 10 | 0 | 10000 | m
+
+[BATTERY]
+BAT_LOW_THR | Low level | 0.01 | 0.12 | 0.5
+BAT_CRIT_THR | Critical level | 0.01 | 0.05 | 0.5
+BAT_EMERGEN_THR | Emergency level | 0.01 | 0.03 | 0.5
+
+[RATE PID] flight
+FW_RR_P | Roll rate P | 0.005 | 0 | 10 | %/rad/s
+FW_RR_I | Roll rate I | 0.005 | 0 | 10 | %/rad
+FW_RR_FF | Roll rate FF | 0.05 | 0 | 10 | %/rad/s
+FW_PR_P | Pitch rate P | 0.005 | 0 | 10 | %/rad/s
+FW_PR_I | Pitch rate I | 0.005 | 0 | 10 | %/rad
+FW_PR_FF | Pitch rate FF | 0.05 | 0 | 10 | %/rad/s
+FW_YR_P | Yaw rate P | 0.005 | 0 | 10 | %/rad/s
+FW_YR_FF | Yaw rate FF | 0.05 | 0 | 10 | %/rad/s
+
+[ATTITUDE] flight
+FW_R_TC | Roll time const | 0.05 | 0.2 | 1 | s
+FW_P_TC | Pitch time const | 0.05 | 0.2 | 1 | s
+
+# ==============================================================================================
+# INAV: any other INAV setting works too, by its CLI name
+@inav
+
+[FLIGHT]
+max_angle_inclination_rll | Max bank (angle) | 1
+max_angle_inclination_pit | Max pitch (angle) | 1
+fw_level_pitch_trim | Level pitch trim | 0.1
+roll_rate | Roll rate | 10
+pitch_rate | Pitch rate | 10
+yaw_rate | Yaw rate | 10
+fw_turn_assist_pitch_gain | Turn assist pitch | 0.05
+
+[LAUNCH]
+nav_fw_launch_thr | Launch throttle | 10
+nav_fw_launch_idle_thr | Idle throttle | 10
+nav_fw_launch_accel | Launch accel | 0.1
+nav_fw_launch_climb_angle | Climb angle | 1
+nav_fw_launch_motor_delay | Motor delay | 50
+nav_fw_launch_max_altitude | Launch end alt | 1
+nav_fw_launch_max_angle | Max launch tilt | 1
+
+[NAV]
+nav_fw_cruise_thr | Cruise throttle | 10
+nav_fw_min_thr | Min throttle | 10
+nav_fw_max_thr | Max throttle | 10
+nav_fw_pitch2thr | Pitch to throttle | 1
+nav_fw_climb_angle | Max climb angle | 1
+nav_fw_dive_angle | Max dive angle | 1
+nav_fw_bank_angle | Max nav bank | 1
+nav_fw_cruise_speed | Cruise speed | 0.5
+nav_fw_allow_manual_thr_increase | Manual thr increase | 1
+nav_fw_loiter_radius | Loiter radius | 5
+
+[RTH]
+nav_rth_altitude | RTH altitude | 1
+nav_rth_alt_mode | RTH alt mode | 1
+nav_rth_home_altitude | Home altitude | 1
+nav_rth_climb_first | Climb first | 1
+
+[LANDING]
+nav_fw_land_approach_length | Approach length | 5
+nav_fw_land_glide_alt | Glide altitude | 0.5
+nav_fw_land_flare_alt | Flare altitude | 0.5
+nav_fw_land_glide_pitch | Glide pitch | 1
+nav_fw_land_flare_pitch | Flare pitch | 1
+
+[MISSION]
+nav_wp_radius | WP radius | 1
+nav_auto_speed | Auto speed | 0.5
+nav_max_auto_speed | Max auto speed (MC) | 0.5
+nav_extra_arming_safety | Nav arming safety | 1
+
+[FW PID]
+fw_p_roll | Roll P | 1
+fw_i_roll | Roll I | 1
+fw_d_roll | Roll D | 1
+fw_ff_roll | Roll FF | 1
+fw_p_pitch | Pitch P | 1
+fw_i_pitch | Pitch I | 1
+fw_d_pitch | Pitch D | 1
+fw_ff_pitch | Pitch FF | 1
+fw_p_yaw | Yaw P | 1
+fw_i_yaw | Yaw I | 1
+fw_ff_yaw | Yaw FF | 1
+tpa_rate | TPA rate | 1
+tpa_breakpoint | TPA breakpoint | 10
+fw_tpa_time_constant | TPA time const | 50
+
+[MC PID]
+mc_p_roll | Hover roll P | 1
+mc_i_roll | Hover roll I | 1
+mc_d_roll | Hover roll D | 1
+mc_p_pitch | Hover pitch P | 1
+mc_i_pitch | Hover pitch I | 1
+mc_d_pitch | Hover pitch D | 1
+mc_p_yaw | Hover yaw P | 1
+mc_i_yaw | Hover yaw I | 1
+nav_mc_hover_thr | Hover throttle | 10
+nav_land_maxalt_vspd | Land speed high | 0.1
+nav_land_minalt_vspd | Land speed low | 0.1
+
+# ==============================================================================================
+# Betaflight: only these: Betaflight has no settings by name over the radio link (4.5 calls the D_MAX rows d_min_*)
+@bf
+
+[PID]
+p_roll | Roll P | 1
+i_roll | Roll I | 1
+d_roll | Roll D | 1
+p_pitch | Pitch P | 1
+i_pitch | Pitch I | 1
+d_pitch | Pitch D | 1
+p_yaw | Yaw P | 1
+i_yaw | Yaw I | 1
+d_yaw | Yaw D | 1
+
+[FF D]
+f_roll | Roll F | 1
+f_pitch | Pitch F | 1
+f_yaw | Yaw F | 1
+d_max_roll | Roll D max | 1
+d_max_pitch | Pitch D max | 1
+d_max_yaw | Yaw D max | 1
+d_max_gain | D max gain | 1
+feedforward_transition | FF transition | 1
+feedforward_averaging | FF averaging | 1
+feedforward_smooth_factor | FF smoothing | 1
+feedforward_jitter_factor | FF jitter reduction | 1
+feedforward_boost | FF boost | 1
+feedforward_max_rate_limit | FF max rate limit | 1
+
+[TUNE]
+anti_gravity_gain | Anti gravity | 5
+iterm_relax_cutoff | I-term relax cutoff | 1
+tpa_mode | TPA mode | 1
+tpa_rate | TPA rate | 1
+tpa_breakpoint | TPA breakpoint | 10
+throttle_boost | Throttle boost | 1
+dyn_idle_min_rpm | Dyn idle min | 100
+motor_output_limit | Motor output limit | 1
+vbat_sag_compensation | Vbat sag comp | 1
+thrust_linear | Thrust linear | 1
+angle_limit | Angle limit | 1
+
+[RATES]
+roll_rc_rate | Roll RC rate | 0.01
+roll_srate | Roll super rate | 0.01
+roll_expo | Roll expo | 0.01
+pitch_rc_rate | Pitch RC rate | 0.01
+pitch_srate | Pitch super rate | 0.01
+pitch_expo | Pitch expo | 0.01
+yaw_rc_rate | Yaw RC rate | 0.01
+yaw_srate | Yaw super rate | 0.01
+yaw_expo | Yaw expo | 0.01
+thr_mid | Throttle mid | 0.01
+thr_expo | Throttle expo | 0.01
+throttle_limit_type | Throttle limit | 1
+throttle_limit_percent | Throttle limit % | 1
+
+[FILTERS]
+gyro_lpf1_dyn_min_hz | Gyro LPF1 dyn min | 5
+gyro_lpf1_dyn_max_hz | Gyro LPF1 dyn max | 5
+gyro_lpf2_static_hz | Gyro LPF2 | 5
+dterm_lpf1_dyn_min_hz | D-term LPF1 dyn min | 5
+dterm_lpf1_dyn_max_hz | D-term LPF1 dyn max | 5
+dterm_lpf2_static_hz | D-term LPF2 | 5
+dyn_notch_count | Dyn notch count | 1
+dyn_notch_q | Dyn notch Q | 10
+dyn_notch_min_hz | Dyn notch min | 5
+dyn_notch_max_hz | Dyn notch max | 10
+rpm_filter_harmonics | RPM harmonics | 1
+rpm_filter_min_hz | RPM min | 5

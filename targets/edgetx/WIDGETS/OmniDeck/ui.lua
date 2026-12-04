@@ -47,7 +47,7 @@ MI.init(T)
 local PR = nil
 local paramsErr, paramsRetryAt = nil, 0   -- the last failed load of params.lua (see params())
 local function params()
-  -- params.txt (one shared file next to the widget) adds rows to the built-in list
+  -- params.txt (one shared file next to the widget): the pilot's own lists (Params page = User)
   if not PR then
     -- kept only once it is fully set up: a load or init that fails (a file, the radio's Lua
     -- memory) is tried again next time and shows its own error, not a half-made module's
@@ -60,7 +60,8 @@ local function params()
       local m = need("params.lua")
       -- bfplist.lua: loaded by params.lua only when the flight controller is Betaflight
       m.init(T, need("plist.lua"), (OD_ROOT or "/scripts/omnideck/") .. "params.txt", need("iplist.lua"),
-        function() return need("bfplist.lua") end)
+        function() return need("bfplist.lua") end,
+        function(kind) return need(({ rover = "rplist.lua", px4copter = "px4clist.lua", px4plane = "px4plist.lua" })[kind] or "cplist.lua") end)
       m.onMission = MI.setAp   -- ArduPilot mission download (Stratos firmware) -> the map
       return m
     end)
@@ -89,6 +90,8 @@ end
 local function paramsFor(w)
   local p = params()
   p.flightEdit = w.flightEdit == 1
+  -- "Params page": 1 Auto (the built-in lists), 2 User (params.txt's part for it, where there is one)
+  if p.setListMode then p.setListMode(w.paramsPage) end
   p.missionOn = w.apMission == 1
   return p
 end
@@ -276,7 +279,9 @@ local function topBar(w, x, y, W, h, s, u, H)
   -- mode + armed
   -- telemetry heard before and now gone: say so instead of a stale mode
   local lost = s.fc ~= nil and not alive
-  local mode = lost and "NO TELEMETRY" or (s.mode or (alive and "--" or "NO TELEM"))
+  -- PX4 Return: with its RTL_TYPE known (telem.lua), "Return Home", "Return Land" ...
+  local mode = lost and "NO TELEMETRY" or ((s.px4 and s.mode == "Return" and s.rtlType and T.RTL_SHORT[s.rtlType])
+    or s.mode or (alive and "--" or "NO TELEM"))
   lcd.color(alive and COL.txt or COL.bad)
   lcd.drawText(x + 6, ty, mode)
   local mw = lcd.getTextSize(mode)
@@ -1116,6 +1121,14 @@ local function pageCheck(w, W, H, s, u)
     lcd.color(COL.home)
     lcd.drawText(4, y, PR.debug())   -- includes "mission: …" when the download is on
     y = y + th
+    local a = PR.answerDiag and PR.answerDiag()
+    if a then lcd.drawText(4, y, a) y = y + th end
+  end
+  -- mLRS cbridge: what arrives over the bridge (the whole MAVLink stream) and what was dropped
+  if T.bridgeDiag and (T.bridgeN or 0) > 0 then
+    lcd.color(COL.home)
+    lcd.drawText(4, y, T.bridgeDiag())
+    y = y + th
   end
   -- INAV mission download: what the flight controller reported and what arrived
   if MSPC.state() ~= "off" then
@@ -1624,7 +1637,7 @@ local function pageOn(w, p)
   if p == PAGE_CHECK then return w.checkPage == 1 end
   -- ArduPilot (MAVlite) or INAV (MSP, INAV 9+; the page itself says when the FC is Betaflight or an
   -- older INAV); before the FC is known it stays out of the cycle too
-  if p == PAGE_PARAMS then return w.paramsPage == 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   return true
 end
 local function nextPage(w)

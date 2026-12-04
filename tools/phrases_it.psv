@@ -113,3 +113,38 @@ bat5|Batteria al 5 percento
 3843641|Decollo completato
 1865209|Ritorno a casa intelligente disattivato
 4170928|Posizione home GPS acquisita
+
+# PX4 flight modes
+altitude|Modalità altitudine
+position|Modalità posizione
+positionslow|Modalità posizione lenta
+orbit|Modalità orbita
+hold|Modalità attesa
+mission|Modalità missione
+return|Modalità ritorno
+followme|Modalità seguimi
+precland|Modalità atterraggio di precisione
+vtoltakeoff|Modalità decollo VTOL
+descend|Modalità discesa
+offboard|Modalità offboard
+stabilized|Modalità stabilizzata
+rattitude|Modalità rattitude
+simple|Modalità semplice
+termination|Terminazione del volo
+altcruise|Modalità crociera in altitudine
+parking|Modalità parcheggio
+
+# PX4 status messages
+takeoffdet|Decollo rilevato
+landdetect|Atterraggio rilevato
+gcslost|Connessione con la stazione di terra persa
+gcsok|Connessione con la stazione di terra ripristinata
+critbat|Batteria critica
+emergbat|Batteria a livello di emergenza
+batshutdown|Batteria quasi esaurita, spegnimento
+armdenied|Armamento negato
+prefltfail|Controllo pre volo fallito
+pilotover|Il pilota ha preso il controllo
+landhere|Atterraggio nella posizione attuale
+nomission|Nessuna missione valida
+terrainstop|Rischio di collisione con il terreno, discesa fermata

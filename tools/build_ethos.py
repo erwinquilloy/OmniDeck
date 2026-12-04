@@ -50,9 +50,12 @@ def version(tree):
 def files():
     """(path in the zip, bytes) for everything in targets/ethos"""
     out = [(DST + 'main.lua', open(os.path.join(SRC, 'main.lua'), 'rb').read())]
-    # PARAMS page: an example params.txt (the pilot renames it; never params.txt itself, so an
-    # update never overwrites the pilot's own rows)
-    out.append((DST + 'params_example.txt', open(os.path.join(SRC, 'params_example.txt'), 'rb').read()))
+    # PARAMS page: params_example.txt (every built-in list) and params.txt to start from (its rows
+    # off), both from tools/gen_list_examples.py. The SD-card zip only: copying it over an older
+    # install replaces the pilot's own params.txt (INSTALL.txt says so); the Suite package leaves
+    # params.txt out, so a Suite update never touches it
+    for n in ('params_example.txt', 'params.txt'):
+        out.append((DST + n, open(os.path.join(SRC, n), 'rb').read()))
     for sub in CODE + ('tones', 'logos'):
         base = os.path.join(SRC, sub)
         for root, _, names in os.walk(base):
@@ -103,6 +106,8 @@ def build_suite(sd_zip, out_zip, suite_version=None):
             if not name.startswith(DST):
                 continue                      # INSTALL.txt stays in the SD-card zip only
             rel = name[len(DST):]
+            if rel == 'params.txt':
+                continue                      # the pilot's own file: a Suite update leaves it alone
             if not name.endswith('/'):
                 assert covered.match(rel), 'not listed in the Suite manifest: ' + rel
             z.writestr(SUITE_TOP + rel, b'' if name.endswith('/') else src.read(name))

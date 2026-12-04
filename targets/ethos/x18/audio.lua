@@ -40,6 +40,19 @@ local MODE_FILES = {
   CHIR = "chirp", AIR = "airmode",
 }
 
+-- PX4 (over mLRS; telem.lua's s.px4): its mode names (PX4_MODES in telem.lua) -> sound. Looked up
+-- before MODE_FILES, whose INAV / Betaflight short names would give PX4's HOLD "position hold".
+-- READY is PX4's armed-and-waiting state in a mission, not a mode: silent
+local PX4_FILES = {
+  Manual = "manual", Altitude = "altitude", Position = "position", ["Position Slow"] = "positionslow",
+  Orbit = "orbit", Ready = false, Takeoff = "takeoff", Hold = "hold", Mission = "mission",
+  Return = "return", Land = "land", ["Follow Me"] = "followme", ["Precision Land"] = "precland",
+  ["VTOL Takeoff"] = "vtoltakeoff", ["Guided Course"] = "guided", Descend = "descend", Acro = "acro",
+  Offboard = "offboard", Stabilized = "stabilized", Rattitude = "rattitude", Simple = "simple",
+  Termination = "termination", ["Altitude Cruise"] = "altcruise", Parking = "parking",
+  Cruise = "cruise",   -- (a fixed wing's Position; its Hold is "Orbit")
+}
+
 -- status text (start of the message, lower case) -> sound; first match wins
 local MESSAGES = {
   { "gps glitch cleared", "8828501" }, { "gps glitch", "1061733" },
@@ -57,6 +70,17 @@ local MESSAGES = {
   { "reached waypoint", "3466823" }, { "passed waypoint", "4597275" },
   { "takeoff complete", "3843641" }, { "smart rtl deactivated", "1865209" },
   { "gps home acquired", "4170928" }, { "smart rtl unavailable", "13077757" },
+  -- PX4 1.17 (its STATUSTEXT; the rest of its messages are MAVLink events, which mLRS doesn't pass)
+  { "takeoff detected", "takeoffdet" }, { "landing detected", "landdetect" },
+  { "failsafe activated", "failsafe" }, { "low battery", "lowbat" },
+  { "critical battery", "critbat" }, { "emergency battery", "emergbat" },
+  { "dangerously low battery", "batshutdown" },
+  { "connection to ground station lost", "gcslost" }, { "gcs connection regained", "gcsok" },
+  { "arming denied", "armdenied" }, { "preflight fail", "prefltfail" },
+  { "pilot took over", "pilotover" }, { "landing at current position", "landhere" },
+  { "mission start denied", "nomission" }, { "no valid mission", "nomission" },
+  { "mission finished", "6634944" }, { "switching to ", "6908206" },
+  { "terrain collision risk", "terrainstop" },
 }
 
 local voice = nil
@@ -113,7 +137,12 @@ function A.test() say("omniready") end
 -- alarms raised by the screen logic (low voltage, terrain): urgent, so they jump the queue
 function A.alert(file) say(file, true) end
 
-local function modeFile(mode)
+local function modeFile(mode, px4, fc)
+  if px4 then
+    local f = PX4_FILES[mode]
+    if f ~= nil then return f end
+  end
+  if fc == "ArduPilot" and mode == "HOLD" then return "hold" end   -- (a rover's; INAV's HOLD is position hold)
   local f = MODE_FILES[mode]
   if f ~= nil then return f end
   return (string.gsub(string.lower(mode), "[%s_]", ""))
@@ -192,7 +221,7 @@ function A.update(s, alive, now)
     if s.mode ~= st.modeNew then st.modeNew, st.modeT = s.mode, now end
     if s.mode and now - st.modeT >= MODE_HOLD_S then
       st.mode = s.mode
-      local file = modeFile(s.mode)
+      local file = modeFile(s.mode, s.px4, s.fc)
       if file then say(file) end
     end
   else

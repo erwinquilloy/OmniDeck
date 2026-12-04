@@ -92,7 +92,7 @@ def stream():
     want = RATE * DT - (len(ap.out) - before)
     while want > 0:
         m = ap.mv.named_value_float_encode(int(state['t'] * 1000), b'FILL', 1.0)
-        ap.out += m.pack(ap.mv); want -= 30
+        ap.emit(m, lossy=False); want -= 30
 def frames():
     fr = []
     if ap.frames_in == 0:

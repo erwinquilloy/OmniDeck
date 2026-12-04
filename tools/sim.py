@@ -613,7 +613,7 @@ def feed(pkts):
     wob = feed_n[0] % 2
     native_vals.update({'Rx Quality': 96, 'Rx RSSI1': -72 - wob, 'RSSI': 88 - wob, 'VFR': 98})
     if not NATIVE and not SPORT:
-        native_vals['Flight mode'] = 'FBWA' + ('' if st['armed'] else '*')   # ArduPilot's own CRSF mode text
+        native_vals['Flight mode'] = st.get('cfm') or ('FBWA' + ('' if st['armed'] else '*'))   # ArduPilot's own CRSF mode text
     if NATIVE:
         native_vals.update({'GPS1': st['lat'], 'GPS2': st['lon'], 'Altitude': st['alt'], 'VSpeed': st['vs'],
             'GPS speed': st['gs'] * 3.6, 'Yaw': st['yaw'], 'GPS satellites': st['sats'], 'Roll': st['roll'],
@@ -1818,6 +1818,29 @@ if not NATIVE:
     assert hear() == ['3843641'], 'status text %s' % played
     text('PreArm: GPS 1: Bad fix')
     assert hear() == [], 'unlisted text stays silent, got %s' % played
+    if not SPORT:
+        # PX4 over mLRS (mLRS issue #561): 0x5001 is always mode 0 (custom_mode + 1 = 1) and mLRS
+        # 1.5.01+ puts PX4's mode into the CRSF flight mode text. ArduPilot first: a mode change
+        # whose text arrives before its 0x5001 must not read as PX4.
+        st['mode'] = 0; st['cfm'] = 'MANU'
+        hear(15)
+        assert not Tm.s.px4 and Tm.s.mode == 'MANUAL', 'AP manual %s %s' % (Tm.s.px4, Tm.s.mode)
+        st['cfm'] = 'FBWA'; hear(5)                    # text 1 s ahead of 0x5001
+        st['mode'] = 5; hear(5)
+        assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (Tm.s.px4, Tm.s.mode)
+        st['mode'] = 0; st['cfm'] = 'POSI'
+        hear(15)
+        assert Tm.s.px4 and Tm.s.mode == ('Cruise' if Tm.s.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (Tm.s.px4, Tm.s.mode, Tm.s.frame)
+        st['cfm'] = 'MISS'; hear(3)
+        assert Tm.s.mode == 'Mission', 'PX4 mission %s' % Tm.s.mode
+        st['cfm'] = 'RTL '; hear(3)
+        assert Tm.s.mode == 'Return', 'PX4 return %s' % Tm.s.mode
+        st['armed'] = False; st['cfm'] = 'LAND*'; hear(3)
+        assert Tm.s.mode == 'Land' and Tm.s.armed is False, 'PX4 land disarmed %s %s' % (Tm.s.mode, Tm.s.armed)
+        st['armed'] = True; st['mode'] = 5; st.pop('cfm'); hear(5)
+        assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'back to ArduPilot %s %s' % (Tm.s.px4, Tm.s.mode)
+        print('PX4 mode over mLRS OK')
+        hear(15)                                       # let the mode callouts finish
     st['mah'] = 3800                               # 24 % of 5000
     assert hear() == ['bat25'], 'battery %s' % played
     st['mah'] = 3900
@@ -2153,7 +2176,26 @@ _old = (G._SPORTPUSH, G._POPMSPSPORT)
 G._SPORTPUSH, G._POPMSPSPORT = _ap_push, _ap_pop
 KEY = lambda k: wt['event'](widget, consts['EVT_KEY'], consts[k], 0, 0)
 assert widget.paramsPage == 0, 'params page off by default'
-widget.paramsPage = 1; widget.page = 2 if NATIVE else 3
+# OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt (its @inav /
+# @plane part is the built-in list): the same rows through P.UL
+_ULE = os.environ.get('OD_USER_LIST') == '1'
+if _ULE:
+    _sh.copy(os.path.join(SRC, 'params_example.txt'), sd_path('/scripts/omnideck/params.txt'))
+_PRfind = L.eval('''function(wt)
+  local seen = {}
+  local function find(f, d)
+    if type(f) ~= "function" or seen[f] or d > 4 then return nil end
+    seen[f] = true
+    for i = 1, 300 do
+      local n, v = debug.getupvalue(f, i)
+      if n == nil then break end
+      if n == "PR" and type(v) == "table" then return v end
+      local r = find(v, d + 1) if r then return r end
+    end
+  end
+  for _, k in ipairs({ "wakeup0", "paint0", "event0", "wakeup", "paint", "event" }) do local r = find(wt[k], 0) if r then return r end end
+end''')
+widget.paramsPage = 2 if _ULE else 1; widget.page = 2 if NATIVE else 3
 wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
 if NATIVE:
     # ---- INAV PARAMS page (X20 and X18 since 1.0.0c, INAV 9.1+ over MSPv2): read, save + EEPROM,
@@ -2184,6 +2226,9 @@ if NATIVE:
         _pr0 = _pr0 or _PRg(wt)
         if _pr0 is not None: _pr0.debug()
     PRi = _PRg(wt)
+    if _ULE and not _BF:
+        assert PRi._list().user is not None and len(PRi._list()) == 62 and PRi.phase().startswith('Your list: params.txt @inav'), ('INAV list from params.txt @inav', PRi.phase())
+        print('User list: params.txt @inav (62 rows) shown')
     if _BF:
         # ---- Betaflight PARAMS (bfplist.lua; tools/fake_bf.py). OD_FC=BF45 / BF2025 / BF2026 / BFOLD
         if _BF == 'BFOLD':
@@ -2460,6 +2505,11 @@ else:
     G.crsf = L.eval('function(c, count) return { getSensor = function(...) count() return c.getSensor(...) end } end')(_orig_crsf, lambda: _gets.__setitem__(0, _gets[0] + 1))
     for _ in range(40): step(0.2)
     G.crsf = _orig_crsf
+    if _ULE and SPORT:   # (CRSF here = an FC that doesn't answer: no list is read)
+        _pu = _PRfind(wt)
+        assert _pu is not None and _pu._list().user is not None and len(_pu._list()) == 77, ('plane list from params.txt @plane', _pu and _pu.phase())
+        print('User list: params.txt @plane (77 rows) shown')
+        _pu = None   # (no hold on the module here: the page's unload after 10 s is checked below)
     if not SPORT:
         assert _gets[0] == 0, 'params page over CRSF made %d CRSF sensor(s) of its own' % _gets[0]
         print('params page over CRSF: no second CRSF sensor (sends through telem.lua) OK')
@@ -2661,5 +2711,103 @@ if SPORT and not NATIVE:
         print('X20 mission editor: EDIT, add, +1 m / -1 m, Type, Send (written + verified), Done OK')
     widget.apMission = 0
     step(0.2)
+# ---- PX4 PARAMS over the mLRS bridge (OD_PX4=copter|plane|vtol, CRSF): mLRS sends its passthrough
+# plus the aircraft's MAVLink in bridge frames; tools/fake_px4.py answers as PX4 1.17. px4.lua and the
+# list load only now (the ArduPilot part above never loads them); every tab read, an option saved as
+# INT32, and the page's memory freed after leaving (X18 / smaller radios are short of Lua memory)
+_PX4 = os.environ.get('OD_PX4', '')
+if _PX4 and not SPORT and not NATIVE:
+    from fake_px4 import FakePX4
+    _px = FakePX4({'copter': 2, 'plane': 1, 'vtol': 22}[_PX4])
+    _pxq, _pxt = [], [-1.0]
+    _pl = lambda t: [int(t[k]) for k in range(1, len(t) + 1)]
+    def _pxpush(cmd, data):
+        if int(cmd) in (0x81, 0xAA): _px.from_radio(int(cmd), _pl(data))
+        return True
+    def _pxpop():
+        if sim_time[0] != _pxt[0]:                      # the aircraft's stream: once per time step
+            _pxt[0] = sim_time[0]
+            _px.tick(sim_time[0])
+            _pxq.extend(_px.frames())
+        if not _pxq: return None
+        c, f = _pxq.pop(0)
+        return c, L.table_from(list(f))
+    _keep = (G._CRSFPUSH, G._POPBRIDGE)
+    G._CRSFPUSH, G._POPBRIDGE = _pxpush, _pxpop
+    # PX4 known from the mLRS mode text first (Tx firmware 2026-11-29+): the page must still wake
+    # the bridge (it stayed on "need mLRS cbridge" before 2026-12-03)
+    st['mode'] = 0; st['cfm'] = 'POSI'
+    st['armed'] = False
+    widget.paramsPage, widget.page = 1, 6
+    _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]
+    _pr = None
+    for _ in range(150):
+        step(0.2)
+        _pr = _PRfind(wt)
+        if _pr is not None and _pr.mav.ap == 12 and _pr._list()[1][2] == _first and not _pr._blocked(Tm.s): break
+    assert _pr is not None and _pr.mav.ap == 12 and _pr._list()[1][2] == _first, ('PX4 list', _pr and _pr.mav.ap, _pr and _pr._list()[1][2], _pr and _pr._blocked(Tm.s))
+    # Return: RTL_TYPE read through the bridge (telem.lua): the top bar shows "Return Home" ...
+    _rt = int(_px.px['RTL_TYPE'][1])
+    st['cfm'] = 'RTL *'
+    for _ in range(60):
+        step(0.1)
+        if Tm.s.rtlType is not None: break
+    assert Tm.s.mode == 'Return' and Tm.s.rtlType == _rt, ('PX4 return type', Tm.s.mode, Tm.s.rtlType, _rt)
+    print('PX4 Return: RTL_TYPE %d -> top bar "%s"' % (_rt, Tm.RTL_SHORT[_rt]))
+    st['cfm'] = 'POSI'; step(1)
+    assert _pr.PX.mod is not None, 'px4.lua loaded for the PX4'
+    _n = len(_pr._list())
+    render('px4params_%s_%s.png' % (_PX4, tag), 6)
+    S_ = Tm.s
+    _tabs = []
+    for _ in range(4): _pr.key(S_, 'back')
+    for _ in range(20): _pr.key(S_, 'left')
+    for _ in range(20):
+        _t = _pr._hi()
+        if _t is None or _t in _tabs: break
+        _tabs.append(_t)
+        _pr.key(S_, 'enter')
+        _rows = [_pr._list()[i][2] for i in range(1, _n + 1) if _pr._list()[i][1] == _t]
+        for _ in range(200):
+            step(0.2)
+            if all(_pr.valueOf(n) is not None for n in _rows): break
+        assert all(_pr.valueOf(n) is not None for n in _rows), ('tab read', _t, [n for n in _rows if _pr.valueOf(n) is None])
+        _bad = [n for n in _rows if abs(_pr.valueOf(n) - _px.px[n][1]) > 1e-4 * max(1, abs(_px.px[n][1]))]
+        assert not _bad, ('values as PX4 has them', _t, _bad)
+        if len(_tabs) == 1: render('px4params_rows_%s_%s.png' % (_PX4, tag), 6)
+        _pr.key(S_, 'back')
+        _pr.key(S_, 'right')
+    # a save: NAV_RCL_ACT 2 -> 3 (an option with gaps; INT32 to the aircraft)
+    _px.px['NAV_RCL_ACT'] = (6, 2)
+    _tab = next(_pr._list()[i][1] for i in range(1, _n + 1) if _pr._list()[i][2] == 'NAV_RCL_ACT')
+    for _ in range(20): _pr.key(S_, 'left')
+    for _ in range(20):
+        if _pr._hi() == _tab: break
+        _pr.key(S_, 'right')
+    _pr.key(S_, 'enter')
+    for _ in range(60):
+        if _pr._row() == 'NAV_RCL_ACT': break
+        _pr.key(S_, 'right')
+    for _ in range(10): step(0.2)
+    _pr.key(S_, 'enter'); step(0.2); _pr.key(S_, 'right')
+    render('px4params_edit_%s_%s.png' % (_PX4, tag), 6)
+    _pr.key(S_, 'enter')
+    for _ in range(60):
+        step(0.2)
+        if _pr.phase() == 'Saved and verified': break
+    assert _px.px['NAV_RCL_ACT'] == (6, 3) and not _px.refused and _pr.phase() == 'Saved and verified', (_px.px['NAV_RCL_ACT'], _px.refused, _pr.phase())
+    for _ in range(4): _pr.key(S_, 'back')
+    # leaving the page frees the module, px4.lua and the PX4 list with it
+    _pr = None
+    _mem = lambda: L.eval('function() collectgarbage("collect") return collectgarbage("count") end')()
+    _m_open = _mem()
+    widget.page = 1
+    for _ in range(60): step(0.2)
+    _m_after = _mem()
+    assert _PRfind(wt) is None and _m_open - _m_after > 100, ('PX4 params page freed after leaving', round(_m_open), round(_m_after))
+    print('PX4 %s PARAMS over mLRS (Ethos %s): %d rows, %d tabs read, option save INT32 OK, freed %d KB after leaving (%d -> %d KB)' % (
+        _PX4, tag, _n, len(_tabs), _m_open - _m_after, _m_open, _m_after))
+    G._CRSFPUSH, G._POPBRIDGE = _keep
+    widget.page = 6
 widget.paramsPage, widget.page = 0, 1
 G._SPORTPUSH, G._POPMSPSPORT = _old
