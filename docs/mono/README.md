@@ -1,12 +1,20 @@
 # OmniDeck Mono
 
-OmniDeck for EdgeTX radios with a black-and-white screen: 128 × 64, and from 0.1.2 also 212 × 64 (FrSky Taranis X9D, X9D+, X9E). A free telemetry script for ArduPilot, INAV and Betaflight: horizon, map, messages, flight summary, flight log and voice call-outs, on six small pages.
+OmniDeck for EdgeTX radios with a black-and-white screen: 128 × 64, and from 0.1.2 also 212 × 64 (FrSky Taranis X9D, X9D+, X9E). A free telemetry script for ArduPilot, PX4 (over mLRS), INAV and Betaflight: horizon, map, messages, flight summary, flight log and voice call-outs, on six small pages.
 
 ![Main page in FBWA, 1.5 km out, on its way home](img/main.png)
 
-**Status:** 0.1.2, beta. Bench-tested on a RadioMaster TX12 MK2 (EdgeTX 2.12) with ArduPilot and INAV over ExpressLRS, and over mLRS 1.4.04, and tested by a tester on a RadioMaster GX12. Not yet tried on the Pocket or Boxer.
+**Status:** 0.1.3, beta, in testing (the last released version is [0.1.2](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.2)). Bench-tested on a RadioMaster TX12 MK2 (EdgeTX 2.12) with ArduPilot and INAV over ExpressLRS, and over mLRS 1.4.04, and tested by a tester on a RadioMaster GX12. Not yet tried on the Pocket or Boxer.
 
-**0.1.2** uses the whole width of 212 × 64 screens: the horizon and a wider data column side by side, a full-width map, 34-character message lines and wider sensor names and values. On 128 × 64 every page looks the same as in 0.1.1. Checked in the simulator at both sizes; not yet on a Taranis.
+### Changes since 0.1.2
+
+- **PX4 over mLRS:** the flight mode in the top bar with the names QGroundControl shows (Manual, Altitude, Position, Hold, Mission, Return, Takeoff, Land, Acro, Offboard, Stabilized ...; Cruise for Position and Orbit for Hold on a fixed wing). It comes from mLRS's mode text and needs **mLRS Tx firmware from 2026-11-29 or later**: with the official mLRS 1.5 the mode stays on STABILIZE / MANUAL. Return shows as plain "Return" (the colour builds read its type through the mLRS bridge, which Mono leaves out to save TX12 memory).
+- **PX4 voice:** every PX4 mode, and PX4's messages worth hearing (takeoff and landing detected, failsafe, battery low / critical / emergency, ground station link lost and regained, arming denied, preflight check failed, mission complete ...). The Aria and Guy packs in the zip have the new clips.
+- **Rover and boats:** their own flight mode names (Rover 4.7.3); HOLD showed "ACRO", and a rover's HOLD now says "Hold".
+- **Parameters** for PX4, ArduCopter and Rover, and your own short list from `params.txt`: [OmniDeck Param Editor 0.3.0](https://github.com/erwinquilloy/param-editor) (see [Parameters](#parameters)).
+- Busiest update 7,300 Lua instructions on 128 × 64 (was 7,200), 8,800 on 212 × 64: well inside EdgeTX's limit. Checked in the simulator; on a radio in testing.
+
+**0.1.2** used the whole width of 212 × 64 screens: the horizon and a wider data column side by side, a full-width map, 34-character message lines and wider sensor names and values. On 128 × 64 every page looks the same as in 0.1.1. Checked in the simulator at both sizes; not yet on a Taranis.
 
 Questions, ideas and flight reports: chat with us on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp).
 
@@ -40,11 +48,12 @@ Questions, ideas and flight reports: chat with us on the [Arduplane Stratos Disc
 | Flight controller | Links |
 |---|---|
 | ArduPilot | FrSky passthrough over CRSF (ExpressLRS, TBS Crossfire, mLRS), S.Port, F.Port |
+| PX4 | mLRS (passthrough made by mLRS from PX4's MAVLink); the flight mode needs mLRS Tx firmware from 2026-11-29 or later |
 | INAV, Betaflight | The radio's own telemetry sensors over CRSF or S.Port |
 
 ## Install
 
-1. Download `OmniDeck_Mono_0.1.2.zip` from the [OmniDeck Mono release](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.2).
+1. Download `OmniDeck_Mono_0.1.2.zip` from the [OmniDeck Mono release](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.2) (0.1.3, with PX4, is in testing and will be on the [releases page](https://github.com/erwinquilloy/OmniDeck/releases) as `OmniDeck_Mono_0.1.3.zip`).
 2. Connect the radio by USB and pick **USB Storage (SD)**, or put the card in a card reader.
 3. Copy the `SCRIPTS` folder from the zip to the **root** of the card, merging with the folder already there:
 
@@ -83,7 +92,7 @@ Questions, ideas and flight reports: chat with us on the [Arduplane Stratos Disc
 
 ![Main page](img/main.png)
 
-- **Top bar:** flight mode; radio battery; **ARM** or **DIS** in a block; GPS fix and satellites (`3D14`).
+- **Top bar:** flight mode (PX4 by QGroundControl's names, Rover by its own); radio battery; **ARM** or **DIS** in a block; GPS fix and satellites (`3D14`).
 - **Heading box** at the top, with the **home marker** `H` under it. The marker slides with the bearing to home and stops at the edge with a `<` or `>` arrow when home is too far off the nose.
 - **Speed box** on the left: airspeed when a sensor is fitted, with a **GS** box under it; ground speed alone without one.
 - **Altitude box** on the right edge of the horizon, and the **pitch ladder** with its numbers on the left.
@@ -146,7 +155,7 @@ With **FLIGHT LOG** on in Setup, the same flights are also written as text files
 
 ## Voice and alarms
 
-The same call-outs as the colour builds, from the packs in `SCRIPTS/OMNID/audio/` (Aria and Guy are included): flight modes, arm and disarm, battery percent while armed (50, 40, 30, 25, 20, 15, 10 and 5 %), failsafes, GPS fix changes, telemetry lost and recovered, ready and not ready to arm, ArduPilot messages worth hearing such as "Takeoff complete", a beep for other messages, the low and critical voltage per cell when set in Setup, and the low-altitude "Terrain, pull up" when LOW ALT is set: only while armed and once the aircraft has been above the setting, so the take-off and a landing approach from below don't count; again every 15 s while low, with the ALT value blinking on the main page. "OmniDeck telemetry ready" plays when the radio starts or you select the model.
+The same call-outs as the colour builds, from the packs in `SCRIPTS/OMNID/audio/` (Aria and Guy are included): flight modes, arm and disarm, battery percent while armed (50, 40, 30, 25, 20, 15, 10 and 5 %), failsafes, GPS fix changes, telemetry lost and recovered, ready and not ready to arm, ArduPilot messages worth hearing such as "Takeoff complete", PX4's modes and messages (0.1.3), a beep for other messages, the low and critical voltage per cell when set in Setup, and the low-altitude "Terrain, pull up" when LOW ALT is set: only while armed and once the aircraft has been above the setting, so the take-off and a landing approach from below don't count; again every 15 s while low, with the ALT value blinking on the main page. "OmniDeck telemetry ready" plays when the radio starts or you select the model.
 
 ## Settings
 
@@ -178,13 +187,15 @@ The same call-outs as the colour builds, from the packs in `SCRIPTS/OMNID/audio/
 
 ## Parameters
 
-OmniDeck Mono has no parameter editor of its own. To read and change flight controller settings from the radio, install the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) (it was called AP Param Editor) and open it from **SYS › Tools › OmniDeck Params**. It covers ArduPilot, INAV 9.1 or later and Betaflight 4.5 / 2025.12 / 2026.6, and runs on black-and-white and colour EdgeTX radios and on Ethos. Its own [README](https://github.com/erwinquilloy/param-editor#readme) lists what each flight controller needs.
+OmniDeck Mono has no parameter editor of its own. To read and change flight controller settings from the radio, install the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) (it was called AP Param Editor) and open it from **SYS › Tools › OmniDeck Params**. It covers ArduPilot (Plane, Copter, Rover), PX4 over mLRS (from 0.3.0), INAV 9.1 or later and Betaflight 4.5 / 2025.12 / 2026.6, and runs on black-and-white and colour EdgeTX radios and on Ethos. Its own [README](https://github.com/erwinquilloy/param-editor#readme) lists what each flight controller needs.
 
-| Link | OmniDeck Param Editor needs (ArduPilot) |
+| Link | OmniDeck Param Editor needs |
 |---|---|
 | S.Port, F.Port | ArduPilot with FrSky passthrough telemetry |
 | ExpressLRS, TBS Crossfire | ArduPlane Stratos v2.2.1 or later on the flight controller |
-| mLRS | **Tx Ser Port = cbridge** on the mLRS transmitter; any ArduPilot |
+| mLRS | **Tx Ser Port = cbridge** on the mLRS transmitter; any ArduPilot, or PX4 (0.3.0) |
+
+**Your own short list (0.3.0):** the **Parameter list** row on the editor's tab list picks **Auto** (the built-in lists) or **User**: only the rows you put in `/SCRIPTS/PARAMED/params.txt`, one part per flight controller or vehicle (`@plane`, `@copter`, `@rover`, `@px4_copter`, `@px4_plane`, `@inav`, `@bf`). It replaces 0.2's `custom.txt` and CUSTOM tab. The format is in the editor's [README](https://github.com/erwinquilloy/param-editor#your-own-list-paramstxt).
 
 While it runs, EdgeTX pauses the OmniDeck screen. While armed the editor is view only: turn on **AIR EDITS** in its tab list to save any parameter while armed (a change takes effect at once, so use small steps). AIR EDITS is OFF again every time the editor opens.
 
@@ -232,6 +243,7 @@ Report anything else on the [Arduplane Stratos Discord](https://discord.gg/NrfaP
 | RadioMaster GX12 (tester) | Tested |
 | Pocket and Boxer | Not yet |
 | 212 × 64 layout (0.1.2) | Simulator, every page; not yet on a Taranis |
+| PX4 modes and voice, Rover mode names (0.1.3) | Simulator; TX12 MK2 test in progress |
 
 ## Compared with colour OmniDeck
 
