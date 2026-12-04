@@ -68,7 +68,8 @@ end
 -- alarms raised by the screen logic (low voltage, terrain): urgent, so they jump the queue
 function A.alert(file) say(file, true) end
 
-local function modeFile(mode)
+local function modeFile(mode, fc)
+  if mode == "HOLD" and fc == "ArduPilot" then return "hold" end   -- a rover's (INAV: position hold)
   local P = phrases()
   local f = P and P.MODE_FILES[mode]
   if f ~= nil then return f end
@@ -200,7 +201,7 @@ function A.update(s, alive, now)
     if s.mode ~= st.modeNew then st.modeNew, st.modeT = s.mode, now end
     if s.mode and now - st.modeT >= MODE_HOLD_S then
       st.mode = s.mode
-      local file = modeFile(s.mode)
+      local file = modeFile(s.mode, s.fc)
       if file then say(file) end
     end
   else
