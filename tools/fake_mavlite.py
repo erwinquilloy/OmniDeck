@@ -68,7 +68,30 @@ class FakeAP:
         return None
     armed = False
     alt_bias = 0.0      # tests: a write that stores something else than was sent
+    tools = True        # Stratos with the MAVlite calibrations (False: stock ArduPilot, baro + reboot only)
+    cmds = []           # (command, params) of every COMMAND_LONG
+    reboots = 0
+    def command_long(self, pl):
+        cmd = pl[0] | (pl[1] << 8)
+        n = pl[2] & 7
+        prm = list(struct.unpack('<%df' % n, bytes(pl[3:3 + 4 * n]))) + [0.0] * (7 - n)
+        self.cmds.append((cmd, prm))
+        if cmd == 246:                      # PREFLIGHT_REBOOT_SHUTDOWN: reboots, no ack when it does
+            if prm[0] == 1 and prm[1] == 0 and not self.armed:
+                self.reboots += 1; return None
+            return 4
+        main = cmd == 241 and (prm[0] == 1 or prm[4] in (2, 4))
+        if self.tools and (main or cmd == 42006):
+            return 2 if self.armed else 0   # DENIED / ACCEPTED (run on the main thread)
+        if cmd == 241:                      # stock: baro only, param1 = param2 = 0, param3 = 1
+            if not (prm[0] == 0 and prm[1] == 0 and prm[2] == 1): return 4
+            return 2 if self.armed else 0
+        return 3                            # UNSUPPORTED
     def handle(self, mid, pl):
+        if mid == 76:
+            res = self.command_long(pl)
+            if res is not None: self.send_msg(77, struct.pack('<HB', self.cmds[-1][0], res))
+            return
         r = self.mission_reply(mid, pl)
         if r:
             self.send_msg(r[0], r[1]); return

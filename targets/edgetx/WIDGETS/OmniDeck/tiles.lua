@@ -168,10 +168,26 @@ end
 
 -- ---------------------------------------------------------------- cache + queue
 local set = nil            -- active tile set (from scan)
-local cache = {}           -- key "z/x/y" -> bitmap, or false when the file is missing
+-- one zoom (cz) per table: key x * UK + y (a number: building "z/x/y" strings for every tile on
+-- every frame, and parsing them back, was most of the MK3 map page's Lua time; Ethos test43 did the same)
+local cache = {}           -- key -> bitmap, or false when the file is missing
+local UK = 2097152         -- 2^21: more than the tiles across at zoom 20
 local count = 0
 local queue, queued = {}, {}
 local needGC = false
+-- zoom (1.0.1h, Marcin 2026-12-05: the map blinked on every zoom step): the last zoom's tiles stay
+-- in memory (one zoom back, so zooming back needs no SD reads) and are drawn stretched under the
+-- new zoom until its tiles have loaded, instead of an empty map filling in two tiles at a time
+-- The kept zoom is its own table, not in cache: view() walks only the current zoom every frame
+-- (both zooms in one table took the MK3 map page from 85 to 101 % of the Lua limit)
+local cz = nil             -- current zoom
+local keep, kz0, kn = nil, nil, 0   -- the kept zoom's cache (same keys), its zoom, its tile count
+local backs = nil          -- { bitmap, x, y, scale } of the kept zoom's tiles, in current-zoom pixels
+-- the window view() saw last, and whether get() queued anything since: when neither changed, view()
+-- has nothing to drop or re-sort (most frames). The MK3 map page with a screen full of tiles was at
+-- 90-95 % of the Lua limit doing both on every frame
+local w0, w1, w2, w3, w4 = nil, nil, nil, nil, nil
+local qNew = false
 local fmtExt = nil         -- extension that worked last; tried first
 
 function TL.setSet(s)
@@ -184,6 +200,8 @@ function TL.clear()
   -- nil each entry so the GC sees the dropped references before new loads
   for k in pairs(cache) do cache[k] = nil end
   cache, count, queue, queued, fmtExt = {}, 0, {}, {}, nil
+  cz, keep, kz0, kn, backs = nil, nil, nil, 0, nil
+  w0, qNew = nil, false
   needGC = true
 end
 
@@ -222,41 +240,87 @@ end
 
 -- returns the bitmap, false (no such tile on the card) or nil (not loaded yet)
 function TL.get(z, x, y)
-  local v = cache[z .. "/" .. x .. "/" .. y]
-  if v == nil then
-    local k = z .. "/" .. x .. "/" .. y
-    if not queued[k] then queued[k] = true queue[#queue + 1] = { z, x, y, k } end
+  if z ~= cz then
+    if cz ~= nil then return nil end   -- view() changes the zoom first; this only starts the first one
+    cz = z
   end
+  local k = x * UK + y
+  local v = cache[k]
+  if v == nil and not queued[k] then queued[k] = true queue[#queue + 1] = { z, x, y, k } qNew = true end
   return v
+end
+
+-- queue order: nearest the aircraft first. The distance is worked out once per tile (e[5]), not in
+-- the comparison (a sort of a screen of tiles makes a few hundred: most of the MK3's zoom frame)
+local function nearer(a, b) return a[5] < b[5] end
+local function order(q, cxT, cyT)
+  for i = 1, #q do
+    local e = q[i]
+    local dx, dy = e[2] - cxT, e[3] - cyT
+    e[5] = dx * dx + dy * dy
+  end
+  table.sort(q, nearer)
 end
 
 -- called by the map each frame with the visible tile range; drops everything else
 -- and re-orders the queue so tiles nearest the aircraft load first
 function TL.view(z, x0, y0, x1, y1, cxT, cyT)
+  if cz ~= nil and z ~= cz then
+    -- a zoom step: the zoom left becomes the kept one (the one kept before is dropped, unless it is
+    -- the zoom now shown: then it is the cache again, no SD reads), and is drawn stretched until
+    -- the new zoom has loaded
+    local old, oldN = cache, count
+    local back = kz0 == z
+    if back then cache, count = keep, kn
+    else
+      cache, count = {}, 0
+      if keep then needGC = true end
+    end
+    keep, kz0, kn = old, cz, oldN
+    queue, queued = {}, {}
+    -- stretched: only the old tiles over the new view (each one drawn costs Lua on every frame
+    -- until the new zoom has loaded); none when going back to the kept zoom, already in memory
+    local f, b = 2 ^ (z - kz0), {}
+    if not back and (f == 2 or f == 0.5 or f == 4 or f == 0.25) then
+      local sc = floor(100 * f)
+      local tf = TILE * f
+      local px0, px1, py0, py1 = (x0 - 1) * TILE, (x1 + 2) * TILE, (y0 - 1) * TILE, (y1 + 2) * TILE
+      for k, v in pairs(keep) do
+        if v then
+          local kx = floor(k / UK)
+          local bx, by = kx * tf, (k - kx * UK) * tf
+          if bx < px1 and bx + tf > px0 and by < py1 and by + tf > py0 then b[#b + 1] = { v, bx, by, sc } end
+        end
+      end
+    end
+    backs = #b > 0 and b or nil
+  end
+  cz = z
+  local same = w0 == z and w1 == x0 and w2 == y0 and w3 == x1 and w4 == y1
+  if same and not qNew then return end
+  w0, w1, w2, w3, w4, qNew = z, x0, y0, x1, y1, false
+  if same then order(queue, cxT, cyT) return end   -- only new tiles queued: nothing to drop
   local removed = 0
   for k in pairs(cache) do
-    local kz, kx, ky = string.match(k, "^(%d+)/(%-?%d+)/(%-?%d+)$")
-    kz, kx, ky = tonumber(kz), tonumber(kx), tonumber(ky)
-    if kz ~= z or kx < x0 - 1 or kx > x1 + 1 or ky < y0 - 1 or ky > y1 + 1 then
+    local kx = floor(k / UK)
+    local ky = k - kx * UK
+    if kx < x0 - 1 or kx > x1 + 1 or ky < y0 - 1 or ky > y1 + 1 then
       cache[k] = nil
       removed = removed + 1
     end
   end
-  if removed > 0 then count = count - removed needGC = true end
   local q = {}
   for _, e in ipairs(queue) do
     if e[1] == z and e[2] >= x0 - 1 and e[2] <= x1 + 1 and e[3] >= y0 - 1 and e[3] <= y1 + 1 then q[#q + 1] = e
     else queued[e[4]] = nil end
   end
-  table.sort(q, function(a, b)
-    return (a[2] - cxT) ^ 2 + (a[3] - cyT) ^ 2 < (b[2] - cxT) ^ 2 + (b[3] - cyT) ^ 2
-  end)
+  order(q, cxT, cyT)
   queue = q
 end
 
 -- wakeup(): load at most n tiles (2-3 per wakeup measured best on the X20S)
 function TL.process(n)
-  if set == nil or #queue == 0 then return 0 end
+  if set == nil or #queue == 0 then backs = nil return 0 end
   if needGC then
     collectgarbage()
     collectgarbage()   -- second pass frees userdata with finalisers
@@ -272,8 +336,12 @@ function TL.process(n)
       done = done + 1
     end
   end
+  if #queue == 0 then backs = nil end   -- the new zoom is complete: the stretched tiles go
   return done
 end
+
+-- the kept zoom's tiles to draw under the current one while it loads (nil: none)
+function TL.backs() return backs end
 
 function TL.pending() return #queue end
 function TL.cached() return count end

@@ -207,6 +207,8 @@ INAV_SAFE_BUG = INAV_VER[:2] == [9, 0] or os.environ.get('OD_INAV_BUG') == '1'
 INAV_PROF = {'ctl': 0, 'mix': 0}          # active control / mixer profile
 INAV_ARMED = [False]
 INAV_STORES = [0]
+INAV_BAT = [0]            # active battery profile (TOOLS page)
+INAV_TOOLS = []           # (cmd, payload) of every TOOLS command taken
 def _s(t, mn, mx, v, sec=0, look=None): return {'t': t, 'min': mn, 'max': mx, 'v': v, 'sec': sec, 'look': look}
 INAV_SET = {
     'max_angle_inclination_rll': _s(3, 100, 900, 450), 'max_angle_inclination_pit': _s(3, 100, 900, 350),
@@ -261,7 +263,16 @@ def inav_reply2(cmd, p):
     if cmd == 2: return [ord(c) for c in 'INAV'], False
     if cmd == 3: return INAV_VER, False
     if cmd == 0x2000:   # MSP2_INAV_STATUS: armingFlags u32 at bytes 10-13 (ARMED = bit 2), 8 box bytes, mixer profile
-        return [0] * 9 + list((4 if INAV_ARMED[0] else 0).to_bytes(4, 'little')) + [0] * 8 + [INAV_PROF['mix']], False
+        # byte 9: battery profile << 4 | control profile
+        return [0] * 8 + [(INAV_BAT[0] << 4) | INAV_PROF['ctl']] + list((4 if INAV_ARMED[0] else 0).to_bytes(4, 'little')) + [0] * 8 + [INAV_PROF['mix']], False
+    # TOOLS page: MSP_ACC_CALIBRATION 205 / MSP_MAG_CALIBRATION 206 / MSP_REBOOT 68 / MSP_SELECT_SETTING 210 /
+    # MSP2_INAV_SELECT_BATTERY_PROFILE 0x2018, all refused while armed (fc_msp.c); profile changes write the EEPROM
+    if cmd in (205, 206, 68, 210, 0x2018):
+        INAV_TOOLS.append((cmd, list(p)))
+        if INAV_ARMED[0]: return [], True
+        if cmd == 210: INAV_PROF['ctl'] = p[0]; INAV_STORES[0] += 1
+        if cmd == 0x2018: INAV_BAT[0] = p[0]; INAV_STORES[0] += 1
+        return [], False
     if cmd == 250:
         if INAV_ARMED[0]: return [2], True
         INAV_STORES[0] += 1
@@ -2811,3 +2822,148 @@ if _PX4 and not SPORT and not NATIVE:
     widget.page = 6
 widget.paramsPage, widget.page = 0, 1
 G._SPORTPUSH, G._POPMSPSPORT = _old
+
+# ---- TOOLS page (7, 1.0.1h): one-tap commands for the detected flight controller (tools.lua over the
+# PARAMS module's link). INAV / Betaflight (--inav, OD_FC=BF..) over MSP; ArduPilot over S.Port MAVlite
+# (tools/fake_mavlite.py: Stratos with the calibrations, then stock: baro + reboot only)
+_TOfind = L.eval('''function(wt)
+  local seen = {}
+  local function find(f, d)
+    if type(f) ~= "function" or seen[f] or d > 4 then return nil end
+    seen[f] = true
+    for i = 1, 300 do
+      local n, v = debug.getupvalue(f, i)
+      if n == nil then break end
+      if n == "TO" and type(v) == "table" then return v end
+      local r = find(v, d + 1) if r then return r end
+    end
+  end
+  for _, k in ipairs({ "wakeup0", "paint0", "event0", "wakeup", "paint", "event" }) do local r = find(wt[k], 0) if r then return r end end
+end''')
+def _tpaint():
+    global cv
+    cv = Canvas(); wt['paint'](widget)
+def _ttap(key):
+    """tap the TOOLS button whose name or label is key (as drawn last)"""
+    for _ in range(80):   # a person waits for the last command's answer
+        if not _PRfind(wt).TL.busy(): break
+        step(0.2)
+    _tpaint()
+    for bx in _TOfind(wt)._boxes().values():
+        if bx.b.name == key or bx.b.label == key:
+            tapxy(bx.x + bx.w // 2, bx.y + bx.h // 2)
+            return
+    raise AssertionError('no TOOLS button %r' % key)
+def _twait(cond, what, n=80):
+    for _ in range(n):
+        step(0.2)
+        if cond(): return
+    raise AssertionError('TOOLS: %s (result %r)' % (what, _PRfind(wt).TL.res))
+
+assert widget.toolsPage == 0, 'tools page off by default'
+widget.page, _seen = 1, set()
+for _ in range(10):
+    wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))
+assert 7 not in _seen, ('tools page out of the cycle while Off', _seen)
+_tools_ap = not NATIVE and SPORT
+if _tools_ap:
+    _ap.cmds, _ap.reboots, _ap.tools = [], 0, True
+    G._SPORTPUSH, G._POPMSPSPORT = _ap_push, _ap_pop
+widget.toolsPage, widget.page = 1, 1
+for _ in range(10):
+    wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
+    if widget.page == 7: break
+assert widget.page == 7, ('tools page in the cycle when On', widget.page)
+# order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
+widget.paramsPage = 1
+KEY('KEY_RTN_BREAK')
+assert widget.page == 6, ('TOOLS -> PARAMS', widget.page)
+for _ in range(3): step(0.2)
+for _ in range(2):   # a row open: RTN goes to the tab column first
+    KEY('KEY_RTN_BREAK')
+    if widget.page != 6: break
+assert widget.page == 1, ('RTN on PARAMS -> main page', widget.page)
+widget.paramsPage, widget.page = 0, 7
+for _ in range(60):
+    step(0.2)
+    _pt = _PRfind(wt)
+    if _pt is not None and _pt.TL.ready() and not _pt.TL.blocked(Tm.s): break
+_pt = _PRfind(wt)
+assert _pt is not None and _TOfind(wt) is not None, 'TOOLS: params + tools modules loaded'
+render('tools_%s%s.png' % (_BF.lower() + '_' if _BF else '', tag), 7)
+if NATIVE and _BF == 'BFOLD':
+    print('TOOLS (Ethos %s): old Betaflight shows the blocked screen OK' % tag)
+elif NATIVE and _BF:
+    _twait(lambda: _pt.TL.ready(), 'Betaflight ready')
+    _s0 = _FBF.stores
+    _ttap('Pitch +'); _twait(lambda: _FBF.trim == [1, 0] and _pt.TL.resCol == 'ok', 'acc trim pitch +1')
+    _ttap('Roll -'); _twait(lambda: _FBF.trim == [1, -1] and _pt.TL.resCol == 'ok', 'acc trim roll -1')
+    _twait(lambda: _FBF.stores > _s0, 'trim stored after the disarm (EEPROM)')
+    _ttap('PID profile 3'); _twait(lambda: _FBF.pid_prof == 2 and _pt.inav.profile == 2, 'PID profile 3')
+    _ttap('Rate profile 2'); _twait(lambda: _FBF.rate_prof == 1 and _pt.inav.rprof == 1, 'rate profile 2')
+    _ttap('Acc calibration'); _twait(lambda: (205, []) in _FBF.tools and _pt.TL.resCol == 'ok', 'acc calibration')
+    render('tools_%s_done_%s.png' % (_BF.lower(), tag), 7)
+    _FBF.armed = True
+    _twait(lambda: _pt.armedNow, 'Betaflight armed seen')
+    _n = len(_FBF.tools); _ttap('Mag calibration')
+    assert _pt.TL.res == 'Disarm first' and len(_FBF.tools) == _n, ('armed: nothing sent', _pt.TL.res)
+    _FBF.armed = False
+    _twait(lambda: not _pt.armedNow, 'Betaflight disarmed seen')
+    print('TOOLS Betaflight %s (Ethos %s): trim +/- stored, PID / rate profile, acc cal, armed lock OK' % (_BF, tag))
+elif NATIVE:
+    _twait(lambda: _pt.TL.ready(), 'INAV ready')
+    _ttap('Acc calibration'); _twait(lambda: (205, []) in INAV_TOOLS and _pt.TL.resCol == 'ok', 'acc calibration')
+    _ttap('Profile 2'); _twait(lambda: INAV_PROF['ctl'] == 1 and _pt.inav.tprof == 1, 'profile 2 active')
+    _ttap('Battery 3'); _twait(lambda: INAV_BAT[0] == 2 and _pt.inav.tbat == 2, 'battery profile 3')
+    render('tools_inav_done_%s.png' % tag, 7)
+    _ttap('Reboot')
+    assert not any(c == 68 for c, _ in INAV_TOOLS) and _pt.TL.res.startswith('Tap Reboot again'), ('reboot asks first', _pt.TL.res)
+    _ttap('Reboot'); _twait(lambda: any(c == 68 for c, _ in INAV_TOOLS), 'reboot sent')
+    _twait(lambda: _pt.inav.state == 'reboot', 'waits for the reboot')
+    _twait(lambda: _pt.inav.state == 'ready', 'INAV found again after the reboot')
+    INAV_ARMED[0] = True
+    _twait(lambda: _pt.armedNow, 'INAV armed seen')
+    _n = len(INAV_TOOLS); _ttap('Mag calibration')
+    assert _pt.TL.res == 'Disarm first' and len(INAV_TOOLS) == _n, ('armed: nothing sent', _pt.TL.res)
+    INAV_ARMED[0] = False
+    _twait(lambda: not _pt.armedNow, 'INAV disarmed seen')
+    print('TOOLS INAV (Ethos %s): acc cal, profile 2, battery 3, reboot with confirm + reconnect, armed lock OK' % tag)
+elif _tools_ap:
+    _ttap('Level'); _twait(lambda: _ap.cmds and _ap.cmds[-1][0] == 241 and _ap.cmds[-1][1][4] == 2 and _pt.TL.resCol == 'ok', 'level (Stratos)')
+    _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro (Stratos)')
+    _ttap('Compass (nose north)')
+    assert _pt.TL.res.startswith('Tap Compass N again'), _pt.TL.res
+    _ttap('Compass (nose north)'); _twait(lambda: _ap.cmds[-1][0] == 42006 and _pt.TL.resCol == 'ok', 'compass (Stratos)')
+    render('tools_ap_done_%s.png' % tag, 7)
+    _ap.tools = False   # stock ArduPilot
+    _ttap('Simple accel'); _twait(lambda: _ap.cmds[-1][1][4] == 4 and _pt.TL.resCol == 'bad', 'simple accel refused (stock)')
+    assert 'Stratos' in _pt.TL.res, _pt.TL.res
+    _ttap('Gyro'); _twait(lambda: _ap.cmds[-1][1][0] == 1 and _pt.TL.resCol == 'bad', 'gyro refused (stock)')
+    _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
+    _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1 and _pt.TL.res == 'Rebooting...', 'reboot (no ack)')
+    _ap.armed = True
+    _ttap('Level'); _twait(lambda: _pt.TL.resCol == 'bad' and _ap.cmds[-1][1][4] == 2, 'armed: refused')
+    _ap.armed, _ap.tools = False, True
+    print('TOOLS ArduPilot S.Port (Ethos %s): Stratos level / baro / compass, stock refusals named, reboot, armed refusal OK' % tag)
+    G._SPORTPUSH, G._POPMSPSPORT = _old
+else:
+    print('TOOLS (Ethos %s): page drawn (%s)' % (tag, _pt.TL.res or 'no command'))
+widget.toolsPage, widget.page = 0, 1
+
+# ---- message grouping (1.0.1h): a repeating cycle of PreArm messages stays one line each, with a count
+def _grp_check(T, where):
+    m = T.s.msgs
+    n0 = len(m)
+    cyc = ['PreArm: Compass not calibrated', 'PreArm: GPS 1: Bad fix', 'PreArm: Battery 1 below minimum arming voltage']
+    for _ in range(5):
+        for t in cyc: T.pushMsg(t, 2)
+    got = [m[i].text for i in range(n0 + 1, len(m) + 1)]
+    assert got == [t + ' (x5)' for t in cyc], ('PreArm cycle grouped', where, got)
+    T.pushMsg('Flight mode changed', 6)
+    T.pushMsg(cyc[0], 2)
+    got = [m[i].text for i in range(n0 + 1, len(m) + 1)]
+    assert got[-1] == cyc[0] + ' (x6)' and got[-2] == 'Flight mode changed' and len(got) == 4, ('match moves to the bottom', where, got)
+    print('message grouping (%s): 3-message PreArm cycle x5 -> 3 lines, a repeat moves to the bottom OK' % where)
+_grp_check(Tm, 'Ethos %s' % tag)
+if not os.environ.get('OD_PX4'):   # (the PX4 bridge runs have a real HEARTBEAT stream)
+    import hbcheck; hbcheck.check(L, Tm, 'Ethos %s' % tag)

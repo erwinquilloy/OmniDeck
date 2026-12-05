@@ -194,6 +194,11 @@ if wt['read']:
         print('read() skipped:', str(e)[:120])
 if WHO == 'omnideck' and PAGE == 'map':
     widget.page = 2
+# --page params / tools (1.0.1h): pages that are Off by default, switched on here
+if WHO == 'omnideck' and PAGE == 'params':
+    widget.paramsPage, widget.page = 1, 6
+if WHO == 'omnideck' and PAGE == 'tools':
+    widget.toolsPage, widget.page = 1, 7
 # --panel N (test42): the main page's top-right panel, 0 minimap, 1 home arrow, 2 radar,
 # 3 OmniDeck logo, 4 logo file (an older tree ignores it)
 if WHO == 'omnideck' and '--panel' in args:
