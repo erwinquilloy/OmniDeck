@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.0.1a"
+local VERSION = "1.0.1h"
 
 local function need(name) return assert(loadfile(name))() end
 local T = need("telem.lua")
@@ -74,6 +74,9 @@ local function params()
   return PR
 end
 local ED = nil   -- mission editor (medit.lua), see editor() below COL
+-- TOOLS page (tools.lua): loaded the first time the page is opened, dropped with the PARAMS module
+local TO = nil
+local function tools() if not TO then TO = need("tools.lua") end return TO end
 
 -- the PARAMS code (about 210 KB) leaves memory 10 s after the page is left, so it costs nothing
 -- until it is opened again (then it reloads, and the open tab is read again). Not while the
@@ -82,7 +85,7 @@ local ED = nil   -- mission editor (medit.lua), see editor() below COL
 local PARAMS_UNLOAD_S = 10
 local function paramsRelease()
   if not PR then return end
-  PR, ED = nil, nil   -- the mission editor holds the module too: it goes with it (not open here)
+  PR, ED, TO = nil, nil, nil   -- the mission editor holds the module too: it goes with it (not open here)
   T.onMavlite, T.onMavEnv, T.mavUsedAt = nil, nil, nil   -- telem.lua's hooks into it
   collectgarbage("collect")
 end
@@ -100,6 +103,7 @@ local PAGE_SUMMARY = 4
 local SUM_SHOW_S = 15    -- the flight summary opened by the disarm closes to main after this
 local PAGE_CHECK = 5     -- sensor check: what each telemetry lookup returns on this radio
 local PAGE_PARAMS = 6    -- parameters (S.Port / F.Port to ArduPilot)
+local PAGE_TOOLS = 7     -- one-tap commands: calibrations, profiles, reboot (tools.lua)
 local ORIENT = { [0] = "north", [1] = "heading" }
 
 -- round to a pixel; where Lua time is short (EdgeTX) the radio's own floor() is used directly
@@ -1425,6 +1429,7 @@ local function paint(w)
   elseif w.page == PAGE_SUMMARY then safe("summary", pageSummary, w, W, H, s, u)
   elseif w.page == PAGE_CHECK then safe("check", pageCheck, w, W, H, s, u)
   elseif w.page == PAGE_PARAMS then safe("params", function() paramsFor(w).paint(w, W, H, s, u, PR_CTX) end)
+  elseif w.page == PAGE_TOOLS then safe("tools", function() tools().paint(paramsFor(w), w, W, H, s, u, PR_CTX) end)
   else safe("main", pageMain, w, W, H, s, u) end
   lostFrame(W, H)
   errorBanner(W, H)
@@ -1554,7 +1559,7 @@ local function wakeup(w)
   -- INAV mission download: only on a native (non-passthrough) link, after the
   -- link has been up for a few seconds; the client stops by itself if the FC is not INAV
   -- (not while the PARAMS page talks to INAV: one MSP request at a time on the link)
-  if not OD_OTX and w.inavWp == 1 and s.fc == "INAV/BF" and T.alive() and w.page ~= PAGE_PARAMS then   -- OpenTX: no missions
+  if not OD_OTX and w.inavWp == 1 and s.fc == "INAV/BF" and T.alive() and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS then   -- OpenTX: no missions
     w.linkUpAt = w.linkUpAt or os.clock()
     if os.clock() - w.linkUpAt > 3 then
       MSPC.wakeup(s.link, s.armed)
@@ -1573,6 +1578,9 @@ local function wakeup(w)
     -- ArduPilot or INAV (INAV 9+, over MSP): any other flight controller leaves the page
     if s.fc and s.fc ~= "ArduPilot" and s.fc ~= "INAV/BF" then w.page = 1 lcd.invalidate()
     else paramsFor(w).wakeup(s) end
+  elseif w.page == PAGE_TOOLS then
+    if s.fc and s.fc ~= "ArduPilot" and s.fc ~= "INAV/BF" then w.page = 1 lcd.invalidate()
+    else tools().wakeup(paramsFor(w), s) end
   elseif inavDirty then
     -- INAV values changed in flight: stored (EEPROM) after the disarm, whatever page is open
     paramsFor(w).missionWakeup(s)
@@ -1589,7 +1597,7 @@ local function wakeup(w)
     MI.setAp(nil)
     if PR then PR.missionReset() end
   end
-  if w.page == PAGE_PARAMS or (ED and ED.active) then w.paramsLeftAt = nil
+  if w.page == PAGE_PARAMS or w.page == PAGE_TOOLS or (ED and ED.active) then w.paramsLeftAt = nil
   elseif PR and not (w.apMission == 1 and s.fc == "ArduPilot") and not inavDirty then
     w.paramsLeftAt = w.paramsLeftAt or nowc
     if nowc - w.paramsLeftAt >= PARAMS_UNLOAD_S then paramsRelease() w.paramsLeftAt = nil end
@@ -1638,12 +1646,14 @@ local function pageOn(w, p)
   -- ArduPilot (MAVlite) or INAV (MSP, INAV 9+; the page itself says when the FC is Betaflight or an
   -- older INAV); before the FC is known it stays out of the cycle too
   if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  -- TOOLS (setting "Tools page", Off by default): the flight controller is detected on the page
+  if p == PAGE_TOOLS then return (w.toolsPage or 0) == 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   return true
 end
 local function nextPage(w)
   local p = w.page
-  for _ = 1, PAGE_PARAMS do
-    p = p % PAGE_PARAMS + 1
+  for _ = 1, PAGE_TOOLS do
+    p = p % PAGE_TOOLS + 1
     if pageOn(w, p) then break end
   end
   w.page = p
@@ -1651,8 +1661,8 @@ local function nextPage(w)
 end
 local function prevPage(w)
   local p = w.page
-  for _ = 1, PAGE_PARAMS do
-    p = (p - 2) % PAGE_PARAMS + 1
+  for _ = 1, PAGE_TOOLS do
+    p = (p - 2) % PAGE_TOOLS + 1
     if pageOn(w, p) then break end
   end
   w.page = p
@@ -1714,7 +1724,7 @@ local tapAt, keyEvent   -- below: what a tap and a key do
 -- pages that act on the press itself, not the lift: nothing on them is dragged, and EdgeTX hands
 -- a widget one event per update, so on these heavy pages (mission editor, PARAMS) the lift was
 -- sometimes never seen and a button needed a second press (TX16S MK3 2026-11-25)
-local function onPress(w) return (w.page == 2 and ED and ED.active) or w.page == PAGE_PARAMS end
+local function onPress(w) return (w.page == 2 and ED and ED.active) or w.page == PAGE_PARAMS or w.page == PAGE_TOOLS end
 local function event(w, category, value, x, y)
   if category == EVT_TOUCH then
     if value == TOUCH_START then
@@ -1789,6 +1799,11 @@ tapAt = function(w, sx, sy, x, y)
     lcd.invalidate()
     if r ~= "next" then return true end
   end
+  if w.page == PAGE_TOOLS then
+    local r = tools().tap(paramsFor(w), T.s, x, y)
+    lcd.invalidate()
+    if r ~= "next" then return true end
+  end
   nextPage(w)
   return true
 end
@@ -1804,6 +1819,16 @@ keyEvent = function(w, category, value)
       or (value == KEY_ROTARY_RIGHT and "right") or (KEY_RTN_BREAK and value == KEY_RTN_BREAK and "back") or nil
     if k then
       local r = paramsFor(w).key(T.s, k)
+      lcd.invalidate()
+      if r == "next" then nextPage(w) return true end
+      return r == true
+    end
+  end
+  if category == EVT_KEY and w.page == PAGE_TOOLS then
+    local k = (value == KEY_ENTER_BREAK and "enter") or (value == KEY_ROTARY_LEFT and "left")
+      or (value == KEY_ROTARY_RIGHT and "right") or (KEY_RTN_BREAK and value == KEY_RTN_BREAK and "back") or nil
+    if k then
+      local r = tools().key(paramsFor(w), T.s, k)
       lcd.invalidate()
       if r == "next" then nextPage(w) return true end
       return r == true

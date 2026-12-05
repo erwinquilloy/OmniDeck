@@ -44,6 +44,8 @@ class FakeBF(FakeInav):
         self.rates = [self._rates(i) for i in range(4)]
         self.fil_global = None
         self.fil = [self._filters(i) for i in range(4)]
+        self.tools = []         # (cmd, payload) of every TOOLS command taken
+        self.trim = [0, 0]      # acc trim pitch, roll (MSP_ACC_TRIM 240 / MSP_SET_ACC_TRIM 239)
 
     def _profile(self, i):
         p = [0] * 15
@@ -101,6 +103,27 @@ class FakeBF(FakeInav):
             self.stores += 1
             return [], False
         if cmd in (PID, ADV, RC, FIL): return list(self.block(cmd)), False
+        # TOOLS page: calibrations refused while armed; MSP_SELECT_SETTING bit 7 = rate profile, a PID
+        # profile change is ignored while armed (no error), out of range -> 0; nothing here saves
+        if cmd in (205, 206, 68, 210, 239):
+            self.tools.append((cmd, list(p)))
+        if cmd in (205, 206):
+            return [], self.armed
+        if cmd == 68: return [0], False
+        if cmd == 210:
+            v = p[0]
+            if v & 0x80:
+                v &= 0x7F
+                self.rate_prof = v if v < 4 else 0
+            elif not self.armed:
+                self.pid_prof = v if v < 4 else 0
+            return [], False
+        if cmd == 240:
+            return [self.trim[0] & 0xFF, (self.trim[0] >> 8) & 0xFF, self.trim[1] & 0xFF, (self.trim[1] >> 8) & 0xFF], False
+        if cmd == 239:
+            s16 = lambda o: (p[o] | (p[o + 1] << 8)) - (0x10000 if p[o + 1] & 0x80 else 0)
+            self.trim = [s16(0), s16(2)]
+            return [], False
         if cmd in SET:
             get_cmd = SET[cmd]
             b = self.block(get_cmd)

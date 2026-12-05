@@ -339,6 +339,15 @@ function M.draw(x, y, w, h, s, o)
     local x0, x1 = math.floor((gx - w / 2) / T), math.floor((gx + w / 2) / T)
     local y0, y1 = math.floor((gy - h / 2) / T), math.floor((gy + h / 2) / T)
     TL.view(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T))
+    -- just zoomed: the last zoom's tiles, stretched, until this zoom's have loaded (no blank map)
+    local bk = TL.backs and TL.backs()
+    if bk then
+      for i = 1, #bk do
+        local e = bk[i]
+        local sz = e[4]
+        lcd.drawBitmap(I(cx + e[2] - gx), I(cy + e[3] - gy), e[1], sz, sz, sz)
+      end
+    end
     for ty = y0, y1 do
       for tx = x0, x1 do
         local bmp = TL.get(z, tx, ty)

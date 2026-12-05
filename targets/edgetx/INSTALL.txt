@@ -7,6 +7,26 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 WHAT'S NEW IN 1.0.1 (after 1.0.0)
+- Messages: a repeating set of messages now groups too (test build 1.0.1h). ArduPilot repeats its
+  PreArm checks in a cycle (compass, GPS, battery ...): each one stays one line with a count, e.g.
+  "PreArm: GPS 1: Bad fix (x14)", moved to the bottom when it comes again, instead of filling the
+  page. A message seen again within the last 10 lines or 2 minutes joins its line; later it gets a
+  new one.
+- Map tiles on zoom (test build 1.0.1h): the map no longer goes blank and fills in tile by tile
+  after + / - or the wheel. The tiles of the last zoom stay on screen, stretched, until the new
+  zoom's tiles have loaded, and zooming back to it is instant (no reading from the SD card).
+- NEW TOOLS page (test build 1.0.1h). Turn it on in OmniDeck Setup: "Tools page" = On (Off by
+  default). One tap does what a stick command or a ground station button does. OmniDeck finds
+  the flight controller by itself and shows its buttons:
+  INAV: calibrate Acc / Mag, profile 1-3, battery profile 1-3, Save, Reboot.
+  Betaflight: calibrate Acc / Mag, PID profile 1-4, rate profile 1-4, Acc trim (pitch / roll,
+  one step a tap, as the stick trims), Save, Reboot. Profile and trim changes are saved after
+  the disarm.
+  ArduPilot: Level, Accel (simple, model level), Gyro, Baro / airspeed zero, Compass with the
+  nose pointing north (needs a GPS fix), Reboot. Stock ArduPilot over S.Port / F.Port: only
+  Baro and Reboot. Stratos firmware 2.3.1 or later: all of them, over S.Port / F.Port and
+  ELRS / Crossfire. mLRS (cbridge): all of them on any ArduPilot.
+  Reboot and Compass ask for a second tap. Every button is locked while armed.
 - PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
   list for the flight controller and vehicle. User shows YOUR list from params.txt instead - only
   the rows you put there, for people who want fewer. params.txt has one part per flight controller

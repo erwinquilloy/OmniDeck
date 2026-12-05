@@ -135,6 +135,10 @@ local function configure(w)
   line = form.addLine("Params: edit in flight")
   form.addChoiceField(line, nil, { { "Off", 0 }, { "Gains and trim", 1 } },
     function() return w.flightEdit end, function(v) w.flightEdit = v end)
+  -- one-tap commands (calibrations, profiles, reboot) for the detected flight controller
+  line = form.addLine("Tools page")
+  form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },
+    function() return w.toolsPage end, function(v) w.toolsPage = v end)
   -- voice and alarms
   -- voice packs found in /scripts/omnideck/audio/
   local packs = AU.packs()
@@ -208,6 +212,8 @@ local SETTINGS = {
   { "battMain", "n", 0 },
   -- added for the page switch (1.0.0), at the end for the same reason
   { "pageSource", "src" }, { "pageSwMode", "n", 2 },
+  -- added for the TOOLS page (1.0.1h), at the end for the same reason
+  { "toolsPage", "n", 0 },
 }
 
 local function isSource(v) return type(v) == "userdata" end

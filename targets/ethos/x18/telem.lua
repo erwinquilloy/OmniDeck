@@ -207,12 +207,22 @@ local function pushMsg(text, sev)
   end
   local m = s.msgs
   sev = sev or 6
-  local last = m[#m]
-  if last and last.base == text and last.sev == sev then
-    -- the same message again (ArduPilot repeats PreArm failures, e.g. on every arm attempt):
-    -- one line with a count, like Yaapu, not a screen full of copies (TX16S + TBS 2026-11-04)
+  -- the same message again (ArduPilot repeats PreArm failures, e.g. on every arm attempt):
+  -- one line with a count, like Yaapu, not a screen full of copies (TX16S + TBS 2026-11-04).
+  -- Not only the last line: PreArm checks come round in a cycle (compass, GPS, battery, compass
+  -- ...), so a match among the last 10 lines and 2 minutes counts too, and that line moves to
+  -- the bottom (Marcin 2026-12-05). An older one (another flight, an hour later) gets a new line.
+  local t0, hit = now(), nil
+  for i = #m, math.max(1, #m - 9), -1 do
+    local e = m[i]
+    if t0 - e.t > 120 then break end
+    if e.base == text and e.sev == sev then hit = i break end
+  end
+  if hit then
+    local last = m[hit]
     last.n = last.n + 1
-    last.text, last.t = string.format("%s (x%d)", text, last.n), now()
+    last.text, last.t = string.format("%s (x%d)", text, last.n), t0
+    if hit < #m then table.remove(m, hit) m[#m + 1] = last end
   else
     m[#m + 1] = { text = text, base = text, n = 1, sev = sev, t = now() }
     s.msgTotal = (s.msgTotal or 0) + 1   -- running count of lines, so a scrolled view can stay put

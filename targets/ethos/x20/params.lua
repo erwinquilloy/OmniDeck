@@ -124,7 +124,7 @@ else
 end
 -- CRC_EXTRA of the messages used, and the ones read (the rest are stepped over)
 local CRCX = { [0] = 50, [20] = 214, [22] = 220, [23] = 168, [40] = 230, [43] = 132, [44] = 221,
-               [47] = 153, [51] = 196, [73] = 38 }
+               [47] = 153, [51] = 196, [73] = 38, [76] = 152, [77] = 143 }
 local MV = { sys = 1, comp = 1, seq = 0, found = false, usedAt = -100 }   -- the autopilot (HEARTBEAT), our sequence
 local MY_SYS, MY_COMP = 255, 25                -- we are a GCS; MAV_COMP_ID_USER1, not Mission Planner's 190
 P.mav = MV
@@ -567,6 +567,7 @@ local function handle(id, b)
   P.stats.rx = P.stats.rx + 1
   answered, silent, quietAt = true, 0, nil
   if id == MISSION_COUNT or id == MISSION_ITEM_INT or id == MISSION_ACK then missionHandle(id, b) return end
+  if id == 77 then P.TL.ack(b) return end   -- COMMAND_ACK (TOOLS page)
   if id ~= PARAM_VALUE or #b < 5 then return end
   local name = string.char(table.unpack(b, 5, math.min(#b, 20)))
   gotValue(name, b2f(b[1], b[2], b[3], b[4]), { b[1], b[2], b[3], b[4] })
@@ -625,7 +626,7 @@ function P.onCrsf(data)
 end
 
 -- ---------------------------------------------------------------- MAVLink receive (mLRS cbridge)
-local READ_IDS = { [0] = true, [22] = true, [40] = true, [44] = true, [47] = true, [51] = true, [73] = true }
+local READ_IDS = { [0] = true, [77] = true, [22] = true, [40] = true, [44] = true, [47] = true, [51] = true, [73] = true }
 local mvSt, mvHn, mvHdr, mvSkip, mvNeed, mvGot, mvBody, mvId = 0, 0, {}, 0, 0, 0, {}, 0
 local function u8(b, i) return b[i] or 0 end   -- MAVLink 2 leaves out trailing zero bytes
 
@@ -684,6 +685,11 @@ local function mavMessage(id, b, sys, comp)
       end
     end
     handle(22, nb)
+    return
+  end
+  if id == 77 then
+    local ts = u8(b, 9)
+    if ts == MY_SYS or ts == 0 then handle(77, { u8(b, 1), u8(b, 2), u8(b, 3) }) end
     return
   end
   -- mission messages: only those addressed to us (Mission Planner may be on the same stream)
@@ -1028,6 +1034,14 @@ local function mspReply(cmd, b, err)
     IN.state = (maj > 9 or (maj == 9 and mnr >= 1)) and "ready" or (maj == 9 and "buggy" or "old")
     return
   end
+  if m == "tool" then
+    -- a TOOLS page command (P.TL): only its own answer
+    local a = pend.a
+    if cmd ~= a.cmd and not (err and cmd == 0) then return end
+    pend = nil
+    P.TL.reply(a, b, err)
+    return
+  end
   if m == "status" and IN.variant == "BTFL" then
     -- MSP_STATUS_EX -> cycle u16, i2c u16, sensors u16, flight mode flags u32 (bit 0 = ARM, always
     -- the first box), PID profile u8, load u16, profile count u8, rate profile u8
@@ -1049,6 +1063,7 @@ local function mspReply(cmd, b, err)
     pend = nil
     if not err and #b >= 13 then
       IN.armed, IN.armedAt = floor(u32(b, 10) / 4) % 2 == 1, os.clock()
+      IN.tprof, IN.tbat = (b[9] or 0) % 16, floor((b[9] or 0) / 16)   -- (TOOLS page)
     end
     return
   end
@@ -1801,6 +1816,78 @@ function P.TR.tick(s)
   end)
 end
 
+-- ---------------------------------------------------------------- TOOLS page
+-- One-shot commands: INAV / Betaflight over this module's MSP link (the stick gestures: calibrations,
+-- profiles, Betaflight acc trim, save, reboot); ArduPilot as COMMAND_LONG over MAVlite (S.Port, F.Port,
+-- ELRS / Crossfire with Stratos) or MAVLink (mLRS cbridge). tools.lua draws the page and builds the
+-- commands; one at a time. The flight controller refuses them while armed anyway.
+P.TL = { q = nil, res = nil, resCol = nil, resAt = nil, trim = nil, bootAt = nil }
+function P.TL.blocked(s) return blocked(s) end
+function P.TL.link() return link end
+function P.TL.ready()
+  if link == "MSP" then return IN.state == "ready" end
+  if link == "MAVLINK" then return MV.found and MV.ap == 3 end
+  return link == "S.Port" or link == "CRSF"
+end
+function P.TL.busy() return P.TL.q ~= nil or (pend ~= nil and (pend.m == "tool" or pend.m == "toolap")) end
+function P.TL.done(text, col) P.TL.res, P.TL.resCol, P.TL.resAt = text, col, os.clock() end
+-- a = { cmd =, pl = { bytes } (MSP) | p = { params } (ArduPilot), label =, k = kind, ok = text when done,
+--       dp =, dr = (Betaflight trim steps), wait = s (ArduPilot: how long the answer may take) }
+function P.TL.run(a)
+  if P.TL.busy() or not P.TL.ready() then return false end
+  P.TL.q = a
+  P.TL.done(a.label .. ": sending...", "warn")
+  return true
+end
+function P.TL.reply(a, b, err)
+  if err then P.TL.done(a.label .. ": refused" .. (P.armedNow and " (armed)" or ""), "bad") return end
+  if a.k == "trimread" then
+    -- MSP_ACC_TRIM -> pitch s16, roll s16; a step asked for goes back as MSP_SET_ACC_TRIM
+    local function s16(o) local v = (b[o] or 0) + (b[o + 1] or 0) * 256 return v >= 32768 and v - 65536 or v end
+    local pt, rl = s16(1) + (a.dp or 0), s16(3) + (a.dr or 0)
+    P.TL.trim = { pt, rl }
+    if (a.dp or 0) == 0 and (a.dr or 0) == 0 then P.TL.done(a.ok or "", "ok") return end
+    local up, ur = pt % 65536, rl % 65536
+    P.TL.q = { cmd = 239, pl = { up % 256, floor(up / 256), ur % 256, floor(ur / 256) }, label = a.label, k = "trimset", ok = a.ok }
+    return
+  end
+  if a.k == "trimset" or a.k == "bfprof" then IN.dirty = true end   -- stored by the EEPROM write (disarmed)
+  if a.k == "save" then IN.dirty, IN.stored = false, "ok" end
+  if a.k == "reboot" then IN.state, P.TL.bootAt, IN.armed = "reboot", os.clock(), nil end
+  IN.statusAt = -10   -- the new profile / arming state at once
+  P.TL.done(a.ok or (a.label .. ": done"), "ok")
+end
+-- ArduPilot COMMAND_LONG: MAVLink (all 7 params, target) or MAVlite (command, param count, params)
+function P.TL.sendAp(a)
+  local t = {}
+  if link == "MAVLINK" then
+    for i = 1, 7 do local f = f2b(a.p[i] or 0) t[#t + 1], t[#t + 2], t[#t + 3], t[#t + 4] = f[1], f[2], f[3], f[4] end
+    t[29], t[30], t[31], t[32], t[33] = a.cmd % 256, floor(a.cmd / 256), MV.sys, MV.comp, 0
+    MV.idleAt = nil
+    mavSend(76, t)
+    return
+  end
+  t = { a.cmd % 256, floor(a.cmd / 256), #a.p }
+  for i = 1, #a.p do local f = f2b(a.p[i]) t[#t + 1], t[#t + 2], t[#t + 3], t[#t + 4] = f[1], f[2], f[3], f[4] end
+  send(76, t)
+end
+-- COMMAND_ACK (MAVlite or MAVLink): command u16, result u8
+P.TL.RES = { [1] = "busy, try again", [2] = "refused", [3] = "not in this firmware (Stratos update or mLRS cbridge)",
+  [4] = "failed (see messages)", [5] = "started" }
+function P.TL.ack(b)
+  if not (pend and pend.m == "toolap") then return end
+  local a = pend.a
+  if (b[1] or 0) + (b[2] or 0) * 256 ~= a.cmd then return end
+  pend = nil
+  local r = b[3] or 0
+  if r == 0 or r == 5 then P.TL.done(a.ok or (a.label .. ": done"), "ok")
+  else P.TL.done(a.label .. ": " .. ((r == 4 and a.fail) or P.TL.RES[r] or ("result " .. r)) .. ((r == 2 or r == 4) and P.armedNow and " (armed)" or ""), "bad") end
+end
+-- after an INAV / Betaflight reboot: ask who is there again once the flight controller is back
+function P.TL.tick()
+  if IN.state == "reboot" and os.clock() - (P.TL.bootAt or 0) >= 5 then IN.state = "variant" end
+end
+
 local function service(s, pageOpen)
   if quietAt and os.clock() - quietAt >= QUIET_RETRY_S then quietAt, silent = nil, 0 end
   if pageOpen then
@@ -1904,6 +1991,20 @@ local function service(s, pageOpen)
       return
     end
   end
+  if pend and pend.m == "toolap" then
+    if not pend.at then pend.at = now end
+    if now - pend.at < (pend.a.wait or SET_TIMEOUT) + slowness() then return end
+    local a = pend.a
+    pend = nil
+    if a.k == "reboot" then P.TL.done(a.ok, "ok") else P.TL.done(a.label .. ": no answer", "bad") end
+    return
+  end
+  if link ~= "MSP" and P.TL.q and not pend and (link ~= "MAVLINK" or MV.found) then
+    local a = P.TL.q
+    P.TL.q, pend = nil, { m = "toolap", a = a }
+    P.TL.sendAp(a)
+    return
+  end
   if link == "MSP" then
     if pend and pend.m then
       -- INAV housekeeping (variant, version, EEPROM write): three tries
@@ -1911,9 +2012,11 @@ local function service(s, pageOpen)
       if now - pend.at < READ_TIMEOUT + slowness() then return end
       pend.tries = pend.tries + 1
       if pend.tries >= 3 then
-        local m = pend.m
+        local m, a = pend.m, pend.a
         pend = nil
-        if m == "store" then
+        if m == "tool" then
+          P.TL.done(a.label .. ": no answer", "bad")
+        elseif m == "store" then
           IN.stored, IN.storeHold = "fail", now + 10
           if edit then phase, phaseCol = "Saved, NOT stored yet (no answer): trying again", "warn" end
         else
@@ -1936,6 +2039,12 @@ local function service(s, pageOpen)
         IN.statusAt = now
         pend = { m = "status", tries = 0 }
         mspSend(IN.variant == "BTFL" and BFX.STATUS_EX or MSP2_INAV_STATUS)
+        return
+      end
+      if P.TL.q then
+        local a = P.TL.q
+        P.TL.q, pend = nil, { m = "tool", tries = 0, a = a }
+        mspSend(a.cmd, a.pl)
         return
       end
       -- stored only when INAV said "disarmed" within the last 3 s (and the radio agrees)
@@ -2086,6 +2195,7 @@ end
 
 function P.wakeup(s) service(s, true) end          -- PARAMS page open
 function P.missionWakeup(s) service(s, false) end  -- any other page: mission download only
+function P.toolsWakeup(s) P.TL.tick() service(s, false) end   -- TOOLS page: commands, no rows read
 
 -- ---------------------------------------------------------------- editing
 local function flash(t, c) status, statusCol, msgAt = t, c, os.clock() end
