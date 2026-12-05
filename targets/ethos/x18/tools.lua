@@ -87,6 +87,7 @@ local function current(P, s)
     return nil, nil
   end
   if s.fc == "ArduPilot" then
+    if s.mavFc then return "MAV", nil end   -- Betaflight / INAV over mLRS MAVLink (telem.lua)
     if s.px4 or (P.mav and P.mav.ap == 12) then return "PX4", nil end
     return "AP", apRows()
   end
@@ -133,6 +134,7 @@ function M.paint(P, w, W, H, s, u, ctx)
   local why, more = TL.blocked(s)
   local msg = nil
   if kind == "PX4" then why, more = "No tools for PX4", "Calibrate in QGroundControl."
+  elseif kind == "MAV" then why, more = "No tools over MAVLink", s.mavFc .. " over mLRS MAVLink: use its Configurator."
   elseif why then why = (string.gsub(why, "^Parameters", "Tools"))
   elseif not kind or not TL.ready() then
     msg = (P.inav.state == "reboot") and "Rebooting..." or "Connecting to the flight controller..."

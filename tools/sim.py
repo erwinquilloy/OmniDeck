@@ -2874,6 +2874,16 @@ for _ in range(10):
     wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
     if widget.page == 7: break
 assert widget.page == 7, ('tools page in the cycle when On', widget.page)
+# order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
+widget.paramsPage = 1
+KEY('KEY_RTN_BREAK')
+assert widget.page == 6, ('TOOLS -> PARAMS', widget.page)
+for _ in range(3): step(0.2)
+for _ in range(2):   # a row open: RTN goes to the tab column first
+    KEY('KEY_RTN_BREAK')
+    if widget.page != 6: break
+assert widget.page == 1, ('RTN on PARAMS -> main page', widget.page)
+widget.paramsPage, widget.page = 0, 7
 for _ in range(60):
     step(0.2)
     _pt = _PRfind(wt)
@@ -2955,3 +2965,5 @@ def _grp_check(T, where):
     assert got[-1] == cyc[0] + ' (x6)' and got[-2] == 'Flight mode changed' and len(got) == 4, ('match moves to the bottom', where, got)
     print('message grouping (%s): 3-message PreArm cycle x5 -> 3 lines, a repeat moves to the bottom OK' % where)
 _grp_check(Tm, 'Ethos %s' % tag)
+if not os.environ.get('OD_PX4'):   # (the PX4 bridge runs have a real HEARTBEAT stream)
+    import hbcheck; hbcheck.check(L, Tm, 'Ethos %s' % tag)

@@ -2053,6 +2053,8 @@ def _grp_check(T, where):
     assert got[-1] == cyc[0] + ' (x6)' and got[-2] == 'Flight mode changed' and len(got) == 4, ('match moves to the bottom', where, got)
     print('message grouping (%s): 3-message PreArm cycle x5 -> 3 lines, a repeat moves to the bottom OK' % where)
 _grp_check(UIm.T, 'EdgeTX %s' % tag)
+if not os.environ.get('OD_PX4'):   # (the PX4 bridge runs have a real HEARTBEAT stream)
+    import hbcheck; hbcheck.check(L, UIm.T, 'EdgeTX %s' % tag)
 
 # ---- TOOLS page (7, 1.0.1h): one-tap commands for the detected flight controller (tools.lua over
 # the PARAMS module's link). INAV / Betaflight (--native, OD_FC=BF..) over MSP; ArduPilot over
@@ -2096,6 +2098,16 @@ if not OTX:
         frame(G.EVT_VIRTUAL_ENTER)
         if wd.page == 7: break
     assert wd.page == 7, ('tools page in the cycle when On', wd.page)
+    # order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
+    wd.paramsPage = 1
+    frame(G.EVT_VIRTUAL_EXIT)
+    assert wd.page == 6, ('TOOLS -> PARAMS', wd.page)
+    for _ in range(3): _tpump(1)
+    for _ in range(2):   # a row open: RTN goes to the tab column first
+        frame(G.EVT_VIRTUAL_EXIT)
+        if wd.page != 6: break
+    assert wd.page == 1, ('RTN on PARAMS -> main page', wd.page)
+    wd.paramsPage, wd.page = 0, 7
     G._MAXN['refresh'] = 0
     _pt = None
     for _ in range(300):

@@ -1411,6 +1411,8 @@ local function blocked(s)
     return nil
   end
   if s.fc ~= "ArduPilot" then return "Parameters need ArduPilot, INAV or Betaflight", "" end
+  -- Betaflight / INAV over mLRS MAVLink (telem.lua reads the HEARTBEAT): no parameters that way
+  if s.mavFc then return "No parameters over MAVLink", s.mavFc .. " over mLRS MAVLink: use its Configurator." end
   -- PX4 shows up as ArduPilot passthrough over mLRS. Its parameters only work with real MAVLink:
   -- mLRS with Tx Ser Port = cbridge (telem.lua's s.px4 is the FM-text guess without it)
   if link == "MAVLINK" and MV.ap == 12 then

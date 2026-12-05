@@ -1598,13 +1598,17 @@ local function pageOn(w, p)
   -- older INAV); before the FC is known it stays out of the cycle too
   if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   -- TOOLS (setting "Tools page", Off by default): the flight controller is detected on the page
-  if p == PAGE_TOOLS then return (w.toolsPage or 0) == 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  if p == PAGE_TOOLS then return (w.toolsPage or 0) == 1 and not T.s.mavFc and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   return true
 end
+-- page order: ... sensor check, TOOLS, PARAMS, main. TOOLS sits before PARAMS so that leaving
+-- PARAMS (BACK / RTN) lands on the main page (user 2026-12-05). Page numbers stay as they were
+-- (saved Start page, EdgeTX's per-screen Page option)
 local function nextPage(w)
+  local NX = { 2, 3, 4, 5, 7, 1, 6 }
   local p = w.page
   for _ = 1, PAGE_TOOLS do
-    p = p % PAGE_TOOLS + 1
+    p = NX[p] or 1
     if pageOn(w, p) then break end
   end
   w.page = p
@@ -1612,8 +1616,9 @@ local function nextPage(w)
 end
 local function prevPage(w)
   local p = w.page
+  local PV = { 6, 1, 2, 3, 4, 7, 5 }
   for _ = 1, PAGE_TOOLS do
-    p = (p - 2) % PAGE_TOOLS + 1
+    p = PV[p] or 1
     if pageOn(w, p) then break end
   end
   w.page = p

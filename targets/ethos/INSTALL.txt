@@ -24,6 +24,11 @@ WHAT'S NEW IN 1.0.1 (after 1.0.0)
   Baro and Reboot. Stratos firmware 2.3.1 or later: all of them, over S.Port / F.Port and
   ELRS / Crossfire. mLRS (cbridge): all of them on any ArduPilot.
   Reboot and Compass ask for a second tap. Every button is locked while armed.
+  The page comes right before PARAMS, so BACK on PARAMS goes to the main page.
+- mLRS on MAVLink with INAV or Betaflight: no longer taken for ArduPilot (test build 1.0.1h).
+  With mLRS Tx Ser Port = cbridge, OmniDeck reads the flight controller's heartbeat: Betaflight
+  modes get their own names (Acro, Angle, Horizon, Alt Hold, Pos Hold, Rescue...), and the Tools
+  and PARAMS pages say they don't work over MAVLink. Without cbridge it can't tell, as before.
 - PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
   list for the flight controller and vehicle. User shows YOUR list from params.txt instead - only
   the rows you put there, for people who want fewer. params.txt has one part per flight controller

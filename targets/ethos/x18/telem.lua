@@ -319,7 +319,9 @@ local function pt(appId, lo, hi)
     local m = ext(lo, hi, 0, 5) - 1          -- sent as custom_mode + 1
     s.ptMode0 = m == 0
     if m ~= 0 then s.px4 = nil end            -- a real ArduPilot mode: not PX4 (see px4FromText)
-    if not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
+    -- Betaflight over mLRS (RT.hbGot): its own mode names, from the HEARTBEAT
+    if s.mavFc == "Betaflight" then s.mode = s.bfMode
+    elseif not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
     s.flying = ext(lo, hi, 7, 1) == 1
     s.armed = ext(lo, hi, 8, 1) == 1
     s.battFs = ext(lo, hi, 9, 1) == 1
@@ -490,6 +492,7 @@ function T.envFrame(cmd, data)
   T.bridgeAt, T.bridgeN = now(), T.bridgeN + 1
   T.bridgeBytes = (T.bridgeBytes or 0) + #data - off
   if RT.listenTo and now() < RT.listenTo then RT.feed(data, off) end
+  RT.hb(data, off)
   if T.onMavEnv then T.onMavEnv(data, off) end
 end
 -- PX4 Return over mLRS: where it goes depends on PX4's RTL_TYPE, which the telemetry doesn't carry.
@@ -573,6 +576,75 @@ function RT.value(buf)
   local v = p(1) + p(2) * 256 + p(3) * 65536 + p(4) * 16777216   -- INT32, sent as its bytes
   if v >= 2147483648 then v = v - 4294967296 end
   s.rtlType, RT.want, RT.listenTo = v, false, nil
+end
+-- Who sends the MAVLink (1.0.1h; tester 2026-12-05: Betaflight over mLRS showed "fc ArduPilot").
+-- mLRS builds its passthrough from any autopilot's MAVLink, so the 0x50xx frames don't prove
+-- ArduPilot. The HEARTBEAT does, and only the bridge (mLRS Tx Ser Port = cbridge) carries it:
+-- autopilot 3 ArduPilot, 12 PX4, 0 (generic) INAV or Betaflight. INAV sets base_mode bit 0 (custom
+-- mode; its modes in ArduPilot numbers), Betaflight never does and numbers its modes its own way
+-- (4.5 / 2025.12: 1 Acro, 0 Angle or Horizon; 2026.6: 0 Acro, 1 Angle, 2 Horizon ...); in both,
+-- base_mode's stabilize flag (16) is clear only in Acro. s.mavFc = "Betaflight" / "INAV"; nil for
+-- ArduPilot, PX4 or not known (no cbridge: as before)
+RT.BF = { [0] = "ANGLE", "ANGLE", "HORIZON", "ALT HOLD", "POS HOLD", "AUTOPILOT", "RESCUE", "FAILSAFE" }
+RT.hn, RT.hskip, RT.htries = 0, 0, 0
+function RT.hbGot(b, h)   -- the HEARTBEAT packet, its header length
+  local ap, base, cm = b[h + 6] or 0, b[h + 7] or 0, b[h + 1] or 0
+  if ap == 8 then return end   -- a GCS or another component
+  RT.hbAt = now()
+  if ap == 3 then s.mavFc = nil return end
+  if ap == 12 then s.mavFc, s.px4 = nil, true return end
+  if base % 2 == 1 then s.mavFc = "INAV" return end
+  s.mavFc = "Betaflight"
+  s.bfMode = (math.floor(base / 16) % 2 == 0) and "ACRO" or (RT.BF[cm] or ("MODE " .. cm))
+  s.mode = s.bfMode
+end
+-- one bridge frame: MAVLink 1 or 2 packets; only a 9-byte message 0 from component 1 is read,
+-- the rest jumped over. Read until the autopilot is known, then only for Betaflight (its mode)
+function RT.hb(data, off)
+  if not s.mavFc and now() - (RT.hbAt or -10) < 5 then RT.hn, RT.hskip = 0, 0 return end
+  local last = off + 2 + (data[off + 2] or 0)
+  if last > #data then last = #data end
+  local i = off + 3
+  while i <= last do
+    if RT.hskip > 0 then
+      local k = last - i + 1
+      if k > RT.hskip then k = RT.hskip end
+      RT.hskip, i = RT.hskip - k, i + k
+    else
+      local c = data[i]
+      i = i + 1
+      local n = RT.hn
+      if n == 0 then
+        if c == 0xFD or c == 0xFE then RT.hbuf, RT.hn = { c }, 1 end
+      else
+        local b = RT.hbuf
+        n = n + 1
+        b[n], RT.hn = c, n
+        local v2 = b[1] == 0xFD
+        local h = v2 and 10 or 6
+        if n == h then
+          local len = b[2]
+          local total = v2 and (12 + len + (b[3] % 2 == 1 and 13 or 0)) or (8 + len)
+          local id = v2 and (b[8] + b[9] * 256 + c * 65536) or c
+          if id ~= 0 or (v2 and b[7] or b[5]) ~= 1 or len ~= 9 then RT.hskip, RT.hn = total - h, 0
+          else RT.htot = total end
+        elseif n == h + 9 then
+          RT.hbGot(b, h)
+          RT.hskip, RT.hn = RT.htot - n, 0
+        end
+      end
+    end
+  end
+end
+-- each update (CRSF, passthrough coming in): no HEARTBEAT for 3 s = wake the bridge with a GCS
+-- HEARTBEAT every 2 s, 5 at most until bridge frames arrive (ELRS / TBS ignore the frame type)
+function RT.hbTick()
+  local t = now()
+  if s.link ~= "CRSF" or not T.crsfPush or t - s.lastPt > 3 or t - (RT.hbAt or -10) < 3 then return end
+  if T.bridgeAt and t - T.bridgeAt < 3 then RT.htries = 0 return end
+  if RT.htries >= 5 or t - (RT.hsent or -10) < 2 then return end
+  RT.htries, RT.hsent = RT.htries + 1, t
+  pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
 end
 -- each update (CRSF): ask when a PX4 is first seen and when Return starts
 function RT.tick()
@@ -1297,7 +1369,7 @@ function T.sensorCheck(kind)
   for i = 0, 1 do mod[#mod + 1] = moduleOn(i) and "on" or "off" end
   local ta = telemActive()
   rows.header = string.format("link %s  int %s ext %s  pt %s  fc %s  tlm %s", tostring(kind), mod[1], mod[2],
-    (now() - s.lastPt <= ptWindow()) and "yes" or "no", tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
+    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.mavFc and (s.mavFc .. " (MAVLink)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
   if not kind then return rows end
   for _, key in ipairs(CHECK_KEYS) do
     local src = findSource(key, kind)
@@ -1450,6 +1522,7 @@ function T.wakeup(linkMode)
     for _ = 1, OD_MAX_CRSF or 20 do if not crsfPop() then break end got = true end
     bridgePop()
     RT.tick()   -- (PX4 return type)
+    RT.hbTick()   -- (who sends the MAVLink)
     -- with what the last update's drain collected (nothing pending on S.Port: skipped)
     if pendN > 0 or gpsLat or gpsLon then flushPt(2) end
   end
