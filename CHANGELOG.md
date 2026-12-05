@@ -30,6 +30,17 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
   - On Ethos the PX4 code and lists load only when a PX4 is connected, so other aircraft use no extra memory.
   - PX4 parameters need mLRS: ExpressLRS, Crossfire and S.Port can't carry PX4's MAVLink to the radio.
 
+### TOOLS page (new)
+
+- One tap does what a stick command or a ground station button does, on the X20, X18 and EdgeTX. Off by default: widget settings (Ethos) or OmniDeck Setup (EdgeTX), "Tools page" = On. OmniDeck finds the flight controller by itself and shows its buttons:
+  - **INAV:** calibrate Acc / Mag, profile 1-3, battery profile 1-3, Save, Reboot.
+  - **Betaflight:** calibrate Acc / Mag, PID profile 1-4, rate profile 1-4, Acc trim (pitch / roll, one step a tap, as the stick trims), Save, Reboot. Profile and trim changes are saved after the disarm.
+  - **ArduPilot:** Level, Accel (simple, model level), Gyro, Baro / airspeed zero, Compass with the nose pointing north (ArduPilot's "large vehicle" calibration, needs a GPS fix), Reboot. Stock ArduPilot over S.Port / F.Port: only Baro and Reboot. ArduPlane Stratos 2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS (cbridge): all of them on any ArduPilot.
+  - PX4: no tools (calibrate in QGroundControl).
+- Reboot and Compass ask for a second tap. Every button is locked while armed.
+- Betaflight answers Mag with "refused" when its firmware was built without compass support (`USE_MAG`, the MAG option of the online build).
+- The page comes right before PARAMS, so BACK on PARAMS goes to the main page.
+
 ### PARAMS page
 
 - **ArduCopter and Rover lists** (new), picked from the vehicle type ArduPilot sends with the telemetry:
@@ -47,8 +58,17 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **Big step buttons move ten steps of the row** and are labelled with the real jump: the X18's -10 / +10 (for example -500 / +500 on a 50 ms step), and on the X20 and EdgeTX a row above - + where it fits. They used to say ±10 whatever the step. The INAV throttle rows are back to a 10 µs step on the X18, as on the other radios.
 - An n/a row of the open group is asked again by itself after 10 s over mLRS (30 s before), since an answer can be lost on the way.
 
+### Messages
+
+- **A repeating set of messages groups too.** ArduPilot repeats its PreArm checks in a cycle (compass, GPS, battery ...): each one now stays one line with a count, for example "PreArm: GPS 1: Bad fix (x14)", moved to the bottom when it comes again, instead of filling the page. A message seen again within the last 10 lines or 2 minutes joins its line; later it gets a new one.
+
+### Map (EdgeTX)
+
+- **No more blank map while zooming.** The tiles of the last zoom stay on screen, stretched, until the new zoom's tiles have loaded, and zooming back shows them at once without reading the SD card. The TX16S MK3 uses less of EdgeTX's Lua time while zooming (76 % of the limit at most, from 90-95 %). Ethos maps are unchanged.
+
 ### mLRS
 
+- **INAV and Betaflight over mLRS MAVLink are no longer taken for ArduPilot.** mLRS turns any flight controller's MAVLink into ArduPilot-style telemetry, so OmniDeck used to show "fc ArduPilot" and ArduPilot mode names (Betaflight's Acro read MANUAL). With mLRS Tx Ser Port = cbridge, OmniDeck now reads the flight controller's heartbeat: Betaflight modes get their own names (Acro, Angle, Horizon, Alt Hold, Pos Hold, Autopilot, Rescue, Failsafe; Betaflight 4.5, 2025.12 and 2026.6), the sensor check page shows "fc Betaflight (MAVLink)" or "fc INAV (MAVLink)", and the TOOLS and PARAMS pages say they don't work over MAVLink. Without cbridge OmniDeck can't tell, as before.
 - **Faster PARAMS at 50 Hz:** the radio reads more bridge frames per update while the PARAMS page or a mission waits for answers (X20 and X18 up to 12; EdgeTX up to 12, the extra ones only while the update has CPU to spare).
 - A missing answer is asked again after three times the measured answer time (2 to 8 s) instead of a fixed 3.5 s.
 - **Ethos uses less Lua memory** on the PARAMS page over mLRS: bridge frames are read in place, the MAVLink stream is not parsed while nothing waits for an answer, and Lua's memory is collected a little each update. This fixes an X20S restarting into emergency mode while reading at 19 Hz.
