@@ -144,9 +144,44 @@ local COPTER = {
 -- MAV_TYPE values that run ArduCopter (quad, coax, heli, hexa, octo, tri, dodeca, deca)
 local COPTER_TYPES = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true }
 
+-- Rover and boats (MAV_TYPE 10 / 11): Rover 4.7.3 mode.h
+local ROVER = {
+  [0] = "MANUAL", [1] = "ACRO", [3] = "STEERING", [4] = "HOLD", [5] = "LOITER", [6] = "FOLLOW",
+  [7] = "SIMPLE", [8] = "DOCK", [9] = "CIRCLE", [10] = "AUTO", [11] = "RTL", [12] = "SMART RTL",
+  [15] = "GUIDED", [16] = "INIT",
+}
+
 local function apModeName(n)
-  local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or PLANE
+  local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or ((s.frame == 10 or s.frame == 11) and ROVER) or PLANE
   return tbl[n] or ("MODE " .. n)
+end
+
+-- PX4 over mLRS (the colour build's px4FromText): mLRS fills 0x5001 with HEARTBEAT custom_mode + 1,
+-- always mode 0 for PX4, and mLRS Tx firmware from 2026-11-29 writes PX4's mode as text into the
+-- CRSF flight mode sensor (ArduPilot's mode 0 always "STAB" on a copter, "MANU" otherwise). 0x5001
+-- on mode 0 while the text names another PX4 mode for 2 s = PX4; any other 0x5001 mode ends it.
+-- Names as QGroundControl shows them; a fixed wing's Position / Hold are Cruise / Orbit.
+local PX4_NAMES = ",MANU=Manual,ALTH=Altitude,POSI=Position,ORBT=Orbit,SLOW=Position Slow,RDY=Ready," ..
+  "TKOF=Takeoff,LOIT=Hold,MISS=Mission,RTL=Return,LAND=Land,FOLL=Follow Me,PLND=Precision Land," ..
+  "VTKO=VTOL Takeoff,GUID=Guided Course,DESC=Descend,ACRO=Acro,OFFB=Offboard,STAB=Stabilized," ..
+  "RATT=Rattitude,SIMP=Simple,TERM=Termination,CRUS=Altitude Cruise,PARK=Parking,"
+local px4Since = nil
+local function px4FromText(raw)
+  if type(raw) ~= "string" then return end
+  local name = string.match(string.gsub(raw, "[%*!%?]+$", ""), "^%s*(.-)%s*$")   -- "RTL *" -> "RTL"
+  local m = name ~= "" and string.match(PX4_NAMES, "," .. name .. "=([^,]+),") or nil
+  if m and s.frame == 1 then m = (name == "POSI" and "Cruise") or (name == "LOIT" and "Orbit") or m end
+  if s.px4 then
+    if m then s.mode = m end
+    return
+  end
+  local zero = (s.frame and (COPTER_TYPES[s.frame] or s.frame == 12)) and "STAB" or "MANU"
+  if m and s.ptMode0 and name ~= zero then
+    px4Since = px4Since or now()
+    if now() - px4Since >= 2 then s.px4, s.mode = true, m end
+  else
+    px4Since = nil
+  end
 end
 
 -- ---------------------------------------------------------------- status text
@@ -259,7 +294,9 @@ local function pt(appId, lo, hi)
     decodeText(lo, hi)
   elseif appId == 0x5001 then
     local m = ext(lo, hi, 0, 5) - 1          -- sent as custom_mode + 1
-    s.mode = m >= 0 and apModeName(m) or nil
+    s.ptMode0 = m == 0
+    if m ~= 0 then s.px4 = nil end            -- a real ArduPilot mode: not PX4 (see px4FromText)
+    if not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
     s.flying = ext(lo, hi, 7, 1) == 1
     s.armed = ext(lo, hi, 8, 1) == 1
     s.battFs = ext(lo, hi, 9, 1) == 1
@@ -1006,6 +1043,16 @@ function T.wakeup(linkMode)
       end
       if kind == "crsf" and slowPt() and now() - s.lastPt > FILL_AFTER_S and (lq == nil or lq > 0) then fillFromCrsf() end
       if kind == "crsf" and s.satsCapped and telemActive() ~= false and (lq == nil or lq > 0) then readSats() end
+      -- PX4 over mLRS (see px4FromText): the flight mode text, while 0x5001 says mode 0
+      if kind == "crsf" and (s.ptMode0 or s.px4) then
+        local mode = srcVal("mode", "crsf")
+        if mode ~= nil and type(mode) ~= "string" then
+          local src = findSource("mode", "crsf")
+          local ok, sv = pcall(function() return src:stringValue() end)
+          mode = (ok and type(sv) == "string" and tonumber(sv) == nil) and sv or nil
+        end
+        px4FromText(mode)
+      end
     end
     -- ArduPilot sends no "ready to arm" flag. Not ready: a PreArm message in the last 35 s, or
     -- what telemetry shows directly (GPS without a 3D fix, EKF not happy, a failsafe). Ready only

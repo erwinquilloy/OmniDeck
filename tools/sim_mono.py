@@ -457,6 +457,22 @@ if not NATIVE and not IMPERIAL and not ALLPAGES:
     t_rtl = next(tt for tt, p in PLAYED if p.endswith('/rtl.wav'))
     assert t_rtl - MODE_T < 2000, 'RTL spoken %.1f s after the switch' % ((t_rtl - MODE_T) / 1000)
     print('RTL spoken %.1f s after the mode switch' % ((t_rtl - MODE_T) / 1000))
+# PX4 over mLRS (telem.lua px4FromText): 0x5001 says mode 0, the CRSF mode text names a PX4 mode;
+# after 2 s it is PX4, shown and spoken by QGroundControl's names (Mono: plain "Return")
+if not NATIVE and not SPORT:
+    _np = len(PLAYED)
+    st['mode'] = 0; native['FM'] = 'POSI*'; run(frames=80)
+    _top = ' '.join(t for t, x, y in texts).upper()
+    assert 'POSITION' in _top or 'CRUISE' in _top, ('PX4 Position / Cruise', _top[:80])
+    native['FM'] = 'RTL *'; run(frames=40)
+    _top = ' '.join(t for t, x, y in texts).upper()
+    assert 'RETURN' in _top, ('PX4 Return', _top[:80])
+    _said = [p.rsplit('/', 1)[-1] for _, p in PLAYED[_np:]]
+    assert 'return.wav' in _said and ('position.wav' in _said or 'cruise.wav' in _said), ('PX4 modes spoken', _said)
+    st['mode'] = 5; native.pop('FM', None); run(frames=40)
+    _top = ' '.join(t for t, x, y in texts).upper()
+    assert 'FBWA' in _top, ('back to ArduPilot FBWA', _top[:80])
+    print('PX4 over mLRS OK: Position/Cruise, Return, spoken %s' % [x for x in _said if x.endswith('.wav')][:4])
 L.execute('collectgarbage()'); mem_now = L.eval('(collectgarbage("count"))')
 print('page cycle OK')
 print('instructions per call: init %d, run max %d, background max %d' % (worst['init'], worst['run'], worst['background']))

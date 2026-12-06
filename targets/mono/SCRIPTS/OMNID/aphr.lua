@@ -18,6 +18,9 @@ local MODE_FILES = {
   -- Betaflight
   PASS = "passthrough", POSH = "poshold", PHFL = "posholdfail", ALTH = "althold",
   CHIR = "chirp", AIR = "airmode",
+  -- PX4 (telem.lua's PX4_NAMES; the others are their lower-case name: "Position Slow" positionslow)
+  Ready = false, ["Precision Land"] = "precland", ["Guided Course"] = "guided",
+  ["Altitude Cruise"] = "altcruise",
 }
 
 -- status text (start of the message, lower case) -> sound; first match wins
@@ -37,6 +40,17 @@ local MESSAGES = {
   { "reached waypoint", "3466823" }, { "passed waypoint", "4597275" },
   { "takeoff complete", "3843641" }, { "smart rtl deactivated", "1865209" },
   { "gps home acquired", "4170928" }, { "smart rtl unavailable", "13077757" },
+  -- PX4 1.17 (its STATUSTEXT; the rest of its messages are MAVLink events, which mLRS doesn't pass)
+  { "takeoff detected", "takeoffdet" }, { "landing detected", "landdetect" },
+  { "failsafe activated", "failsafe" }, { "low battery", "lowbat" },
+  { "critical battery", "critbat" }, { "emergency battery", "emergbat" },
+  { "dangerously low battery", "batshutdown" },
+  { "connection to ground station lost", "gcslost" }, { "gcs connection regained", "gcsok" },
+  { "arming denied", "armdenied" }, { "preflight fail", "prefltfail" },
+  { "pilot took over", "pilotover" }, { "landing at current position", "landhere" },
+  { "mission start denied", "nomission" }, { "no valid mission", "nomission" },
+  { "mission finished", "6634944" }, { "switching to ", "6908206" },
+  { "terrain collision risk", "terrainstop" },
 }
 
 return { MODE_FILES = MODE_FILES, MESSAGES = MESSAGES }
