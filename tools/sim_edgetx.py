@@ -1606,6 +1606,32 @@ if not NATIVE:
         assert '/WIDGETS/OmniDeck/tones/info.wav' in played, 'repeat beep (%s) %s' % (txt, played)
     m = UIm.T.s.msgs
     assert m[len(m)].text == 'Mission: 1 WP (x3)', 'grouped %s' % m[len(m)].text
+    # Betaflight 2026.6+ over ELRS MAVLink mode (tester 2026-12-06): "Arming disabled:" says BF
+    _m0 = st['mode']
+    st['mode'] = 0
+    send_text('Arming disabled: RXLOSS CALIB MSP', 5)   # (the sim's first chunk may be lost: still found)
+    step(0.2, 10)
+    _mm = UIm.T.s.msgs
+    assert UIm.T.s.mavFc == 'Betaflight' and UIm.T.s.mode == 'ACRO', ('BF from its arming text', UIm.T.s.mavFc, UIm.T.s.mode, [_mm[i].text for i in range(max(1, len(_mm) - 2), len(_mm) + 1)])
+    send_text('PreArm: Throttle too high', 2)
+    step(0.2, 10)
+    assert UIm.T.s.mavFc is None, ('an ArduPilot text undoes it', UIm.T.s.mavFc)
+    UIm.T.s.prearmAt = None
+    st['mode'] = _m0
+    step(0.2, 5)
+    print('Betaflight over ELRS MAVLink (EdgeTX): arming text -> BF OK')
+    _m0 = st['mode']
+    st['mode'] = 11
+    send_text('AIRCRAFT IS NOT LEVEL', 5)
+    step(0.2, 10)
+    assert UIm.T.s.mavFc == 'INAV' and UIm.T.s.mode == 'RTH', ('INAV from its OSD text', UIm.T.s.mavFc, UIm.T.s.mode)
+    send_text('PreArm: Throttle too high', 2)
+    step(0.2, 10)
+    assert UIm.T.s.mavFc is None, ('an ArduPilot text undoes INAV', UIm.T.s.mavFc)
+    UIm.T.s.prearmAt = None
+    st['mode'] = _m0
+    step(0.2, 5)
+    print('INAV over ELRS MAVLink (EdgeTX): OSD text -> INAV OK')
 
 # ArduPilot over ELRS, flight battery pulled on the bench (TX16S, 2026-11-03): passthrough stops
 # while the radio still reports RSSI and the native "FM" sensor keeps ArduPilot's last mode text.

@@ -2846,6 +2846,71 @@ if _PX4 and not SPORT and not NATIVE:
 widget.paramsPage, widget.page = 0, 1
 G._SPORTPUSH, G._POPMSPSPORT = _old
 
+# ---- Betaflight 2026.6+ over ELRS MAVLink mode (tester 2026-12-06): the ELRS Tx turns its MAVLink
+# into ArduPilot passthrough without the autopilot type; its "Arming disabled:" text says Betaflight
+if not NATIVE:
+    st['armed'], st['mode'] = False, 0
+    text('Arming disabled: RXLOSS BOOTGRACE CALIB', 5)
+    for _ in range(10): step(0.2)
+    assert Tm.s.mavFc == 'Betaflight' and Tm.s.mode == 'ACRO', ('BF from its arming text', Tm.s.mavFc, Tm.s.mode)
+    st['mode'] = 1
+    for _ in range(5): step(0.2)
+    assert Tm.s.mode == 'ANGLE', ('BF mode names', Tm.s.mode)
+    for _ in range(10): step(1)
+    assert Tm.s.armReady is None, ('BF: no ready / not ready guess', Tm.s.armReady)
+    widget.paramsPage, widget.page, _seen = 1, 1, set()
+    for _ in range(10):
+        wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))
+    assert 6 not in _seen, ('PARAMS out of the cycle for Betaflight over MAVLink', _seen)
+    text('PreArm: Throttle too high', 2)
+    for _ in range(10): step(0.2)
+    assert Tm.s.mavFc is None and Tm.s.mode == 'CIRCLE', ('an ArduPilot text undoes it', Tm.s.mavFc, Tm.s.mode)
+    _seen = set()
+    for _ in range(10):
+        wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))
+    assert 6 in _seen, ('PARAMS back for ArduPilot', _seen)
+    widget.paramsPage, widget.page, st['mode'] = 0, 1, 5
+    Tm.s.prearmAt = None
+    for _ in range(5): step(0.2)
+    print('Betaflight over ELRS MAVLink (Ethos %s): arming text -> BF modes, no ready guess, no PARAMS OK' % tag)
+    # INAV over ELRS MAVLink: its OSD message in capitals says INAV; ArduPlane numbers -> INAV names
+    st['mode'] = 5
+    text('WAITING FOR GPS FIX', 5)
+    for _ in range(10): step(0.2)
+    assert Tm.s.mavFc == 'INAV' and Tm.s.mode == 'ANGLE', ('INAV from its OSD text', Tm.s.mavFc, Tm.s.mode)
+    st['mode'] = 11
+    for _ in range(5): step(0.2)
+    assert Tm.s.mode == 'RTH', ('INAV mode names', Tm.s.mode)
+    widget.paramsPage, widget.page, _seen = 1, 1, set()
+    for _ in range(10):
+        wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))
+    assert 6 not in _seen, ('PARAMS out of the cycle for INAV over MAVLink', _seen)
+    text('PreArm: Throttle too high', 2)
+    for _ in range(10): step(0.2)
+    assert Tm.s.mavFc is None, ('an ArduPilot text undoes INAV', Tm.s.mavFc)
+    widget.paramsPage, widget.page, st['mode'] = 0, 1, 5
+    Tm.s.prearmAt = None
+    for _ in range(5): step(0.2)
+    print('INAV over ELRS MAVLink (Ethos %s): OSD text -> INAV modes, no PARAMS OK' % tag)
+    # INAV 10: "Arming disabled:" first (looks like Betaflight), then its "INAV: Entering" text
+    st['mode'] = 2
+    text('Arming disabled: RCLINK SENSORS', 5)
+    for _ in range(10): step(0.2)
+    assert Tm.s.mavFc == 'Betaflight', ('INAV 10 arming text first', Tm.s.mavFc)
+    text('Notice: INAV: Entering ANGLE HOLD', 5)
+    for _ in range(10): step(0.2)
+    assert Tm.s.mavFc == 'INAV' and Tm.s.mode == 'ANGLE HOLD', ('INAV 10 by its mode text', Tm.s.mavFc, Tm.s.mode)
+    st['mode'] = 6
+    for _ in range(5): step(0.2)
+    assert Tm.s.mode == 'ALT HOLD', ('INAV number after the text', Tm.s.mode)
+    text('PreArm: Throttle too high', 2)
+    for _ in range(10): step(0.2)
+    assert Tm.s.mavFc is None, ('ArduPilot text undoes INAV 10', Tm.s.mavFc)
+    st['mode'] = 5
+    Tm.s.prearmAt = None
+    for _ in range(5): step(0.2)
+    print('INAV 10 over ELRS MAVLink (Ethos %s): Arming disabled then INAV text -> INAV, mode text OK' % tag)
+
 # ---- TOOLS page (7, 1.0.1h): one-tap commands for the detected flight controller (tools.lua over the
 # PARAMS module's link). INAV / Betaflight (--inav, OD_FC=BF..) over MSP; ArduPilot over S.Port MAVlite
 # (tools/fake_mavlite.py: Stratos with the calibrations, then stock: baro + reboot only)

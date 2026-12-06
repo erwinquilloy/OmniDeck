@@ -175,7 +175,8 @@ local PX4_MODES = { MANU = "Manual", ALTH = "Altitude", POSI = "Position", ORBT 
 local PX4_LATCH_S = 2
 local px4Since = nil
 local function px4FromText(raw)
-  if type(raw) ~= "string" then return end
+  -- Betaflight's Acro is mode 0 too: never PX4, and its mode name comes from the number
+  if type(raw) ~= "string" or s.mavFc then return end
   local name = string.gsub(raw, "[%*!%?]+$", "")      -- mLRS adds "*" while disarmed
   name = string.match(name, "^%s*(.-)%s*$")            -- "RTL " / "RDY " are padded to 4
   local m = PX4_MODES[name]
@@ -198,6 +199,8 @@ end
 -- ---------------------------------------------------------------- status text
 local msgBuf, msgLastLo, msgLastHi = "", nil, nil
 local MSG_MAX = 60
+-- INAV 10's mode text, shortened to the INAV_PL / INAV_CP names (below)
+local INAV_SAY = { ["ALTITUDE HOLD"] = "ALT HOLD", ["POSITION HOLD"] = "POS HOLD", ["MISSION"] = "WP", ["COURSE HOLD"] = "CRS HOLD", ["ACRO AIR"] = "ACRO" }
 local function pushMsg(text, sev)
   if text == "" then return end
   local proto, rate = string.match(text, "^(%w+): Link rate (%d+)Hz")
@@ -236,6 +239,32 @@ local function pushMsg(text, sev)
   -- severity rides in the last chunk, so it still counts when a lost chunk took the "PreArm:"
   -- prefix with it (Ethos + F.Port bench 2026-11-04: "Bad Health" shown, then READY TO ARM).
   if string.find(text, "PreArm", 1, true) or sev <= 2 then s.prearmAt = now() end
+  -- Betaflight 2026.6+ over ELRS in MAVLink mode (or mLRS without cbridge): the ELRS Tx turns its
+  -- MAVLink into ArduPilot passthrough and drops the HEARTBEAT's autopilot, so it looked like
+  -- ArduPilot (tester 2026-12-06: ArduPilot modes, not-ready and PARAMS list). Its arming text gives
+  -- it away, "Arming disabled: RXLOSS CALIB ..." (sent when the flags change; ArduPilot says
+  -- "PreArm:"). An ArduPilot text later (another aircraft on the same model) undoes it.
+  -- (found near the start, not at it: the first 4-letter chunk can be lost, "ng disabled: ...")
+  -- INAV gives itself away the same way: it sends its OSD system message as the text, in capitals
+  -- ("AIRCRAFT IS NOT LEVEL", "WAITING FOR GPS FIX"; telemetry/mavlink.c), which ArduPilot never does.
+  -- Only on passthrough (s.fc ArduPilot), never on INAV's own CRSF / S.Port telemetry.
+  -- INAV 10 sends "Arming disabled: ..." too, and also "Notice: INAV: Entering ANGLE" on each mode
+  -- change: an INAV sign overrides a Betaflight taken from that text alone (never the HEARTBEAT's).
+  local at = string.find(text, "disabled: ", 1, true)
+  local inavSay = string.find(text, "INAV: ", 1, true)
+  if inavSay or (#text >= 5 and not string.find(text, "%l") and string.find(text, "%u%u%u")) then
+    if s.fc == "ArduPilot" and (not s.mavFc or (s.mavFc == "Betaflight" and s.bfText and not s.bfHb)) then
+      s.mavFc, s.bfText, s.px4 = "INAV", true, nil
+    end
+    local name = inavSay and string.match(text, "INAV: Entering (.+)$")
+    if name and s.mavFc == "INAV" then
+      s.inavName, s.inavNameFor = INAV_SAY[name] or name, nil
+    end
+  elseif at and at <= 8 then
+    if not s.mavFc and s.fc == "ArduPilot" then s.mavFc, s.bfText, s.px4 = "Betaflight", true, nil end
+  elseif s.bfText and (string.find(text, "PreArm", 1, true) or string.sub(text, 1, 4) == "Arm:" or string.sub(text, 1, 4) == "Ardu") then
+    s.mavFc, s.bfText = nil, nil
+  end
 end
 T.pushMsg = pushMsg
 
@@ -288,6 +317,15 @@ end
 local latPending = nil
 -- last raw 0x5000 (text) and 0x5001 (status) values, for the sensor check page
 local rawText, rawStatus = nil, nil
+-- Betaflight 2026.6+ HEARTBEAT custom_mode (bfMavMode_e), for its passthrough without the HEARTBEAT
+-- itself (s.bfText: ELRS MAVLink mode). 2025.12 numbers differently but sends no arming text.
+-- INAV over MAVLink: the ArduPlane / ArduCopter number INAV maps each of its modes to, and back
+-- (Horizon and Angle Hold share Stabilize on a plane, Angle and Horizon on a copter; no mapping = 23 / 22)
+local INAV_PL = { [0] = "MANUAL", [2] = "HORIZON", [4] = "ACRO", [5] = "ANGLE", [6] = "ALT HOLD", [7] = "CRUISE",
+  [10] = "WP", [11] = "RTH", [12] = "POS HOLD", [13] = "LAUNCH", [15] = "POS HOLD", [23] = "FAILSAFE", [26] = "LAND" }
+local INAV_CP = { [0] = "ANGLE", [1] = "ACRO", [2] = "ALT HOLD", [3] = "WP", [4] = "POS HOLD", [6] = "RTH",
+  [9] = "LAND", [16] = "POS HOLD", [18] = "LAUNCH", [22] = "FAILSAFE" }
+local BF_PT = { [0] = "ACRO", "ANGLE", "HORIZON", "ALT HOLD", "POS HOLD", "AUTOPILOT", "RESCUE", "FAILSAFE" }
 local function pt(appId, lo, hi)
   local t = now()
   if appId == 0x5000 then rawText = { lo, hi } elseif appId == 0x5001 then rawStatus = { lo, hi } end
@@ -324,7 +362,20 @@ local function pt(appId, lo, hi)
     s.ptMode0 = m == 0
     if m ~= 0 then s.px4 = nil end            -- a real ArduPilot mode: not PX4 (see px4FromText)
     -- Betaflight over mLRS (RT.hbGot): its own mode names, from the HEARTBEAT
-    if s.mavFc == "Betaflight" then s.mode = s.bfMode
+    if s.mavFc == "Betaflight" then
+      if s.bfText and not s.bfHb then s.bfMode = BF_PT[m] or ("MODE " .. m) end
+      s.mode = s.bfMode
+    elseif s.mavFc == "INAV" then
+      -- INAV sends its modes as the nearest ArduPilot mode (telemetry/mavlink.c): its own names back
+      -- INAV 10's "Entering ..." text names the mode exactly (Horizon and Angle Hold share a number):
+      -- kept while the number it came with stays
+      if s.inavName and (s.inavNameFor == nil or s.inavNameFor == m) then
+        s.inavNameFor, s.mode = m, s.inavName
+      else
+        s.inavName = nil
+        local tbl = (s.frame and COPTER_TYPES[s.frame]) and INAV_CP or INAV_PL
+        s.mode = tbl[m] or ("MODE " .. m)
+      end
     elseif not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
     s.flying = ext(lo, hi, 7, 1) == 1
     s.armed = ext(lo, hi, 8, 1) == 1
@@ -597,7 +648,7 @@ function RT.hbGot(b, h)   -- the HEARTBEAT packet, its header length
   if ap == 3 then s.mavFc = nil return end
   if ap == 12 then s.mavFc, s.px4 = nil, true return end
   if base % 2 == 1 then s.mavFc = "INAV" return end
-  s.mavFc = "Betaflight"
+  s.mavFc, s.bfHb = "Betaflight", true
   s.bfMode = (math.floor(base / 16) % 2 == 0) and "ACRO" or (RT.BF[cm] or ("MODE " .. cm))
   s.mode = s.bfMode
 end
@@ -1554,6 +1605,10 @@ function T.wakeup(linkMode)
     elseif s.ekfBad then block = "EKF"
     elseif s.failsafe then block = "FAILSAFE" end
     if s.armed then s.armReady, s.armNote = nil, nil
+    elseif s.mavFc then
+      -- Betaflight / INAV over MAVLink: ArduPilot's PreArm rules don't apply. Betaflight sends its arming text when the flags change, never again and nothing when they
+      -- clear: neither "ready" nor "not ready" can be told. The reasons are on the messages page.
+      s.armReady, s.armNote = nil, nil
     elseif block then s.armReady, s.armNote = false, (block ~= "" and ("NOT READY: " .. block) or nil)
     elseif s.prearmSince and now() - s.prearmSince >= PREARM_HOLD_S then s.armReady, s.armNote = true, nil
     else s.armReady, s.armNote = nil, nil end

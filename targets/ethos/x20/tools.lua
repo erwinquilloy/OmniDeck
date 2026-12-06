@@ -266,7 +266,7 @@ function M.paint(P, w, W, H, s, u, ctx)
   local why, more = TL.blocked(s)
   local msg = nil
   if kind == "PX4" then why, more = "No tools for PX4", "Calibrate in QGroundControl."
-  elseif kind == "MAV" then why, more = "No tools over MAVLink", s.mavFc .. " over mLRS MAVLink: use its Configurator."
+  elseif kind == "MAV" then why, more = "No tools over MAVLink", s.mavFc .. " over MAVLink: use its Configurator."
   elseif why then why = (string.gsub(why, "^Parameters", "Tools"))
   elseif not kind or not TL.ready() then
     msg = (P.inav.state == "reboot") and "Rebooting..." or "Connecting to the flight controller..."

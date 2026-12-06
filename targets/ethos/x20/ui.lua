@@ -1597,7 +1597,9 @@ local function pageOn(w, p)
   if p == PAGE_CHECK then return w.checkPage == 1 end
   -- ArduPilot (MAVlite) or INAV (MSP, INAV 9+; the page itself says when the FC is Betaflight or an
   -- older INAV); before the FC is known it stays out of the cycle too
-  if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  -- Betaflight / INAV over MAVLink: no parameters (they need MSP, which MAVLink doesn't carry): out
+  -- of the cycle, like TOOLS (user 2026-12-06)
+  if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and not T.s.mavFc and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   -- TOOLS (setting "Tools page", Off by default): the flight controller is detected on the page
   if p == PAGE_TOOLS then return (w.toolsPage or 0) == 1 and not T.s.mavFc and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   return true
