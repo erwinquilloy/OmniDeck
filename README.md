@@ -60,7 +60,7 @@ Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **Big step buttons** (X18 -10 / +10, and the row above - + on the X20 and EdgeTX) show the real jump: ten steps of that row, for example +500 on a 50 ms step.
 - **Messages:** a repeating set (ArduPilot's PreArm checks) stays one line each, with a count; each repeat still beeps.
 - **EdgeTX map:** no blank map while zooming, and less Lua time on the TX16S MK3.
-- **mLRS:** INAV and Betaflight over mLRS MAVLink are no longer taken for ArduPilot; Betaflight's modes get their own names.
+- **MAVLink links (mLRS, ExpressLRS in MAVLink mode):** INAV and Betaflight are no longer taken for ArduPilot; their modes get their own names and the PARAMS page leaves the cycle.
 
 ## What it does
 
@@ -106,7 +106,7 @@ ArduPilot sends FrSky passthrough telemetry (the same data Yaapu uses) over ever
 
 - **ArduPilot** (Plane, QuadPlane, Copter and Rover, with each one's own mode names): attitude, GPS, home, battery and capacity, flight mode, armed and flying flags, failsafes, waypoint, wind and status messages. Flight time counts only while ArduPilot reports it is flying.
 - **INAV** (tested with 7 and 9): attitude, GPS, altitude, speeds, battery, flight mode and ready to arm. Airspeed only with a pitot, real or virtual. No status messages. Flight time counts from arming.
-- **Betaflight:** attitude, GPS, speed, battery, flight mode, and ready to arm from the CRSF flight mode text. No airspeed and no status messages. Over **mLRS**, Betaflight 2025.12 or later runs its receiver link as MAVLink (`serialrx_provider` MAVLINK) and mLRS turns that into the same telemetry; with Tx Ser Port = cbridge its modes show Betaflight's names. TOOLS and PARAMS need MSP, which that link doesn't carry.
+- **Betaflight:** attitude, GPS, speed, battery, flight mode, and ready to arm from the CRSF flight mode text. No airspeed and no status messages. Over **mLRS**, Betaflight 2025.12 or later runs its receiver link as MAVLink (`serialrx_provider` MAVLINK) and mLRS turns that into the same telemetry; its modes show Betaflight's names (with Tx Ser Port = cbridge at once; otherwise from Betaflight 2026.6's first "Arming disabled" message). The same goes for ExpressLRS in MAVLink mode, and for INAV over either link (recognised by its OSD message). TOOLS and PARAMS need MSP, which those links don't carry: both pages leave the cycle.
 - **PX4** over mLRS: mLRS turns PX4's MAVLink into the same passthrough telemetry as ArduPilot's (attitude, GPS, home, battery, armed, status messages), and the flight mode comes from mLRS's mode text, shown with QGroundControl's names. Details in [PX4](#px4).
 - **Throttle:** ArduPilot sends its real throttle output. INAV and Betaflight send none, so THR shows your radio's throttle stick (0 to 100 %), which can differ from the motor in INAV's automatic modes.
 
