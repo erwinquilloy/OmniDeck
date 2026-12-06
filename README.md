@@ -1,17 +1,20 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/omnideck-logo-dark.png">
-    <img src="docs/logo/omnideck-logo-light.png" alt="OmniDeck: ArduPilot, INAV and Betaflight" width="480">
+    <img src="docs/logo/omnideck-logo-light.png" alt="OmniDeck: ArduPilot, PX4, INAV and Betaflight" width="560">
   </picture>
 </p>
 
-A free telemetry script for ArduPilot, PX4, INAV and Betaflight, on FrSky Ethos and EdgeTX colour radios, EdgeTX black-and-white radios ([OmniDeck Mono](#omnideck-mono-black-and-white-radios), beta), with OpenTX 2.3 (in progress).
+**More than a telemetry script.** OmniDeck shows your aircraft on the radio, and lets you work on it from there too, without a laptop at the field. Free, for **ArduPilot, PX4, INAV and Betaflight**, on FrSky Ethos and EdgeTX colour radios, EdgeTX black-and-white radios ([OmniDeck Mono](#omnideck-mono-black-and-white-radios)), with OpenTX 2.3 in progress.
 
-A full-screen widget with a horizon and tapes, a moving map with optional satellite tiles, status messages, voice call-outs and a flight summary, the same on every flight controller and every radio link.
+- **Telemetry:** a full-screen horizon and tapes, a moving map with satellite tiles, status messages, voice call-outs and a flight summary, the same on every flight controller and every radio link.
+- **Parameter editor** ([PARAMS page](#params-page-parameter-editor)): read and change the flight controller's settings: ArduPlane, ArduCopter and Rover, [PX4](#px4-parameters) copters, planes and VTOLs, INAV and Betaflight, or only the rows you pick. Every save is read back.
+- **Mission editor** ([details](#mission-editor)): download the ArduPilot mission onto the map, add or change waypoints on the radio and send it back. INAV missions download onto the map too.
+- **Stick commands on buttons** ([TOOLS page](#tools-page)): calibrate the accelerometer and compass (with progress for INAV's six sides), switch PID, rate and battery profiles, trim the accelerometer, save, reboot. On ArduPilot: level, accel, gyro, baro / airspeed zero and compass, as a ground station's buttons do.
 
 ![Main page in flight](docs/screens/main.png)
 
-**Status:** 1.0.1, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.0: **[PX4](#px4) over mLRS** (flight modes as QGroundControl names them, voice, and its parameters on the PARAMS page), PARAMS lists for **ArduCopter and Rover**, **your own parameter list** in [`params.txt`](#your-own-list-paramstxt-params-page--user) (Params page = User), and a faster, lighter PARAMS page over mLRS. Summary in [What's new in 1.0.1](#whats-new-in-101); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios (PX4 modes and voice), and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 0.3.0, a parameter tool that also runs on black-and-white radios (PX4, copter / rover lists, your own list from the same `params.txt`). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
+**Status:** 1.0.1, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.0: the **[TOOLS page](#tools-page)** (calibrations, profiles, save and reboot on buttons), **[PX4](#px4) over mLRS** (flight modes as QGroundControl names them, voice, and its parameters on the PARAMS page), PARAMS lists for **ArduCopter and Rover**, **your own parameter list** in [`params.txt`](#your-own-list-paramstxt-params-page--user) (Params page = User), and a faster, lighter PARAMS page over mLRS. Summary in [What's new in 1.0.1](#whats-new-in-101); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios (PX4 modes and voice), and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 0.3.0, a parameter tool that also runs on black-and-white radios (PX4, copter / rover lists, your own list from the same `params.txt`). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
 
 **Chat:** questions, ideas and flight reports on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp).
 
@@ -30,6 +33,7 @@ A full-screen widget with a horizon and tapes, a moving map with optional satell
 - [Messages](#messages)
 - [Flight summary and stats](#flight-summary-and-stats)
 - [Sensor check](#sensor-check)
+- [TOOLS page](#tools-page)
 - [PARAMS page (parameter editor)](#params-page-parameter-editor)
 - [On EdgeTX](#on-edgetx)
 - [Settings](#settings)
@@ -46,6 +50,7 @@ A full-screen widget with a horizon and tapes, a moving map with optional satell
 
 Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md).
 
+- **TOOLS page** ([TOOLS page](#tools-page)): one tap does what a stick command or a ground station button does. INAV and Betaflight: calibrate Acc / Mag with progress on screen, profiles, battery profiles, Betaflight's Acc trim, Save, Reboot. ArduPilot: Level, Accel, Gyro, Baro / airspeed zero, Compass with the nose north, Reboot. Off by default: Tools page = On.
 - **PX4 over mLRS** ([PX4](#px4)): the flight mode with the names QGroundControl shows (Position, Hold, Mission, Return ...; Cruise and Orbit on a plane), Return with its type ("Return Home", "Return Land" ...), voice call-outs for PX4's modes and messages, and PX4's parameters on the PARAMS page: built-in lists for copters, planes and VTOLs (PX4 1.17). Parameters need mLRS with Tx Ser Port = cbridge.
 - **ArduCopter and Rover lists** on the PARAMS page, picked from the vehicle type ArduPilot sends: 51 copter (and helicopter) parameters, 35 rover (and boat) parameters. Planes and VTOLs keep the 77-row list.
 - **Params page = Off / Auto / User** (was Off / On). Auto shows the built-in lists. **User shows only your own list** from [`params.txt`](#your-own-list-paramstxt-params-page--user), one part per flight controller or vehicle (`@plane`, `@copter`, `@rover`, `@px4_copter`, `@px4_plane`, `@inav`, `@bf`). The zips have a `params.txt` to start from and a `params_example.txt` with every built-in list.
@@ -53,16 +58,20 @@ Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **mLRS:** the PARAMS page reads faster at 50 Hz, asks a missing value again sooner, and the Sensor check page shows how much of the stream is lost. On Ethos it uses less Lua memory, which fixes an X20S restart (emergency mode) while reading at 19 Hz.
 - **Rover and boats:** their flight modes now show their own names (HOLD showed "ACRO").
 - **Big step buttons** (X18 -10 / +10, and the row above - + on the X20 and EdgeTX) show the real jump: ten steps of that row, for example +500 on a 50 ms step.
+- **Messages:** a repeating set (ArduPilot's PreArm checks) stays one line each, with a count.
+- **EdgeTX map:** no blank map while zooming, and less Lua time on the TX16S MK3.
+- **mLRS:** INAV and Betaflight over mLRS MAVLink are no longer taken for ArduPilot; Betaflight's modes get their own names.
 
 ## What it does
 
 - **Avionics:** artificial horizon with pitch ladder and roll scale, speed and altitude tapes, heading tape with a home marker, vertical speed bar.
 - **Map:** vector map with range rings, flight trail, home and waypoints, or satellite and street tiles from the SD card. Aircraft-centred or home-centred, north up or heading up.
 - **Data blocks:** distance to home and total distance, flight time, altitude, airspeed and ground speed, battery gauge (pack or average cell voltage), mAh used, current, throttle and live efficiency.
-- **Status messages** from ArduPilot with severity colours and a beep. A repeated message shows once with a count.
+- **Status messages** from ArduPilot and PX4 with severity colours and a beep. A repeated message shows once with a count.
 - **Ready to arm** while disarmed, and voice call-outs for flight modes, arming, battery, failsafes and GPS.
 - **Flight summary** on disarm, an optional live **Flight stats** page, and a **flight log** file per flight on the SD card.
 - **PARAMS page:** read and change flight controller settings from the radio, in groups: 77 ArduPlane, 51 ArduCopter or 35 Rover parameters, PX4 (40 copter, 46 plane, both on a VTOL), 62 INAV settings (INAV 9.1 or later) or 58 Betaflight settings (4.5, 2025.12, 2026.6). Or only the rows you choose, from your own list. Every save is read back to check it.
+- **TOOLS page:** calibrations, profiles, trims, save and reboot on buttons, for INAV, Betaflight and ArduPilot.
 - **Missions:** the ArduPilot mission downloaded from the aircraft onto the map, a mission editor that makes or changes one and sends it to the aircraft, ArduPilot `.waypoints` files (Ethos) or waypoints learned from telemetry; INAV missions downloaded over the telemetry link.
 
 ## Radios and links
@@ -71,9 +80,12 @@ Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md)
 |---|---|---|---|
 | FrSky X20S (X20 family) | Ethos | 800 x 480 | Tested |
 | FrSky X18 | Ethos | 480 x 320 | Tested |
+| FrSky TWIN X-Lite RII | Ethos | 800 x 480 | Tested (tester) |
 | FrSky X14 | Ethos | 640 x 360 | Simulator only |
 | RadioMaster TX16S MK2 | EdgeTX | 480 x 272 | Tested |
 | RadioMaster TX16S MK3 / MK3 Max | EdgeTX | 800 x 480 | Tested |
+| RadioMaster TX15 | EdgeTX | 480 x 320 | Tested (tester) |
+| Jumper T18 | EdgeTX | 480 x 272 | Tested |
 | RadioMaster TX12 MK2 | EdgeTX ([OmniDeck Mono](#omnideck-mono-black-and-white-radios)) | 128 x 64 | Tested (bench) |
 | RadioMaster GX12 | EdgeTX (OmniDeck Mono) | 128 x 64 | Tested (tester) |
 | RadioMaster Pocket, Boxer | EdgeTX (OmniDeck Mono) | 128 x 64 | Not tested |
@@ -86,7 +98,7 @@ ArduPilot sends FrSky passthrough telemetry (the same data Yaapu uses) over ever
 |---|---|---|---|---|---|
 | TBS Crossfire (CRSF) | Ethos, EdgeTX | Tested | Tested | Tested | Not tested |
 | ExpressLRS (CRSF) | Ethos, EdgeTX | Tested | Tested | Tested | Not tested |
-| mLRS (CRSF passthrough) | Ethos, EdgeTX | Tested | Tested | Not tested | Tested |
+| mLRS (CRSF passthrough) | Ethos, EdgeTX | Tested | Tested | Tested (MAVLink) | Tested |
 | FrSky F.Port (R9, Archer 2.4) | Ethos | Tested | Tested | Not tested | — |
 | FrSky S.Port | Ethos | Not tested | Not tested | Not tested | — |
 
@@ -94,7 +106,7 @@ ArduPilot sends FrSky passthrough telemetry (the same data Yaapu uses) over ever
 
 - **ArduPilot** (Plane, QuadPlane, Copter and Rover, with each one's own mode names): attitude, GPS, home, battery and capacity, flight mode, armed and flying flags, failsafes, waypoint, wind and status messages. Flight time counts only while ArduPilot reports it is flying.
 - **INAV** (tested with 7 and 9): attitude, GPS, altitude, speeds, battery, flight mode and ready to arm. Airspeed only with a pitot, real or virtual. No status messages. Flight time counts from arming.
-- **Betaflight:** attitude, GPS, speed, battery, flight mode, and ready to arm from the CRSF flight mode text. No airspeed and no status messages.
+- **Betaflight:** attitude, GPS, speed, battery, flight mode, and ready to arm from the CRSF flight mode text. No airspeed and no status messages. Over **mLRS**, Betaflight 2025.12 or later runs its receiver link as MAVLink (`serialrx_provider` MAVLINK) and mLRS turns that into the same telemetry; with Tx Ser Port = cbridge its modes show Betaflight's names. TOOLS and PARAMS need MSP, which that link doesn't carry.
 - **PX4** over mLRS: mLRS turns PX4's MAVLink into the same passthrough telemetry as ArduPilot's (attitude, GPS, home, battery, armed, status messages), and the flight mode comes from mLRS's mode text, shown with QGroundControl's names. Details in [PX4](#px4).
 - **Throttle:** ArduPilot sends its real throttle output. INAV and Betaflight send none, so THR shows your radio's throttle stick (0 to 100 %), which can differ from the motor in INAV's automatic modes.
 
@@ -160,7 +172,7 @@ Download the package for your radio from the [releases page](https://github.com/
 | `OmniDeck_Ethos_Suite_1.0.1.zip` | Any Ethos colour radio, installed with **Ethos Suite**. Holds both screen sizes; the radio picks the right one. |
 | `OmniDeck_Ethos_1.0.1.zip` | The same Ethos files, to copy onto the radio by hand. |
 | `OmniDeck_Ethos_1.0.1_X18_update.zip` | X18 owners updating who already have the voice packs: the X18 code only, no X20 code and no audio. |
-| `OmniDeck_EdgeTX_1.0.1.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480). |
+| `OmniDeck_EdgeTX_1.0.1.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 (480 x 320), Jumper T18 (480 x 272). |
 
 **No SD card?** On radios that keep everything on built-in storage, the same folders go on the radio's internal drive: the one that already holds `scripts` (Ethos) or `WIDGETS` (EdgeTX). Wherever this guide says "card", read that drive. Put map tiles on the same drive as OmniDeck, and check the free space first: a satellite tile set can run to hundreds of MB.
 
@@ -457,7 +469,8 @@ A **Page switch** turns the pages with a switch on the radio, also when OmniDeck
 | Messages | Setting **Messages page**: Auto (ArduPilot only, the default), On or Off. |
 | Flight stats | Setting **Flight stats page**, Off by default. On: always in the cycle, live during the flight. |
 | Sensor check | Setting **Sensor check page**, Off by default. Turn it on when you report a problem. |
-| PARAMS | Setting **Params page (ArduPilot, INAV)**, Off by default. ArduPilot, INAV 9.1+ and Betaflight 4.5 / 2025.12 / 2026.6. ENTER and the wheel work inside the page; RTN leaves it (see [keys](#keys-and-touch)). |
+| TOOLS | Setting **Tools page**, Off by default. ArduPilot, INAV and Betaflight; right before PARAMS. See [TOOLS page](#tools-page). |
+| PARAMS | Setting **Params page**, Off by default. ArduPilot, INAV 9.1+ and Betaflight 4.5 / 2025.12 / 2026.6. ENTER and the wheel work inside the page; RTN leaves it (see [keys](#keys-and-touch)). |
 
 The **flight summary** opens by itself on disarm (if **Flight summary on disarm** is On and the aircraft was armed for at least 10 s) and goes back to the main page after 15 s. Tap or turn to another page to leave sooner.
 
@@ -504,6 +517,35 @@ Each value, the radio sensor it comes from, and its reading. "not found" in red 
 When the rows don't all fit (smaller screens such as the TX16S MK2, or the extra S.Port and EdgeTX link lines in the header), the list scrolls under the header: turn the wheel, or drag up and down. A scrollbar at the right edge shows there is more. A tap still turns the page.
 
 With ArduPilot and the PARAMS page or mission download On, the header also has a **Params:** line (messages sent, received and bad) and, once a mission is downloaded, **mission: N items**. Over mLRS (cbridge) two more lines: **mLRS bridge in** (bytes and frames a second, and frames EdgeTX had to drop) and **Param answers** (how many, average / longest / last answer time, asked again, n/a), with **lost %**, the share of the aircraft's MAVLink stream that never reached the radio. If "lost" stays above a few percent, lower the aircraft's stream rates. Include these lines in a report about the PARAMS page or the mission editor.
+
+## TOOLS page
+
+| | | |
+|---|---|---|
+| ![TOOLS on INAV, calibration in progress](docs/screens/tools_inav.png) | ![TOOLS on Betaflight](docs/screens/tools_betaflight.png) | ![TOOLS on ArduPilot](docs/screens/tools_ardupilot.png) |
+| INAV: the accelerometer calibration counts its sides. | Betaflight: profiles, rate profiles and Acc trim. | ArduPilot over S.Port. |
+
+One tap does what a stick command or a ground station button does, at the field and without a laptop. Turn it on with **Tools page** = On (Ethos: widget settings; EdgeTX: OmniDeck Setup). OmniDeck finds the flight controller by itself and shows its buttons. The page comes right before PARAMS.
+
+| Flight controller | Buttons |
+|---|---|
+| INAV | Calibrate Acc / Mag, profile 1-3, battery profile 1-3, Save, Reboot |
+| Betaflight | Calibrate Acc / Mag, PID profile 1-4, rate profile 1-4, Acc trim (pitch / roll, one step a tap, as the stick trims), Save, Reboot. Profile and trim changes are saved after the disarm |
+| ArduPilot | Level, Accel (simple, model level), Gyro, Baro / airspeed zero, Compass with the nose pointing north (ArduPilot's "large vehicle" calibration, needs a GPS fix), Reboot |
+| PX4 | None: calibrate in QGroundControl |
+
+- **ArduPilot links:** stock ArduPilot over S.Port / F.Port: Baro and Reboot. [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) v2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS with Tx Ser Port = cbridge: all of them on any ArduPilot.
+- **INAV and Betaflight links:** the same as their PARAMS page, [listed here](#parameters-and-missions-what-you-need) (MSP). Not over MAVLink.
+- **Locked while armed.** Reboot and Compass ask for a second tap. Once a reboot has gone out, the page closes to the main page while the flight controller restarts; a refused one stays, with the reason.
+
+**Calibration progress.** INAV and Betaflight don't say themselves when a calibration is done, so the page follows it:
+
+- **INAV Acc** takes 6 sides, one tap each, starting with the flight controller's top up (within about 30°). The page counts them ("Acc 3/6 done. Next: nose down, left down, right down"), and says when INAV has saved the result, or that it failed and has to start again level. A tap on a side already taken, or with the model moving, says "nothing new taken". Once INAV is calibrated, only a tap with the top up starts a new set.
+- **INAV Mag** counts the seconds of turning and shows the new offsets once INAV has saved them.
+- **Betaflight:** "Acc calibrated and saved". Mag: saved, or "no movement within 15 s, nothing saved".
+- **Mag** says "No compass found" when the flight controller has none, or its firmware was built without compass support (Betaflight `USE_MAG`, the MAG option of the online build), instead of sending it.
+
+![TOOLS on a TX16S MK2](docs/screens/edgetx_tools.png)
 
 ## PARAMS page (parameter editor)
 
@@ -793,6 +835,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | Flight summary on disarm | On · Off | |
 | Sensor check page | Off · On | |
 | **Parameters** | | |
+| Tools page | Off · On | Off by default. Puts the [TOOLS page](#tools-page) in the cycle, right before PARAMS. |
 | Params page | Off · Auto · User | Off by default. Puts the [PARAMS page](#params-page-parameter-editor) in the cycle for ArduPilot, PX4, INAV and Betaflight. **Auto:** the built-in list for the flight controller and vehicle. **User:** [your own list](#your-own-list-paramstxt-params-page--user) from `params.txt` (the built-in list where it has no part). (1.0.0: "Params page (ArduPilot, INAV)", Off · On; On is now Auto.) |
 | Params: edit in flight | Off · Gains and trim | Off: view only while armed. Gains and trim: the gains and trims can be changed in flight ([which rows](#armed-and-in-flight)). |
 | **Voice and alarms** | | |
