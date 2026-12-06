@@ -46,6 +46,9 @@ class FakeBF(FakeInav):
         self.fil = [self._filters(i) for i in range(4)]
         self.tools = []         # (cmd, payload) of every TOOLS command taken
         self.trim = [0, 0]      # acc trim pitch, roll (MSP_ACC_TRIM 240 / MSP_SET_ACC_TRIM 239)
+        from fake_cal import BfCal
+        self.cal = BfCal()      # CALIBRATING arming disable flag (TOOLS page); the sim sets cal.clock
+        self.sensors = 0x25     # acc, compass (bit 2), gyro
 
     def _profile(self, i):
         p = [0] * 15
@@ -96,7 +99,9 @@ class FakeBF(FakeInav):
             return ([25, 12, 5] + [9] + [ord(c) for c in '2025.12.5']) if self.api >= 47 else [4, 5, 5], False
         if cmd == 150:
             out = [0, 0, 0, 0, 0, 0] + [1 if self.armed else 0, 0, 0, 0] + [self.pid_prof, 0, 0, 4, self.rate_prof]
-            out = out + [0, 30, 0, 0, 0, 0, 0]
+            # sensors u16 at 4; no extra flight mode bytes, 30 arming disable flags, CALIBRATING = bit 12
+            out[4:6] = [self.sensors & 0xFF, self.sensors >> 8]
+            out = out + [0, 30] + list(((1 << 12) if self.cal.calibrating() else 0).to_bytes(4, 'little')) + [0]
             return (out + [3, 0]) if self.api >= 48 else out, False   # 2026.6: battery profile count / index
         if cmd == 250:
             if self.armed: return [], True
@@ -108,6 +113,7 @@ class FakeBF(FakeInav):
         if cmd in (205, 206, 68, 210, 239):
             self.tools.append((cmd, list(p)))
         if cmd in (205, 206):
+            if not self.armed: (self.cal.acc_tap if cmd == 205 else self.cal.mag_start)()
             return [], self.armed
         if cmd == 68: return [0], False
         if cmd == 210:

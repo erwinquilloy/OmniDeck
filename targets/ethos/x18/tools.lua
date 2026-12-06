@@ -14,6 +14,16 @@ local _ENV = OD_ENV or _ENV
               one step a tap), save, reboot; profile and trim changes are stored after the disarm
   ArduPilot:  reboot, baro + airspeed zero (any MAVlite), level, simple accel, gyro, compass with
               the nose north (Stratos firmware with tools, or mLRS cbridge)
+
+  Calibration progress (INAV / Betaflight): neither says when a calibration is done, so the page reads it.
+  INAV:       MSP_CALIBRATION_DATA 14 (fc_msp.c): acc position flags u8 (0x3F = calibrated), acc zero
+              3 x s16, acc gain 3 x s16, mag zero 3 x s16. The acc calibration takes 6 sides, one tap
+              each, and starts again at "level" (acceleration.c); the mag calibration zeroes the offsets,
+              collects for mag_calibration_time (30 s) and writes the new ones. Both save themselves.
+  Betaflight: the CALIBRATING arming disable flag (bit 12) of MSP_STATUS_EX, set while the acc or mag
+              calibration runs (core.c isCalibrating). Mag: it waits up to 15 s for movement, then
+              calibrates 30 s and saves; with no movement it stops at 15 s and saves nothing (compass.c).
+  ArduPilot answers each calibration when it is done (COMMAND_ACK): nothing to watch.
 ]]
 local M = {}
 local floor = math.floor
@@ -24,6 +34,102 @@ local confirm, confirmAt = nil, 0   -- a button that needs a second tap (reboot,
 local CONFIRM_S = 3
 local AP_EXT = "needs Stratos firmware with tools, or mLRS cbridge"
 
+local cal = nil          -- the calibration being watched { fc, what = "acc" | "mag", t0, judge, f0, n0, run }
+local cd = nil           -- INAV's last calibration data { f = position flags, mz = mag zero, sent = }
+local pollAt = -10
+local home = false       -- Reboot pressed: the main page once it has gone out
+-- INAV position flag bit -> side, in the order they are named (getPrimaryAxisIndex + the Configurator
+-- bit map in acceleration.c; X up = nose up, Y up = right side down, from the imu.c / osd.c signs)
+local SIDES = { { 0, "level" }, { 1, "upside down" }, { 3, "nose up" }, { 5, "nose down" },
+                { 4, "left down" }, { 2, "right down" } }
+
+local function bit(v, i) return floor(v / 2 ^ i) % 2 == 1 end
+local function s16(b, o) local v = (b[o] or 0) + (b[o + 1] or 0) * 256 return v >= 32768 and v - 65536 or v end
+-- sides done, and the ones still to do
+local function accSides(f)
+  local n, miss = 0, {}
+  for _, sd in ipairs(SIDES) do
+    if bit(f, sd[1]) then n = n + 1 else miss[#miss + 1] = sd[2] end
+  end
+  return n, table.concat(miss, ", ")
+end
+local function say(TL, text, col) if TL.res ~= text or TL.resCol ~= col then TL.done(text, col) end end
+
+-- INAV: read MSP_CALIBRATION_DATA (a poll: a tap goes before it)
+local function pollInav(P)
+  if not P.TL.free() then return end
+  local sent = os.clock()
+  pollAt = sent
+  P.TL.q = { cmd = 14, poll = true, label = "Calibration data", hook = function(b, err)
+    if b and not err and #b >= 19 then cd = { f = b[1] or 0, mz = { s16(b, 14), s16(b, 16), s16(b, 18) }, sent = sent } end
+  end }
+end
+
+-- the calibration being watched: one step per wakeup
+local function watch(P)
+  local TL, IN, now, c = P.TL, P.inav, os.clock(), cal
+  if c.fc == "INAV" then
+    if now - pollAt >= (c.what == "mag" and 2 or 1) then pollInav(P) end
+    if not cd or cd.sent < c.judge then
+      if now - c.t0 > 8 then cal = nil say(TL, "Calibration: INAV doesn't answer the progress read", "warn") end
+      return
+    end
+    if c.what == "acc" then
+      local f = cd.f
+      cal = nil
+      if f == 63 then
+        -- 0x3F before the tap too: calibrated, and a side other than level is not taken
+        if c.f0 and c.f0 ~= 63 then say(TL, "Acc calibrated and saved (6 of 6 sides)", "ok")
+        else say(TL, "Not taken: INAV is calibrated, start again with the model level", "warn") end
+        return
+      end
+      if f == 0 and c.n0 == 5 then say(TL, "Acc calibration failed: start again with the model level", "bad") return end
+      local n, miss = accSides(f)
+      if f == c.f0 then say(TL, string.format("Acc %d/6: nothing new taken, hold it flat and still", n), "warn") return end
+      say(TL, string.format("Acc %d/6 done. Next: %s", n, miss), "ok")
+      return
+    end
+    -- mag: the offsets read 0 while INAV collects, the new ones once it has saved
+    local z = cd.mz
+    if z[1] == 0 and z[2] == 0 and z[3] == 0 then
+      c.run = true
+      say(TL, string.format("Mag: keep turning the model on every axis (%d s)", floor(now - c.t0)), "warn")
+      if now - c.t0 > 130 then cal = nil say(TL, "Mag: no result after 2 minutes", "bad") end
+    elseif c.run then
+      cal = nil
+      say(TL, string.format("Mag calibrated and saved (offsets %d %d %d)", z[1], z[2], z[3]), "ok")
+    elseif now - c.t0 > 6 then
+      cal = nil
+      say(TL, "Mag: INAV didn't start the calibration", "bad")
+    end
+    return
+  end
+  -- Betaflight: its status every second; armedAt = when the last status answer came
+  if now - (IN.statusAt or 0) >= 1 then IN.statusAt = -10 end
+  if (IN.armedAt or -10) < c.judge then
+    if now - c.t0 > 8 then cal = nil say(TL, "Calibration: no status from Betaflight", "warn") end
+    return
+  end
+  if IN.adf == nil then cal = nil return end   -- a reply without the arming flags: the start message stays
+  local on = bit(IN.adf, 12)                   -- ARMING_DISABLED_CALIBRATING
+  if c.what == "acc" then
+    if on and now - c.t0 < 10 then say(TL, "Acc calibrating: keep the model level and still", "warn") return end
+    cal = nil
+    if on then say(TL, "Acc: still calibrating after 10 s", "bad") else say(TL, "Acc calibrated and saved", "ok") end
+    return
+  end
+  if on then
+    c.run = true
+    say(TL, string.format("Mag: turn the model on every axis (%d s)", floor(now - c.t0)), "warn")
+    if now - c.t0 > 60 then cal = nil say(TL, "Mag: still calibrating after 60 s", "bad") end
+    return
+  end
+  cal = nil
+  if not c.run then say(TL, "Mag: Betaflight didn't start the calibration", "bad")
+  elseif IN.armedAt - c.t0 >= 25 then say(TL, "Mag calibrated and saved", "ok")
+  else say(TL, "Mag: no movement within 15 s, nothing saved. Try again", "bad") end
+end
+
 -- the buttons of this flight controller: rows of { caption, { button, ... } }
 local function inavRows(IN)
   local prof, bat = {}, {}
@@ -32,8 +138,9 @@ local function inavRows(IN)
     bat[i] = { label = tostring(i), cmd = 0x2018, pl = { i - 1 }, ok = "Battery profile " .. i .. " active and saved", on = IN.tbat == i - 1, name = "Battery " .. i }
   end
   return {
-    { "Calibrate", { { label = "Acc", name = "Acc calibration", cmd = 205, ok = "Acc calibration: keep the model level and still" },
-                     { label = "Mag", name = "Mag calibration", cmd = 206, ok = "Mag calibration: turn the model on every axis for 30 s" } } },
+    { "Calibrate", { { label = "Acc", name = "Acc calibration", cmd = 205, cw = "acc", ok = "Acc: hold the model still on this side" },
+                     { label = "Mag", name = "Mag calibration", cmd = 206, cw = "mag", ok = "Mag: turn the model on every axis for about 30 s" } },
+      "Acc: 6 sides, one tap each, level first. Mag: 30 s of turning" },
     { "Profile", prof },
     { "Battery", bat },
     { "Settings", { { label = "Save", name = "Save", cmd = 250, k = "save", ok = "Settings saved" },
@@ -53,8 +160,8 @@ local function bfRows(IN, TL)
     return { label = lbl, name = "Acc trim", cmd = 240, k = "trimread", dp = dp, dr = dr, okFn = true }
   end
   return {
-    { "Calibrate", { { label = "Acc", name = "Acc calibration", cmd = 205, ok = "Acc calibration: keep the model level and still" },
-                     { label = "Mag", name = "Mag calibration", cmd = 206, ok = "Mag calibration: turn the model on every axis for 30 s" } } },
+    { "Calibrate", { { label = "Acc", name = "Acc calibration", cmd = 205, cw = "acc", ok = "Acc calibrating: keep the model level and still" },
+                     { label = "Mag", name = "Mag calibration", cmd = 206, cw = "mag", ok = "Mag: move the model, then turn it on every axis for 30 s" } } },
     { "PID prof", pid },
     { "Rate prof", rate },
     { "Acc trim", { trim("Pitch +", 1, 0), trim("Pitch -", -1, 0), trim("Roll -", 0, -1), trim("Roll +", 0, 1) }, trimOk },
@@ -113,13 +220,34 @@ local function press(P, b)
     return
   end
   confirm = nil
+  if b.cw == "mag" and P.inav.sens and not bit(P.inav.sens, 2) then TL.done("No compass found on the flight controller", "warn") return end
   local a = { cmd = b.cmd, pl = b.pl, p = b.p, label = b.name or b.label, k = b.k, ok = b.ok,
               dp = b.dp, dr = b.dr, wait = b.wait, fail = b.fail }
   if b.okFn then a.ok = "Acc trim changed (stored after disarm)" end
-  TL.run(a)
+  if b.cw then
+    -- a calibration: taken -> watched until the flight controller has finished (watch)
+    local fc = P.inav.variant
+    a.hook = function(_, err)
+      if err then TL.done(a.label .. (err == "timeout" and ": no answer" or ": refused"), "bad") return end
+      local t = os.clock()
+      cal = { fc = fc, what = b.cw, t0 = t, judge = t + 0.8, f0 = cd and cd.f, n0 = cd and accSides(cd.f) }
+      TL.done(a.ok, "ok")
+    end
+  end
+  home = TL.run(a) and b.k == "reboot"
 end
 
-function M.wakeup(P, s) P.toolsWakeup(s) end
+function M.wakeup(P, s)
+  P.toolsWakeup(s)
+  if home and not P.TL.busy() then
+    home = false
+    if P.TL.resCol == "ok" then return "home" end   -- refused: stays, the reason on screen
+  end
+  if cal then watch(P)
+  elseif s.fc == "INAV/BF" and P.inav.variant == "INAV" and P.TL.ready() and os.clock() - pollAt >= 4 then
+    pollInav(P)   -- the sides already taken, before the next tap
+  end
+end
 
 function M.paint(P, w, W, H, s, u, ctx)
   local C = ctx.COL

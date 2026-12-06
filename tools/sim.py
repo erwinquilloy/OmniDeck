@@ -209,6 +209,9 @@ INAV_ARMED = [False]
 INAV_STORES = [0]
 INAV_BAT = [0]            # active battery profile (TOOLS page)
 INAV_TOOLS = []           # (cmd, payload) of every TOOLS command taken
+from fake_cal import InavCal, run_inav as _cal_inav, run_bf as _cal_bf
+INAV_CAL = InavCal(lambda: sim_time[0])   # calibration progress (MSP_CALIBRATION_DATA 14)
+INAV_SENS = [0x0F]        # packSensorStatus: acc, baro, compass (bit 2), GPS
 def _s(t, mn, mx, v, sec=0, look=None): return {'t': t, 'min': mn, 'max': mx, 'v': v, 'sec': sec, 'look': look}
 INAV_SET = {
     'max_angle_inclination_rll': _s(3, 100, 900, 450), 'max_angle_inclination_pit': _s(3, 100, 900, 350),
@@ -264,7 +267,7 @@ def inav_reply2(cmd, p):
     if cmd == 3: return INAV_VER, False
     if cmd == 0x2000:   # MSP2_INAV_STATUS: armingFlags u32 at bytes 10-13 (ARMED = bit 2), 8 box bytes, mixer profile
         # byte 9: battery profile << 4 | control profile
-        return [0] * 8 + [(INAV_BAT[0] << 4) | INAV_PROF['ctl']] + list((4 if INAV_ARMED[0] else 0).to_bytes(4, 'little')) + [0] * 8 + [INAV_PROF['mix']], False
+        return [0] * 4 + [INAV_SENS[0] & 0xFF, INAV_SENS[0] >> 8, 0, 0] + [(INAV_BAT[0] << 4) | INAV_PROF['ctl']] + list((4 if INAV_ARMED[0] else 0).to_bytes(4, 'little')) + [0] * 8 + [INAV_PROF['mix']], False
     # TOOLS page: MSP_ACC_CALIBRATION 205 / MSP_MAG_CALIBRATION 206 / MSP_REBOOT 68 / MSP_SELECT_SETTING 210 /
     # MSP2_INAV_SELECT_BATTERY_PROFILE 0x2018, all refused while armed (fc_msp.c); profile changes write the EEPROM
     if cmd in (205, 206, 68, 210, 0x2018):
@@ -272,7 +275,10 @@ def inav_reply2(cmd, p):
         if INAV_ARMED[0]: return [], True
         if cmd == 210: INAV_PROF['ctl'] = p[0]; INAV_STORES[0] += 1
         if cmd == 0x2018: INAV_BAT[0] = p[0]; INAV_STORES[0] += 1
+        if cmd == 205: INAV_CAL.acc_tap()
+        if cmd == 206: INAV_CAL.mag_start()
         return [], False
+    if cmd == 14: return INAV_CAL.reply14(), False   # MSP_CALIBRATION_DATA
     if cmd == 250:
         if INAV_ARMED[0]: return [2], True
         INAV_STORES[0] += 1
@@ -302,6 +308,7 @@ _BF = os.environ.get('OD_FC', '') if os.environ.get('OD_FC', '').startswith('BF'
 if _BF:
     from fake_bf import FakeBF
     _FBF = FakeBF(api={'BF45': 46, 'BF2025': 47, 'BF2026': 48, 'BFOLD': 45}[_BF])
+    _FBF.cal.clock = lambda: sim_time[0]
     inav_reply2 = lambda cmd, p: _FBF.reply(cmd, p)
 def fc_receive2(b, transport):
     """a complete MSPv2 request: flags, cmd lo, cmd hi, size lo, size hi, payload"""
@@ -2909,6 +2916,8 @@ elif NATIVE and _BF:
     assert _pt.TL.res == 'Disarm first' and len(_FBF.tools) == _n, ('armed: nothing sent', _pt.TL.res)
     _FBF.armed = False
     _twait(lambda: not _pt.armedNow, 'Betaflight disarmed seen')
+    def _bfsens(v): _FBF.sensors = v
+    _cal_bf(_ttap, _twait, _pt, _FBF.cal, _bfsens, tag='(Ethos %s %s)' % (_BF, tag), shot=lambda n: render('tools_cal_%s_%s.png' % (n, tag), 7))
     print('TOOLS Betaflight %s (Ethos %s): trim +/- stored, PID / rate profile, acc cal, armed lock OK' % (_BF, tag))
 elif NATIVE:
     _twait(lambda: _pt.TL.ready(), 'INAV ready')
@@ -2919,6 +2928,8 @@ elif NATIVE:
     _ttap('Reboot')
     assert not any(c == 68 for c, _ in INAV_TOOLS) and _pt.TL.res.startswith('Tap Reboot again'), ('reboot asks first', _pt.TL.res)
     _ttap('Reboot'); _twait(lambda: any(c == 68 for c, _ in INAV_TOOLS), 'reboot sent')
+    _twait(lambda: widget.page == 1, 'reboot sent -> main page')
+    widget.page = 7
     _twait(lambda: _pt.inav.state == 'reboot', 'waits for the reboot')
     _twait(lambda: _pt.inav.state == 'ready', 'INAV found again after the reboot')
     INAV_ARMED[0] = True
@@ -2927,6 +2938,8 @@ elif NATIVE:
     assert _pt.TL.res == 'Disarm first' and len(INAV_TOOLS) == _n, ('armed: nothing sent', _pt.TL.res)
     INAV_ARMED[0] = False
     _twait(lambda: not _pt.armedNow, 'INAV disarmed seen')
+    def _insens(v): INAV_SENS[0] = v
+    _cal_inav(_ttap, _twait, _pt, INAV_CAL, _insens, tag='(Ethos %s)' % tag, shot=lambda n: render('tools_cal_%s_%s.png' % (n, tag), 7))
     print('TOOLS INAV (Ethos %s): acc cal, profile 2, battery 3, reboot with confirm + reconnect, armed lock OK' % tag)
 elif _tools_ap:
     _ttap('Level'); _twait(lambda: _ap.cmds and _ap.cmds[-1][0] == 241 and _ap.cmds[-1][1][4] == 2 and _pt.TL.resCol == 'ok', 'level (Stratos)')
@@ -2941,7 +2954,12 @@ elif _tools_ap:
     _ttap('Gyro'); _twait(lambda: _ap.cmds[-1][1][0] == 1 and _pt.TL.resCol == 'bad', 'gyro refused (stock)')
     _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
     _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1 and _pt.TL.res == 'Rebooting...', 'reboot (no ack)')
+    _twait(lambda: widget.page == 1, 'reboot sent -> main page')
+    widget.page = 7
     _ap.armed = True
+    _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _pt.TL.resCol == 'bad', 'armed: reboot refused')
+    for _ in range(10): step(0.2)
+    assert widget.page == 7, ('a refused reboot stays on TOOLS', widget.page)
     _ttap('Level'); _twait(lambda: _pt.TL.resCol == 'bad' and _ap.cmds[-1][1][4] == 2, 'armed: refused')
     _ap.armed, _ap.tools = False, True
     print('TOOLS ArduPilot S.Port (Ethos %s): Stratos level / baro / compass, stock refusals named, reboot, armed refusal OK' % tag)

@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.0.1h"
+local VERSION = "1.0.1"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -1491,7 +1491,8 @@ local function wakeup(w)
     else paramsFor(w).wakeup(s) end
   elseif w.page == PAGE_TOOLS then
     if s.fc and s.fc ~= "ArduPilot" and s.fc ~= "INAV/BF" then w.page = 1 lcd.invalidate()
-    else tools().wakeup(paramsFor(w), s) end
+    -- a reboot that went out: back to the main page (the link drops while the FC restarts)
+    elseif tools().wakeup(paramsFor(w), s) == "home" then w.page = 1 lcd.invalidate() end
   elseif inavDirty then
     -- INAV values changed in flight: stored (EEPROM) after the disarm, whatever page is open
     paramsFor(w).missionWakeup(s)

@@ -1049,6 +1049,10 @@ local function mspReply(cmd, b, err)
     pend = nil
     if not err and #b >= 15 then
       IN.armed, IN.armedAt = (b[7] or 0) % 2 == 1, os.clock()
+      -- sensors u16 (bit 2 = compass); after the rate profile: count n + n more flight mode bytes,
+      -- arming disable count u8, arming disable flags u32 (4.5.5 / 2025.12.5 / 2026.6.2 msp.c)
+      local nx = b[16] or 0
+      IN.sens, IN.adf = u16(b, 5), (#b >= 21 + nx) and u32(b, 18 + nx) or nil
       local pp, rp = b[11], b[15]
       -- another profile became active (a radio switch, the OSD): its values are read again
       if (IN.profile ~= nil and IN.profile ~= pp) or (IN.rprof ~= nil and IN.rprof ~= rp) then
@@ -1063,6 +1067,7 @@ local function mspReply(cmd, b, err)
     pend = nil
     if not err and #b >= 13 then
       IN.armed, IN.armedAt = floor(u32(b, 10) / 4) % 2 == 1, os.clock()
+      IN.sens = u16(b, 5)   -- packSensorStatus: bit 2 = compass (TOOLS page)
       IN.tprof, IN.tbat = (b[9] or 0) % 16, floor((b[9] or 0) / 16)   -- (TOOLS page)
     end
     return
@@ -1831,7 +1836,12 @@ function P.TL.ready()
   if link == "MAVLINK" then return MV.found and MV.ap == 3 end
   return link == "S.Port" or link == "CRSF"
 end
-function P.TL.busy() return P.TL.q ~= nil or (pend ~= nil and (pend.m == "tool" or pend.m == "toolap")) end
+-- a.poll: a progress read of the TOOLS page (calibrations): never "busy", a tap replaces it in the queue
+function P.TL.busy()
+  local q = P.TL.q
+  return (q ~= nil and not q.poll) or (pend ~= nil and ((pend.m == "tool" and not pend.a.poll) or pend.m == "toolap"))
+end
+function P.TL.free() return P.TL.q == nil and not (pend ~= nil and (pend.m == "tool" or pend.m == "toolap")) end
 function P.TL.done(text, col) P.TL.res, P.TL.resCol, P.TL.resAt = text, col, os.clock() end
 -- a = { cmd =, pl = { bytes } (MSP) | p = { params } (ArduPilot), label =, k = kind, ok = text when done,
 --       dp =, dr = (Betaflight trim steps), wait = s (ArduPilot: how long the answer may take) }
@@ -1842,6 +1852,7 @@ function P.TL.run(a)
   return true
 end
 function P.TL.reply(a, b, err)
+  if a.hook then a.hook(b, err) return end   -- tools.lua reads the answer itself (calibrations)
   if err then P.TL.done(a.label .. ": refused" .. (P.armedNow and " (armed)" or ""), "bad") return end
   if a.k == "trimread" then
     -- MSP_ACC_TRIM -> pitch s16, roll s16; a step asked for goes back as MSP_SET_ACC_TRIM
@@ -2016,7 +2027,9 @@ local function service(s, pageOpen)
       if pend.tries >= 3 then
         local m, a = pend.m, pend.a
         pend = nil
-        if m == "tool" then
+        if m == "tool" and a.hook then
+          a.hook(nil, "timeout")
+        elseif m == "tool" then
           P.TL.done(a.label .. ": no answer", "bad")
         elseif m == "store" then
           IN.stored, IN.storeHold = "fail", now + 10

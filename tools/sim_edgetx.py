@@ -911,6 +911,7 @@ if NATIVE:
     _MLRS = os.environ.get('OD_MLRS_BRIDGE') == '1' and not SPORT
     _NOFEAT = os.environ.get('OD_BF_NOFEAT') == '1'   # Betaflight built without dyn notch / RPM filter
     _fi = FakeBF(api={'BF45': 46, 'BF2025': 47, 'BF2026': 48, 'BFOLD': 45}[_BF], bridge=_MLRS, nofeat=_NOFEAT) if _BF else FakeInav(bridge=_MLRS)
+    _fi.cal.clock = lambda: sim_time[0]
     _lst = lambda t: [int(t[k]) for k in range(1, len(t) + 1)] if not isinstance(t, (list, tuple)) else list(t)
     G.crossfireTelemetryPush = lambda cmd, data: _fi.crsf_push(int(cmd), _lst(data))
     G.sportTelemetryPush = lambda *a: _fi.sport_push(*[int(x) for x in a[:4]]) if len(a) >= 4 else True
@@ -2154,6 +2155,8 @@ if not OTX:
         assert _pt.TL.res == 'Disarm first' and len(_fi.tools) == _n, ('armed: nothing sent', _pt.TL.res)
         _fi.armed = False
         _twait(lambda: not _pt.armedNow, 'Betaflight disarmed seen')
+        from fake_cal import run_bf
+        run_bf(_ttap, _twait, _pt, _fi.cal, lambda v: setattr(_fi, 'sensors', v), tag='(EdgeTX %s %s)' % (_BF, tag), shot=lambda n: render('etx_tools_cal_%s_%s.png' % (n, tag), 7))
         print('TOOLS Betaflight %s (EdgeTX %s): trim +/- stored, PID / rate profile, acc cal, armed lock OK' % (_BF, tag))
     elif NATIVE:
         _twait(lambda: _pt.TL.ready(), 'INAV ready')
@@ -2164,6 +2167,8 @@ if not OTX:
         _ttap('Reboot')
         assert not any(c == 68 for c, _ in _fi.tools) and _pt.TL.res.startswith('Tap Reboot again'), ('reboot asks first', _pt.TL.res)
         _ttap('Reboot'); _twait(lambda: any(c == 68 for c, _ in _fi.tools), 'reboot sent')
+        _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        wd.page = 7
         _twait(lambda: _pt.inav.state == 'reboot', 'waits for the reboot')
         _twait(lambda: _pt.inav.state == 'ready', 'INAV found again after the reboot')
         _fi.armed = True
@@ -2172,6 +2177,8 @@ if not OTX:
         assert _pt.TL.res == 'Disarm first' and len(_fi.tools) == _n, ('armed: nothing sent', _pt.TL.res)
         _fi.armed = False
         _twait(lambda: not _pt.armedNow, 'INAV disarmed seen')
+        from fake_cal import run_inav
+        run_inav(_ttap, _twait, _pt, _fi.cal, lambda v: setattr(_fi, 'sensors', v), tag='(EdgeTX %s)' % tag, shot=lambda n: render('etx_tools_cal_%s_%s.png' % (n, tag), 7))
         print('TOOLS INAV (EdgeTX %s): acc cal, profile 2, battery 3, reboot with confirm + reconnect, armed lock OK' % tag)
     elif _tools_ap:
         _ttap('Level'); _twait(lambda: _ap.cmds and _ap.cmds[-1][0] == 241 and _ap.cmds[-1][1][4] == 2 and _pt.TL.resCol == 'ok', 'level (Stratos)')
@@ -2184,6 +2191,8 @@ if not OTX:
         assert 'Stratos' in _pt.TL.res, _pt.TL.res
         _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
         _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1 and _pt.TL.res == 'Rebooting...', 'reboot (no ack)')
+        _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        wd.page = 7
         _ap.tools = True
         print('TOOLS ArduPilot S.Port (EdgeTX %s): Stratos level / compass, stock refusal named, baro, reboot OK' % tag)
     else:
