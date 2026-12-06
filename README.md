@@ -58,7 +58,7 @@ Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **mLRS:** the PARAMS page reads faster at 50 Hz, asks a missing value again sooner, and the Sensor check page shows how much of the stream is lost. On Ethos it uses less Lua memory, which fixes an X20S restart (emergency mode) while reading at 19 Hz.
 - **Rover and boats:** their flight modes now show their own names (HOLD showed "ACRO").
 - **Big step buttons** (X18 -10 / +10, and the row above - + on the X20 and EdgeTX) show the real jump: ten steps of that row, for example +500 on a 50 ms step.
-- **Messages:** a repeating set (ArduPilot's PreArm checks) stays one line each, with a count.
+- **Messages:** a repeating set (ArduPilot's PreArm checks) stays one line each, with a count; each repeat still beeps.
 - **EdgeTX map:** no blank map while zooming, and less Lua time on the TX16S MK3.
 - **mLRS:** INAV and Betaflight over mLRS MAVLink are no longer taken for ArduPilot; Betaflight's modes get their own names.
 
@@ -536,6 +536,7 @@ One tap does what a stick command or a ground station button does, at the field 
 
 - **ArduPilot links:** stock ArduPilot over S.Port / F.Port: Baro and Reboot. [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) v2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS with Tx Ser Port = cbridge: all of them on any ArduPilot.
 - **INAV and Betaflight links:** the same as their PARAMS page, [listed here](#parameters-and-missions-what-you-need) (MSP). Not over MAVLink.
+- **< BACK** (bottom right) leaves the page by touch, as on the PARAMS page; a tap beside the buttons does nothing. RTN works too.
 - **Locked while armed.** Reboot and Compass ask for a second tap. Once a reboot has gone out, the page closes to the main page while the flight controller restarts; a refused one stays, with the reason.
 
 **Calibration progress.** INAV and Betaflight don't say themselves when a calibration is done, so the page follows it:

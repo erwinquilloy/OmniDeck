@@ -38,6 +38,7 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
   - **ArduPilot:** Level, Accel (simple, model level), Gyro, Baro / airspeed zero, Compass with the nose pointing north (ArduPilot's "large vehicle" calibration, needs a GPS fix), Reboot. Stock ArduPilot over S.Port / F.Port: only Baro and Reboot. ArduPlane Stratos 2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS (cbridge): all of them on any ArduPilot.
   - PX4: no tools (calibrate in QGroundControl).
 - Reboot and Compass ask for a second tap. Every button is locked while armed.
+- **< BACK** (bottom right) leaves the page by touch, as on the PARAMS page; a tap beside the buttons does nothing, so a near miss doesn't turn the page. RTN still works.
 - Once a reboot has gone out, the page closes to the main page while the flight controller restarts. A refused reboot stays on the page, with the reason.
 - Calibrations show their progress on INAV and Betaflight, which don't say themselves when a calibration is done:
   - **INAV Acc** takes 6 sides, one tap each, starting level. The page counts them ("Acc 3/6 done. Next: nose down, left down, right down"), says when INAV has saved the result, or that it failed and has to start again level. A tap on a side already taken, or with the model moving, says "nothing new taken". Once INAV is calibrated, only a tap with the model level starts a new set.
@@ -66,7 +67,7 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 ### Messages
 
-- **A repeating set of messages groups too.** ArduPilot repeats its PreArm checks in a cycle (compass, GPS, battery ...): each one now stays one line with a count, for example "PreArm: GPS 1: Bad fix (x14)", moved to the bottom when it comes again, instead of filling the page. A message seen again within the last 10 lines or 2 minutes joins its line; later it gets a new one.
+- **A repeating set of messages groups too.** ArduPilot repeats its PreArm checks in a cycle (compass, GPS, battery ...): each one now stays one line with a count, for example "PreArm: GPS 1: Bad fix (x14)", moved to the bottom when it comes again, instead of filling the page. A message seen again within the last 10 lines or 2 minutes joins its line; later it gets a new one. A repeat still beeps (by the Message beep setting); a spoken message is said only the first time.
 
 ### Map (EdgeTX)
 
