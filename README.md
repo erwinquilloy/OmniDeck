@@ -536,7 +536,7 @@ One tap does what a stick command or a ground station button does, at the field 
 
 - **ArduPilot links:** stock ArduPilot over S.Port / F.Port: Baro and Reboot. [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) v2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS with Tx Ser Port = cbridge: all of them on any ArduPilot.
 - **INAV and Betaflight links:** the same as their PARAMS page, [listed here](#parameters-and-missions-what-you-need) (MSP). Not over MAVLink.
-- **< BACK** (bottom right) leaves the page by touch, as on the PARAMS page; a tap beside the buttons does nothing. RTN works too.
+- **A tap anywhere but a button** turns to the next page, as on the other pages. RTN works too.
 - **Locked while armed.** Reboot and Compass ask for a second tap. Once a reboot has gone out, the page closes to the main page while the flight controller restarts; a refused one stays, with the reason.
 
 **Calibration progress.** INAV and Betaflight don't say themselves when a calibration is done, so the page follows it:
