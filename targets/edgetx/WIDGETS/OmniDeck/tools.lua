@@ -252,7 +252,7 @@ end
 
 function M.paint(P, w, W, H, s, u, ctx)
   local C = ctx.COL
-  local _, fMid, fSmall = ctx.fontFor(H)
+  local _, fMid = ctx.fontFor(H)
   boxes = {}
   local barH = floor(H * 0.09)
   ctx.topBar(w, 0, 0, W, barH, s, u, H)
@@ -273,7 +273,7 @@ function M.paint(P, w, W, H, s, u, ctx)
     lcd.color(why and C.warn or C.dim)
     lcd.drawText(W / 2, floor(H * 0.42), why or msg, CENTERED)
     if more and more ~= "" then
-      lcd.font(fSmall)
+      lcd.font((H >= 400) and FONT_S or FONT_XS)
       lcd.color(C.dim)
       local _, lh = lcd.getTextSize("A")
       local y = floor(H * 0.56)
@@ -285,7 +285,10 @@ function M.paint(P, w, W, H, s, u, ctx)
     return
   end
 
-  lcd.font(fSmall)
+  -- text font: one step above the screen's small font (that one is too small to read on the X20,
+  -- X18, TX16S MK2, TX15 and X-Lite); on a TX16S MK3 both are the same size
+  local fText = (H >= 400) and FONT_S or FONT_XS
+  lcd.font(fText)
   local _, sh = lcd.getTextSize("A")
   -- top line: what is connected and its state
   local head
@@ -305,18 +308,33 @@ function M.paint(P, w, W, H, s, u, ctx)
   lcd.color(armed and C.bad or C.ok)
   local st = armed and "ARMED: tools locked" or "DISARMED"
   local stw = lcd.getTextSize(st)
+  local hw = lcd.getTextSize(head)
+  if hw + stw + 18 > W then st = armed and "ARMED" or "" stw = lcd.getTextSize(st) end
   lcd.drawText(W - stw - 6, barH + 3, st)
 
-  -- result line at the bottom
-  local resH = sh + 8
-  local ry = H - resH
-  if TL.res and TL.res ~= "" then
-    lcd.color(C[TL.resCol or "dim"] or C.dim)
-    lcd.drawText(6, ry + 4, TL.res)
-  elseif kind == "AP" and TL.link() ~= "MAVLINK" then
-    lcd.color(C.dim)
-    lcd.drawText(6, ry + 4, "Level / Accel / Gyro / Compass: " .. AP_EXT)
+  -- result line at the bottom, on two lines when it doesn't fit on one
+  local res, resC = nil, C.dim
+  if TL.res and TL.res ~= "" then res, resC = TL.res, C[TL.resCol or "dim"] or C.dim
+  elseif kind == "AP" and TL.link() ~= "MAVLINK" then res = "Level / Accel / Gyro / Compass: " .. AP_EXT
+  else
+    for _, r in ipairs(rows) do if r[3] then res = r[3] end end   -- Betaflight trim values, once read
   end
+  local lines = {}
+  if res then
+    if lcd.getTextSize(res) <= W - 12 then lines[1] = res
+    else
+      local line = ""
+      for wd in string.gmatch(res, "%S+") do
+        local tw = line == "" and wd or line .. " " .. wd
+        if line ~= "" and lcd.getTextSize(tw) > W - 12 then lines[#lines + 1] = line line = wd else line = tw end
+      end
+      lines[#lines + 1] = line
+    end
+  end
+  local resH = 2 * (sh + 2) + 6
+  local ry = H - resH
+  lcd.color(resC)
+  for i = 1, math.min(2, #lines) do lcd.drawText(6, ry + 3 + (i - 1) * (sh + 2), lines[i]) end
 
   -- the rows: a caption column, then the buttons side by side
   local y0, y1 = barH + sh + 8, ry - 2
@@ -330,7 +348,7 @@ function M.paint(P, w, W, H, s, u, ctx)
   local _, th = lcd.getTextSize("A")
   for ri, r in ipairs(rows) do
     local y = y0 + (ri - 1) * rowH
-    lcd.font(fSmall)
+    lcd.font(fText)
     lcd.color(C.dim)
     lcd.drawText(6, y + floor((rowH - sh) / 2), r[1])
     lcd.font(fMid)
@@ -351,14 +369,6 @@ function M.paint(P, w, W, H, s, u, ctx)
       local tw = lcd.getTextSize(b.label)
       lcd.drawText(x + floor((bw - tw) / 2), y + 2 + floor((bh - th) / 2), b.label)
       boxes[#boxes + 1] = { x = x, y = y + 2, w = bw, h = bh, b = b }
-    end
-  end
-  -- Betaflight trim values, once read
-  for _, r in ipairs(rows) do
-    if r[3] and not (TL.res and TL.res ~= "") then
-      lcd.font(fSmall)
-      lcd.color(C.dim)
-      lcd.drawText(6, ry + 4, r[3])
     end
   end
 end
