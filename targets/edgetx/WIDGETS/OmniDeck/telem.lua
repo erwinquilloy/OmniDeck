@@ -323,9 +323,9 @@ local rawText, rawStatus = nil, nil
 -- INAV over MAVLink: the ArduPlane / ArduCopter number INAV maps each of its modes to, and back
 -- (Horizon and Angle Hold share Stabilize on a plane, Angle and Horizon on a copter; no mapping = 23 / 22)
 local INAV_PL = { [0] = "MANUAL", [2] = "HORIZON", [4] = "ACRO", [5] = "ANGLE", [6] = "ALT HOLD", [7] = "CRUISE",
-  [10] = "WP", [11] = "RTH", [12] = "POS HOLD", [13] = "LAUNCH", [15] = "POS HOLD", [23] = "FAILSAFE", [26] = "LAND" }
+  [10] = "WP", [11] = "RTH", [12] = "POS HOLD", [13] = "LAUNCH", [15] = "POS HOLD", [26] = "LAND" }
 local INAV_CP = { [0] = "ANGLE", [1] = "ACRO", [2] = "ALT HOLD", [3] = "WP", [4] = "POS HOLD", [6] = "RTH",
-  [9] = "LAND", [16] = "POS HOLD", [18] = "LAUNCH", [22] = "FAILSAFE" }
+  [9] = "LAND", [16] = "POS HOLD", [18] = "LAUNCH" }
 local BF_PT = { [0] = "ACRO", "ANGLE", "HORIZON", "ALT HOLD", "POS HOLD", "AUTOPILOT", "RESCUE", "FAILSAFE" }
 local function pt(appId, lo, hi)
   local t = now()
@@ -374,8 +374,14 @@ local function pt(appId, lo, hi)
         s.inavNameFor, s.mode = m, s.inavName
       else
         s.inavName = nil
-        local tbl = (s.frame and COPTER_TYPES[s.frame]) and INAV_CP or INAV_PL
-        s.mode = tbl[m] or ("MODE " .. m)
+        -- INAV 9.1 sends every mode it can't map (Course Hold; Manual on a copter) as 23 / 22, the
+        -- same number as a failsafe; a failsafe also sets the status's failsafe flag (system_status
+        -- CRITICAL). A failsafe landing is AUTO on a plane: LAND with the flag.
+        local cp = s.frame and COPTER_TYPES[s.frame]
+        local fs = ext(lo, hi, 12, 1) == 1
+        if m == (cp and 22 or 23) then s.mode = fs and "FAILSAFE" or (cp and "--" or "CRS HOLD")
+        elseif fs and not cp and m == 10 then s.mode = "LAND"
+        else s.mode = (cp and INAV_CP or INAV_PL)[m] or ("MODE " .. m) end
       end
     elseif not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
     s.flying = ext(lo, hi, 7, 1) == 1

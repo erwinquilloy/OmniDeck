@@ -322,35 +322,22 @@ function M.paint(P, w, W, H, s, u, ctx)
   else
     for _, r in ipairs(rows) do if r[3] then res = r[3] end end   -- Betaflight trim values, once read
   end
-  -- BACK at the right end of the result row, as on the PARAMS page: the only way off the page by
-  -- touch, so a tap next to a button doesn't turn the page (user 2026-12-06)
-  local resH = 2 * (sh + 2) + 6
-  local ry = H - resH
-  local bkW = floor(W * 0.16)
-  local bkX = W - bkW - 4
-  local textW = bkX - 12
   local lines = {}
   if res then
-    if lcd.getTextSize(res) <= textW then lines[1] = res
+    if lcd.getTextSize(res) <= W - 12 then lines[1] = res
     else
       local line = ""
       for wd in string.gmatch(res, "%S+") do
         local tw = line == "" and wd or line .. " " .. wd
-        if line ~= "" and lcd.getTextSize(tw) > textW then lines[#lines + 1] = line line = wd else line = tw end
+        if line ~= "" and lcd.getTextSize(tw) > W - 12 then lines[#lines + 1] = line line = wd else line = tw end
       end
       lines[#lines + 1] = line
     end
   end
+  local resH = 2 * (sh + 2) + 6
+  local ry = H - resH
   lcd.color(resC)
   for i = 1, math.min(2, #lines) do lcd.drawText(6, ry + 3 + (i - 1) * (sh + 2), lines[i]) end
-  lcd.color(C.tile) lcd.drawFilledRectangle(bkX, ry + 3, bkW, resH - 6)
-  lcd.color(C.home) lcd.drawRectangle(bkX, ry + 3, bkW, resH - 6)
-  lcd.font(fMid)
-  local _, bth = lcd.getTextSize("A")
-  lcd.color(C.txt)
-  lcd.drawText(bkX + floor(bkW / 2), ry + 3 + floor((resH - 6 - bth) / 2), "< BACK", CENTERED)
-  lcd.font(fText)
-  boxes[#boxes + 1] = { x = bkX, y = ry, w = bkW + 4, h = resH, back = true }
 
   -- the rows: a caption column, then the buttons side by side
   local y0, y1 = barH + sh + 8, ry - 2
@@ -389,18 +376,15 @@ function M.paint(P, w, W, H, s, u, ctx)
   end
 end
 
--- touch: a button, or BACK (next page). A tap beside the buttons does nothing; a screen without
--- buttons (connecting, blocked, PX4) turns the page on any tap, as the PARAMS page does
+-- touch: a button, or "next" (anything else turns the page, as on the other pages)
 function M.tap(P, s, x, y)
-  if #boxes == 0 then return "next" end
   for _, bx in ipairs(boxes) do
     if x >= bx.x and x <= bx.x + bx.w and y >= bx.y and y <= bx.y + bx.h then
-      if bx.back then cur = 0 return "next" end
       press(P, bx.b)
       return true
     end
   end
-  return true
+  return "next"
 end
 
 -- keys: the wheel walks the buttons, ENTER presses (with none picked: next page), RTN lets go / next page

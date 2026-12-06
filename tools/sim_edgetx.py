@@ -2208,25 +2208,18 @@ if not OTX:
         raise AssertionError('TOOLS: %s (result %r, fc tools %r, state %r, busy %r, q %r)' % (what, _pt.TL.res, (_fi.tools[-3:] if NATIVE else _ap.cmds[-3:]), _pt.inav.state, _pt.TL.busy(), _pt.TL.q))
     _tbf = NATIVE and _BF
     render('etx_tools_%s%s.png' % ((_BF.lower() + '_') if _tbf else '', tag), 7)
-    # BACK (user 2026-12-06): a tap beside the buttons keeps the page, BACK turns it; a screen
-    # without buttons turns on any tap
+    # no BACK button (Marcin 2026-12-06): a tap anywhere but a button turns the page, as before
     def _etap(x, y):
         frame(G.EVT_TOUCH_FIRST, {'x': int(x), 'y': int(y)}); frame(G.EVT_TOUCH_BREAK, {'x': int(x), 'y': int(y)})
     frame()
     _bxs = list(_to._boxes().values())
-    if not _bxs:
-        _etap(W // 2, H // 2)
-        assert int(wd.page) != 7, 'TOOLS without buttons: a tap turns the page'
-    else:
-        _b0 = [b for b in _bxs if not b.back][0]
-        _etap(6, _b0.y + _b0.h // 2)
-        assert int(wd.page) == 7, ('TOOLS: a tap beside the buttons stays', wd.page)
-        _bk = [b for b in _bxs if b.back][0]
-        _etap(_bk.x + _bk.w // 2, _bk.y + _bk.h // 2)
-        assert int(wd.page) != 7, 'TOOLS: BACK turns the page'
+    assert not any(getattr(b, 'back', None) for b in _bxs), 'TOOLS: no BACK button'
+    if _bxs: _etap(6, _bxs[0].y + _bxs[0].h // 2)
+    else: _etap(W // 2, H // 2)
+    assert int(wd.page) != 7, ('TOOLS: a tap beside the buttons turns the page', wd.page)
     wd.page = 7
     frame()
-    print('TOOLS (EdgeTX %s): BACK, a tap beside the buttons stays OK' % tag)
+    print('TOOLS (EdgeTX %s): no BACK, a tap beside the buttons turns the page OK' % tag)
     if _tbf == 'BFOLD':
         print('TOOLS (EdgeTX %s): old Betaflight shows the blocked screen OK' % tag)
     elif _tbf:

@@ -60,6 +60,7 @@ def packets(st):
     ap = (st['mode'] + 1) & 0x1F
     # bit 7 = ArduPilot's flying flag: follows armed unless a test sets st['flying']
     ap |= ((1 if st.get('flying', st['armed']) else 0) << 7) | ((1 if st['armed'] else 0) << 8)
+    ap |= (1 if st.get('failsafe') else 0) << 12     # failsafe (system_status CRITICAL)
     ap |= prep_number(st['thr'] * 0.63, 2, 0) << 19
     out.append((0x5001, ap))
     g = min(st['sats'], 15) | (st.get('fix', 3) << 4) | (prep_number(round(st['hdop'] * 100 * 0.1), 2, 1) << 6)

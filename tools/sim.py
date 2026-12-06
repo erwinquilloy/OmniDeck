@@ -2881,6 +2881,21 @@ if not NATIVE:
     st['mode'] = 11
     for _ in range(5): step(0.2)
     assert Tm.s.mode == 'RTH', ('INAV mode names', Tm.s.mode)
+    # the whole plane table (INAV 9.1 numbers), 23 = Course Hold unless the failsafe flag is set
+    for _n, _nm in ((0, 'MANUAL'), (2, 'HORIZON'), (4, 'ACRO'), (6, 'ALT HOLD'), (7, 'CRUISE'), (10, 'WP'),
+                    (12, 'POS HOLD'), (13, 'LAUNCH'), (15, 'POS HOLD'), (23, 'CRS HOLD'), (26, 'LAND')):
+        st['mode'] = _n
+        for _ in range(5): step(0.2)
+        assert Tm.s.mode == _nm, ('INAV plane mode', _n, Tm.s.mode, _nm)
+    _fs0 = st.get('failsafe')
+    st['failsafe'] = True
+    for _n, _nm in ((23, 'FAILSAFE'), (10, 'LAND'), (11, 'RTH')):
+        st['mode'] = _n
+        for _ in range(5): step(0.2)
+        assert Tm.s.mode == _nm, ('INAV plane failsafe mode', _n, Tm.s.mode, _nm, Tm.s.failsafe, Tm.s.mavFc)
+    st['failsafe'] = _fs0
+    st['mode'] = 11
+    for _ in range(5): step(0.2)
     widget.paramsPage, widget.page, _seen = 1, 1, set()
     for _ in range(10):
         wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))
@@ -2981,23 +2996,19 @@ _pt = _PRfind(wt)
 assert _pt is not None and _TOfind(wt) is not None, 'TOOLS: params + tools modules loaded'
 render('tools_%s%s.png' % (_BF.lower() + '_' if _BF else '', tag), 7)
 def _tback(tap):
-    """BACK (user 2026-12-06): a tap beside the buttons keeps the page, BACK turns it; a screen
-    without buttons turns on any tap"""
+    """no BACK button (Marcin 2026-12-06): a tap anywhere but a button turns the page, as before"""
     _bxs = list(_TOfind(wt)._boxes().values())
-    if not _bxs:
-        tap(W // 2, H // 2)
-        assert widget.page != 7, 'TOOLS without buttons: a tap turns the page'
-    else:
-        _b0 = [b for b in _bxs if not b.back][0]
+    assert not any(getattr(b, 'back', None) for b in _bxs), 'TOOLS: no BACK button'
+    if _bxs:
+        _b0 = _bxs[0]
         tap(6, _b0.y + _b0.h // 2)            # the caption column, beside the buttons
-        assert widget.page == 7, ('TOOLS: a tap beside the buttons stays', widget.page)
-        _bk = [b for b in _bxs if b.back][0]
-        tap(_bk.x + _bk.w // 2, _bk.y + _bk.h // 2)
-        assert widget.page != 7, 'TOOLS: BACK turns the page'
+    else:
+        tap(W // 2, H // 2)
+    assert widget.page != 7, ('TOOLS: a tap beside the buttons turns the page', widget.page)
     widget.page = 7
 _tpaint()
 _tback(tapxy)
-print('TOOLS (Ethos %s): BACK, a tap beside the buttons stays OK' % tag)
+print('TOOLS (Ethos %s): no BACK, a tap beside the buttons turns the page OK' % tag)
 if NATIVE and _BF == 'BFOLD':
     print('TOOLS (Ethos %s): old Betaflight shows the blocked screen OK' % tag)
 elif NATIVE and _BF:
