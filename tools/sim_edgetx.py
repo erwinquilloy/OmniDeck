@@ -2168,9 +2168,11 @@ if not OTX:
         assert not any(c == 68 for c, _ in _fi.tools) and _pt.TL.res.startswith('Tap Reboot again'), ('reboot asks first', _pt.TL.res)
         _ttap('Reboot'); _twait(lambda: any(c == 68 for c, _ in _fi.tools), 'reboot sent')
         _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
         wd.page = 7
         _twait(lambda: _pt.inav.state == 'reboot', 'waits for the reboot')
         _twait(lambda: _pt.inav.state == 'ready', 'INAV found again after the reboot')
+        assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
         _fi.armed = True
         _twait(lambda: _pt.armedNow, 'INAV armed seen')
         _n = len(_fi.tools); _ttap('Mag calibration')
@@ -2190,8 +2192,9 @@ if not OTX:
         _ttap('Gyro'); _twait(lambda: _ap.cmds[-1][1][0] == 1 and _pt.TL.resCol == 'bad', 'gyro refused (stock)')
         assert 'Stratos' in _pt.TL.res, _pt.TL.res
         _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
-        _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1 and _pt.TL.res == 'Rebooting...', 'reboot (no ack)')
+        _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1, 'reboot (no ack)')
         _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
         wd.page = 7
         _ap.tools = True
         print('TOOLS ArduPilot S.Port (EdgeTX %s): Stratos level / compass, stock refusal named, baro, reboot OK' % tag)

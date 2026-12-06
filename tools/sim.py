@@ -2929,9 +2929,11 @@ elif NATIVE:
     assert not any(c == 68 for c, _ in INAV_TOOLS) and _pt.TL.res.startswith('Tap Reboot again'), ('reboot asks first', _pt.TL.res)
     _ttap('Reboot'); _twait(lambda: any(c == 68 for c, _ in INAV_TOOLS), 'reboot sent')
     _twait(lambda: widget.page == 1, 'reboot sent -> main page')
+    assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
     widget.page = 7
     _twait(lambda: _pt.inav.state == 'reboot', 'waits for the reboot')
     _twait(lambda: _pt.inav.state == 'ready', 'INAV found again after the reboot')
+    assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
     INAV_ARMED[0] = True
     _twait(lambda: _pt.armedNow, 'INAV armed seen')
     _n = len(INAV_TOOLS); _ttap('Mag calibration')
@@ -2953,8 +2955,9 @@ elif _tools_ap:
     assert 'Stratos' in _pt.TL.res, _pt.TL.res
     _ttap('Gyro'); _twait(lambda: _ap.cmds[-1][1][0] == 1 and _pt.TL.resCol == 'bad', 'gyro refused (stock)')
     _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
-    _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1 and _pt.TL.res == 'Rebooting...', 'reboot (no ack)')
+    _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1, 'reboot (no ack)')
     _twait(lambda: widget.page == 1, 'reboot sent -> main page')
+    assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
     widget.page = 7
     _ap.armed = True
     _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _pt.TL.resCol == 'bad', 'armed: reboot refused')

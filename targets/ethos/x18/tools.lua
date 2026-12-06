@@ -241,7 +241,8 @@ function M.wakeup(P, s)
   P.toolsWakeup(s)
   if home and not P.TL.busy() then
     home = false
-    if P.TL.resCol == "ok" then return "home" end   -- refused: stays, the reason on screen
+    -- refused: stays, the reason on screen; sent: clear it, so the page is fresh after the restart
+    if P.TL.resCol == "ok" then P.TL.done(nil, nil) return "home" end
   end
   if cal then watch(P)
   elseif s.fc == "INAV/BF" and P.inav.variant == "INAV" and P.TL.ready() and os.clock() - pollAt >= 4 then
