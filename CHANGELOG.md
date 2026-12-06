@@ -38,7 +38,12 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
   - **ArduPilot:** Level, Accel (simple, model level), Gyro, Baro / airspeed zero, Compass with the nose pointing north (ArduPilot's "large vehicle" calibration, needs a GPS fix), Reboot. Stock ArduPilot over S.Port / F.Port: only Baro and Reboot. ArduPlane Stratos 2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS (cbridge): all of them on any ArduPilot.
   - PX4: no tools (calibrate in QGroundControl).
 - Reboot and Compass ask for a second tap. Every button is locked while armed.
-- Betaflight answers Mag with "refused" when its firmware was built without compass support (`USE_MAG`, the MAG option of the online build).
+- Once a reboot has gone out, the page closes to the main page while the flight controller restarts. A refused reboot stays on the page, with the reason.
+- Calibrations show their progress on INAV and Betaflight, which don't say themselves when a calibration is done:
+  - **INAV Acc** takes 6 sides, one tap each, starting level. The page counts them ("Acc 3/6 done. Next: nose down, left down, right down"), says when INAV has saved the result, or that it failed and has to start again level. A tap on a side already taken, or with the model moving, says "nothing new taken". Once INAV is calibrated, only a tap with the model level starts a new set.
+  - **INAV Mag** counts the seconds of turning and shows the new offsets once INAV has saved them.
+  - **Betaflight:** "Acc calibrated and saved". Mag: saved, or "no movement within 15 s, nothing saved".
+  - Mag says "No compass found" when the flight controller has none, or its firmware was built without compass support (Betaflight `USE_MAG`, the MAG option of the online build), instead of sending it.
 - The page comes right before PARAMS, so BACK on PARAMS goes to the main page.
 
 ### PARAMS page
@@ -57,6 +62,7 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **Changed:** `params.txt` no longer adds rows to the built-in list (1.0.0 did, with the page On). Its rows show only with Params page = User, and then they are the whole list.
 - **Big step buttons move ten steps of the row** and are labelled with the real jump: the X18's -10 / +10 (for example -500 / +500 on a 50 ms step), and on the X20 and EdgeTX a row above - + where it fits. They used to say ±10 whatever the step. The INAV throttle rows are back to a 10 µs step on the X18, as on the other radios.
 - An n/a row of the open group is asked again by itself after 10 s over mLRS (30 s before), since an answer can be lost on the way.
+- **Fixed (EdgeTX):** saving a Betaflight setting over mLRS (MSP over cbridge) could stop the widget with a "CPU limit" script error. The MSP checksum is now worked out four bits at a time.
 
 ### Messages
 
