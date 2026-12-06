@@ -144,14 +144,63 @@ local COPTER = {
 -- MAV_TYPE values that run ArduCopter (quad, coax, heli, hexa, octo, tri, dodeca, deca)
 local COPTER_TYPES = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true }
 
+-- Rover and boats (MAV_TYPE 10 / 11): Rover 4.7.3 mode.h
+local ROVER = {
+  [0] = "MANUAL", [1] = "ACRO", [3] = "STEERING", [4] = "HOLD", [5] = "LOITER", [6] = "FOLLOW",
+  [7] = "SIMPLE", [8] = "DOCK", [9] = "CIRCLE", [10] = "AUTO", [11] = "RTL", [12] = "SMART RTL",
+  [15] = "GUIDED", [16] = "INIT",
+}
+
 local function apModeName(n)
-  local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or PLANE
+  local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or ((s.frame == 10 or s.frame == 11) and ROVER) or PLANE
   return tbl[n] or ("MODE " .. n)
+end
+
+-- PX4 over mLRS: mLRS fills the passthrough mode (0x5001) with HEARTBEAT custom_mode + 1, which
+-- fits ArduPilot only. PX4 keeps its mode in bytes 2-3 of custom_mode, so 0x5001 always says mode
+-- 0 and the screen stayed on STABILIZE / MANUAL (Yaapu shows the same; mLRS issue #561). mLRS
+-- 1.5.01+ writes PX4's mode as text into the CRSF flight mode sensor (px4_protocol.h), and for
+-- ArduPilot mode 0 always "STAB" (copter, sub) or "MANU" (plane, rover). So: 0x5001 on mode 0
+-- while that text names another PX4 mode for PX4_LATCH_S = PX4, and the text gives the mode.
+-- Any other 0x5001 mode ends it. The wait keeps an ArduPilot mode change, whose text can come
+-- before its 0x5001, from counting.
+-- the names QGroundControl shows for them (src/FirmwarePlugin/PX4/PX4FirmwarePlugin.cc), so the
+-- radio and the ground station say the same; DESC and PARK have no QGC name: PX4's own words
+local PX4_MODES = { MANU = "Manual", ALTH = "Altitude", POSI = "Position", ORBT = "Orbit",
+  SLOW = "Position Slow", RDY = "Ready", TKOF = "Takeoff", LOIT = "Hold", MISS = "Mission",
+  RTL = "Return", LAND = "Land", FOLL = "Follow Me", PLND = "Precision Land",
+  VTKO = "VTOL Takeoff", GUID = "Guided Course", DESC = "Descend", ACRO = "Acro", OFFB = "Offboard",
+  STAB = "Stabilized", RATT = "Rattitude", SIMP = "Simple", TERM = "Termination",
+  CRUS = "Altitude Cruise", PARK = "Parking" }
+local PX4_LATCH_S = 2
+local px4Since = nil
+local function px4FromText(raw)
+  -- Betaflight's Acro is mode 0 too: never PX4, and its mode name comes from the number
+  if type(raw) ~= "string" or s.mavFc then return end
+  local name = string.gsub(raw, "[%*!%?]+$", "")      -- mLRS adds "*" while disarmed
+  name = string.match(name, "^%s*(.-)%s*$")            -- "RTL " / "RDY " are padded to 4
+  local m = PX4_MODES[name]
+  -- a fixed wing (MAV_TYPE 1): Position is "Cruise" and Hold "Orbit", as PX4 and QGroundControl
+  -- name them for a plane (PX4 standard modes CRUISE / ORBIT); a VTOL's state isn't known here
+  if m and s.frame == 1 then m = (name == "POSI" and "Cruise") or (name == "LOIT" and "Orbit") or m end
+  if s.px4 then
+    if m then s.mode = m end
+    return
+  end
+  local zero = (s.frame and (COPTER_TYPES[s.frame] or s.frame == 12)) and "STAB" or "MANU"
+  if m and s.ptMode0 and name ~= zero then
+    px4Since = px4Since or now()
+    if now() - px4Since >= PX4_LATCH_S then s.px4, s.mode = true, m end
+  else
+    px4Since = nil
+  end
 end
 
 -- ---------------------------------------------------------------- status text
 local msgBuf, msgLastLo, msgLastHi = "", nil, nil
 local MSG_MAX = 60
+-- INAV 10's mode text, shortened to the INAV_PL / INAV_CP names (below)
+local INAV_SAY = { ["ALTITUDE HOLD"] = "ALT HOLD", ["POSITION HOLD"] = "POS HOLD", ["MISSION"] = "WP", ["COURSE HOLD"] = "CRS HOLD", ["ACRO AIR"] = "ACRO" }
 local function pushMsg(text, sev)
   if text == "" then return end
   local proto, rate = string.match(text, "^(%w+): Link rate (%d+)Hz")
@@ -161,14 +210,28 @@ local function pushMsg(text, sev)
   end
   local m = s.msgs
   sev = sev or 6
-  local last = m[#m]
-  if last and last.base == text and last.sev == sev then
-    -- the same message again (ArduPilot repeats PreArm failures, e.g. on every arm attempt):
-    -- one line with a count, like Yaapu, not a screen full of copies (TX16S + TBS 2026-11-04)
+  -- the same message again (ArduPilot repeats PreArm failures, e.g. on every arm attempt):
+  -- one line with a count, like Yaapu, not a screen full of copies (TX16S + TBS 2026-11-04).
+  -- Not only the last line: PreArm checks come round in a cycle (compass, GPS, battery, compass
+  -- ...), so a match among the last 10 lines and 2 minutes counts too, and that line moves to
+  -- the bottom (Marcin 2026-12-05). An older one (another flight, an hour later) gets a new line.
+  local t0, hit = now(), nil
+  for i = #m, math.max(1, #m - 9), -1 do
+    local e = m[i]
+    if t0 - e.t > 120 then break end
+    if e.base == text and e.sev == sev then hit = i break end
+  end
+  if hit then
+    local last = m[hit]
     last.n = last.n + 1
-    last.text, last.t = string.format("%s (x%d)", text, last.n), now()
+    last.text, last.t = string.format("%s (x%d)", text, last.n), t0
+    -- a repeat is still a message: it beeps (audio follows msgSeq, not the line count)
+    s.msgSeq = (s.msgSeq or 0) + 1
+    last.seq = s.msgSeq
+    if hit < #m then table.remove(m, hit) m[#m + 1] = last end
   else
-    m[#m + 1] = { text = text, base = text, n = 1, sev = sev, t = now() }
+    s.msgSeq = (s.msgSeq or 0) + 1
+    m[#m + 1] = { text = text, base = text, n = 1, sev = sev, t = now(), seq = s.msgSeq }
     s.msgTotal = (s.msgTotal or 0) + 1   -- running count of lines, so a scrolled view can stay put
     if #m > MSG_MAX then table.remove(m, 1) end
   end
@@ -176,6 +239,33 @@ local function pushMsg(text, sev)
   -- severity rides in the last chunk, so it still counts when a lost chunk took the "PreArm:"
   -- prefix with it (Ethos + F.Port bench 2026-11-04: "Bad Health" shown, then READY TO ARM).
   if string.find(text, "PreArm", 1, true) or sev <= 2 then s.prearmAt = now() end
+  -- Betaflight 2026.6+ over ELRS in MAVLink mode (or mLRS without cbridge): the ELRS Tx turns its
+  -- MAVLink into ArduPilot passthrough and drops the HEARTBEAT's autopilot, so it looked like
+  -- ArduPilot (tester 2026-12-06: ArduPilot modes, not-ready and PARAMS list). Its arming text gives
+  -- it away, "Arming disabled: RXLOSS CALIB ..." (sent when the flags change; ArduPilot says
+  -- "PreArm:"). An ArduPilot text later (another aircraft on the same model) undoes it.
+  -- (found near the start, not at it: the first 4-letter chunk can be lost, "ng disabled: ...")
+  -- INAV gives itself away the same way: it sends its OSD system message as the text, in capitals
+  -- ("AIRCRAFT IS NOT LEVEL", "WAITING FOR GPS FIX"; telemetry/mavlink.c), which ArduPilot never does.
+  -- Only on passthrough (s.fc ArduPilot), never on INAV's own CRSF / S.Port telemetry.
+  -- INAV 10 sends "Arming disabled: ..." too, and also "Notice: INAV: Entering ANGLE" on each mode
+  -- change: an INAV sign overrides a Betaflight taken from that text alone (never the HEARTBEAT's).
+  local at = string.find(text, "disabled: ", 1, true)
+  local inavSay = string.find(text, "INAV: ", 1, true)
+  if inavSay or (#text >= 5 and not string.find(text, "%l") and string.find(text, "%u%u%u")) then
+    if s.fc == "ArduPilot" and (not s.mavFc or (s.mavFc == "Betaflight" and s.bfText and not s.bfHb)) then
+      s.mavFc, s.bfText, s.px4 = "INAV", true, nil
+    end
+    if s.mavFc == "INAV" then s.genGuess = nil end   -- INAV for sure now
+    local name = inavSay and string.match(text, "INAV: Entering (.+)$")
+    if name and s.mavFc == "INAV" then
+      s.inavName, s.inavNameFor = INAV_SAY[name] or name, nil
+    end
+  elseif at and at <= 8 then
+    if (not s.mavFc or s.genGuess) and s.fc == "ArduPilot" then s.mavFc, s.bfText, s.px4, s.genGuess = "Betaflight", true, nil, nil end
+  elseif s.bfText and (string.find(text, "PreArm", 1, true) or string.sub(text, 1, 4) == "Arm:" or string.sub(text, 1, 4) == "Ardu") then
+    s.mavFc, s.bfText = nil, nil
+  end
 end
 T.pushMsg = pushMsg
 
@@ -228,6 +318,15 @@ end
 local latPending = nil
 -- last raw 0x5000 (text) and 0x5001 (status) values, for the sensor check page
 local rawText, rawStatus = nil, nil
+-- Betaflight 2026.6+ HEARTBEAT custom_mode (bfMavMode_e), for its passthrough without the HEARTBEAT
+-- itself (s.bfText: ELRS MAVLink mode). 2025.12 numbers differently but sends no arming text.
+-- INAV over MAVLink: the ArduPlane / ArduCopter number INAV maps each of its modes to, and back
+-- (Horizon and Angle Hold share Stabilize on a plane, Angle and Horizon on a copter; no mapping = 23 / 22)
+local INAV_PL = { [0] = "MANUAL", [2] = "HORIZON", [4] = "ACRO", [5] = "ANGLE", [6] = "ALT HOLD", [7] = "CRUISE",
+  [10] = "WP", [11] = "RTH", [12] = "POS HOLD", [13] = "LAUNCH", [15] = "POS HOLD", [26] = "LAND" }
+local INAV_CP = { [0] = "ANGLE", [1] = "ACRO", [2] = "ALT HOLD", [3] = "WP", [4] = "POS HOLD", [6] = "RTH",
+  [9] = "LAND", [16] = "POS HOLD", [18] = "LAUNCH" }
+local BF_PT = { [0] = "ACRO", "ANGLE", "HORIZON", "ALT HOLD", "POS HOLD", "AUTOPILOT", "RESCUE", "FAILSAFE" }
 local function pt(appId, lo, hi)
   local t = now()
   if appId == 0x5000 then rawText = { lo, hi } elseif appId == 0x5001 then rawStatus = { lo, hi } end
@@ -261,7 +360,30 @@ local function pt(appId, lo, hi)
     decodeText(lo, hi)
   elseif appId == 0x5001 then
     local m = ext(lo, hi, 0, 5) - 1          -- sent as custom_mode + 1
-    s.mode = m >= 0 and apModeName(m) or nil
+    s.ptMode0 = m == 0
+    if m ~= 0 then s.px4 = nil end            -- a real ArduPilot mode: not PX4 (see px4FromText)
+    -- Betaflight over mLRS (RT.hbGot): its own mode names, from the HEARTBEAT
+    if s.mavFc == "Betaflight" then
+      if s.bfText and not s.bfHb then s.bfMode = BF_PT[m] or ("MODE " .. m) end
+      s.mode = s.bfMode
+    elseif s.mavFc == "INAV" then
+      -- INAV sends its modes as the nearest ArduPilot mode (telemetry/mavlink.c): its own names back
+      -- INAV 10's "Entering ..." text names the mode exactly (Horizon and Angle Hold share a number):
+      -- kept while the number it came with stays
+      if s.inavName and (s.inavNameFor == nil or s.inavNameFor == m) then
+        s.inavNameFor, s.mode = m, s.inavName
+      else
+        s.inavName = nil
+        -- INAV 9.1 sends every mode it can't map (Course Hold; Manual on a copter) as 23 / 22, the
+        -- same number as a failsafe; a failsafe also sets the status's failsafe flag (system_status
+        -- CRITICAL). A failsafe landing is AUTO on a plane: LAND with the flag.
+        local cp = s.frame and COPTER_TYPES[s.frame]
+        local fs = ext(lo, hi, 12, 1) == 1
+        if m == (cp and 22 or 23) then s.mode = fs and "FAILSAFE" or (cp and "--" or "CRS HOLD")
+        elseif fs and not cp and m == 10 then s.mode = "LAND"
+        else s.mode = (cp and INAV_CP or INAV_PL)[m] or ("MODE " .. m) end
+      end
+    elseif not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
     s.flying = ext(lo, hi, 7, 1) == 1
     s.armed = ext(lo, hi, 8, 1) == 1
     s.battFs = ext(lo, hi, 9, 1) == 1
@@ -404,16 +526,206 @@ end
 -- Passed to params.lua (T.onMavEnv) as (chunk, size, data...), which speaks MAVLink through it for
 -- the PARAMS page and the ArduPilot mission; nothing else reads it.
 -- T.bridgeAt: when the last one came (os.clock), so params.lua knows the bridge is on.
+-- mLRS bridge diagnostics (sensor check page): bytes and frames per second over the last 5 s or more;
+-- EdgeTX also counts the frames its queue of 16 had to drop (OD_ENVDROP, etx.lua)
+T.BD = { t0 = nil, b0 = 0, n0 = 0, bps = nil, fps = nil }
+function T.bridgeDiag()
+  local B, t = T.BD, now()
+  if not B.t0 then B.t0, B.b0, B.n0 = t, T.bridgeBytes or 0, T.bridgeN or 0 end
+  if t - B.t0 >= 5 then
+    B.bps = ((T.bridgeBytes or 0) - B.b0) / (t - B.t0)
+    B.fps = ((T.bridgeN or 0) - B.n0) / (t - B.t0)
+    B.t0, B.b0, B.n0 = t, T.bridgeBytes or 0, T.bridgeN or 0
+  end
+  local drop = OD_ENVDROP and OD_ENVDROP() or nil
+  return string.format("mLRS bridge in: %s  %s%s", B.bps and string.format("%.0f B/s", B.bps) or "measuring (5 s)",
+    B.fps and string.format("%.1f frames/s", B.fps) or "", drop and ("  dropped " .. drop) or "")
+end
 T.bridgeAt, T.bridgeN = nil, 0
+local RT   -- (PX4 return type, below)
 function T.envFrame(cmd, data)
+  -- 0x82 frames start with 0x66: the bridge bytes follow one byte later. Read in place (off), not
+  -- copied into a new table per frame (X20S 2026-12-03: less Lua garbage at mLRS rates)
+  local off = 0
   if cmd == 0x82 then
     if data[1] ~= 0x66 then return end   -- mLRS's own Lua replies, not the bridge
-    local d = {}
-    for i = 2, #data do d[i - 1] = data[i] end
-    data = d
+    off = 1
   elseif cmd ~= 0xAA then return end
   T.bridgeAt, T.bridgeN = now(), T.bridgeN + 1
-  if T.onMavEnv then T.onMavEnv(data) end
+  T.bridgeBytes = (T.bridgeBytes or 0) + #data - off
+  if RT.listenTo and now() < RT.listenTo then RT.feed(data, off) end
+  RT.hb(data, off)
+  if T.onMavEnv then T.onMavEnv(data, off) end
+end
+-- PX4 Return over mLRS: where it goes depends on PX4's RTL_TYPE, which the telemetry doesn't carry.
+-- It is asked for with one PARAM_REQUEST_READ through the bridge (Tx Ser Port = cbridge) when the
+-- PX4 is first seen and each time Return starts (up to 4 tries, 1.5 s apart, each answer looked for
+-- in the next 3 s), so it works with the PARAMS page off. The top bar shows T.RTL_SHORT (ui.lua);
+-- the voice stays "Return". Names: PX4's return types
+-- (docs.px4.io flight_modes/return), shortened to fit every top bar (user, 2026-12-03).
+T.RTL_SHORT = { [0] = "Return Home", [1] = "Return Land", [2] = "Return Path", [3] = "Return Near",
+                [4] = "Return Short", [5] = "Return Rally", [6] = "Return Batt" }
+RT = { seq = 0, tries = 0, skip = 0 }
+if bit32 then
+  local bx, ba, bl, br = bit32.bxor, bit32.band, bit32.lshift, bit32.rshift
+  RT.crc = function(b, c)
+    local t = bx(b, ba(c, 0xFF))
+    t = bx(t, ba(bl(t, 4), 0xFF))
+    return ba(bx(br(c, 8), bl(t, 8), bl(t, 3), br(t, 4)), 0xFFFF)
+  end
+else
+  RT.crc = load("return function(b, c) local t = b ~ (c & 0xFF) t = t ~ ((t << 4) & 0xFF) " ..
+                "return ((c >> 8) ~ (t << 8) ~ (t << 3) ~ (t >> 4)) & 0xFFFF end")()
+end
+-- one MAVLink 2 message (we are a GCS, 255 / 25 as the PARAMS page) in an mLRS 0x81 envelope
+function RT.env(msgid, extra, pl)
+  local p = { 0xFD, #pl, 0, 0, RT.seq, 255, 25, msgid, 0, 0 }
+  RT.seq = (RT.seq + 1) % 256
+  for i = 1, #pl do p[#p + 1] = pl[i] end
+  local c = 0xFFFF
+  for i = 2, #p do c = RT.crc(p[i], c) end
+  c = RT.crc(extra, c)
+  p[#p + 1], p[#p + 2] = c % 256, math.floor(c / 256)
+  local e = { 0x66, 0, #p }
+  for i = 1, #p do e[i + 3] = p[i] end
+  return e
+end
+function RT.send()
+  if not T.crsfPush then return end
+  -- a GCS HEARTBEAT first: mLRS sends nothing over the bridge until the radio has sent it something
+  pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
+  local pl = { 0xFF, 0xFF, 1, 1 }   -- param_index -1 (by name), target system / component 1
+  for i = 1, 16 do pl[4 + i] = string.byte("RTL_TYPE", i) or 0 end
+  pcall(T.crsfPush, 0x81, RT.env(20, 214, pl))
+  RT.buf, RT.skip = nil, 0
+end
+-- one bridge frame while an answer is awaited: MAVLink 2 packets, PARAM_VALUE (22) kept, others skipped
+function RT.feed(data, off)
+  local last = off + 2 + (data[off + 2] or 0)
+  if last > #data then last = #data end
+  local i = off + 3
+  while i <= last do
+    if RT.skip > 0 then                  -- the rest of a packet not wanted: jumped over, not read
+      local k = last - i + 1
+      if k > RT.skip then k = RT.skip end
+      RT.skip, i = RT.skip - k, i + k
+    else
+      local b = data[i]
+      i = i + 1
+      if not RT.buf then
+        if b == 0xFD then RT.buf, RT.n = { b }, 1 end
+      else
+        local n = RT.n + 1
+        RT.buf[n], RT.n = b, n
+        if n == 3 then RT.need = 12 + RT.buf[2] + (b % 2 == 1 and 13 or 0) end
+        if n == 10 and (RT.buf[8] ~= 22 or RT.buf[9] ~= 0 or b ~= 0) then
+          RT.skip, RT.buf = RT.need - 10, nil
+        elseif n >= 10 and n == RT.need then
+          RT.value(RT.buf)
+          RT.buf = nil
+        end
+      end
+    end
+  end
+end
+-- PARAM_VALUE: value (4 bytes), count, index, param_id (16), type; MAVLink 2 drops trailing zeros
+function RT.value(buf)
+  local len = buf[2]
+  local function p(k) return k <= len and buf[10 + k] or 0 end
+  local name = "RTL_TYPE"
+  for j = 1, 8 do if p(8 + j) ~= string.byte(name, j) then return end end
+  if p(17) ~= 0 then return end
+  local v = p(1) + p(2) * 256 + p(3) * 65536 + p(4) * 16777216   -- INT32, sent as its bytes
+  if v >= 2147483648 then v = v - 4294967296 end
+  s.rtlType, RT.want, RT.listenTo = v, false, nil
+end
+-- Who sends the MAVLink (1.0.1h; tester 2026-12-05: Betaflight over mLRS showed "fc ArduPilot").
+-- mLRS builds its passthrough from any autopilot's MAVLink, so the 0x50xx frames don't prove
+-- ArduPilot. The HEARTBEAT does, and only the bridge (mLRS Tx Ser Port = cbridge) carries it:
+-- autopilot 3 ArduPilot, 12 PX4, 0 (generic) INAV or Betaflight. INAV sets base_mode bit 0 (custom
+-- mode; its modes in ArduPilot numbers), Betaflight never does and numbers its modes its own way
+-- (4.5 / 2025.12: 1 Acro, 0 Angle or Horizon; 2026.6: 0 Acro, 1 Angle, 2 Horizon ...); in both,
+-- base_mode's stabilize flag (16) is clear only in Acro. s.mavFc = "Betaflight" / "INAV"; nil for
+-- ArduPilot, PX4 or not known (no cbridge: as before)
+RT.BF = { [0] = "ANGLE", "ANGLE", "HORIZON", "ALT HOLD", "POS HOLD", "AUTOPILOT", "RESCUE", "FAILSAFE" }
+RT.hn, RT.hskip, RT.htries = 0, 0, 0
+function RT.hbGot(b, h)   -- the HEARTBEAT packet, its header length
+  local ap, base, cm = b[h + 6] or 0, b[h + 7] or 0, b[h + 1] or 0
+  if ap == 8 then return end   -- a GCS or another component
+  RT.hbAt = now()
+  if ap == 3 then s.mavFc = nil return end
+  if ap == 12 then s.mavFc, s.px4 = nil, true return end
+  if base % 2 == 1 then s.mavFc = "INAV" return end
+  s.mavFc, s.bfHb = "Betaflight", true
+  s.bfMode = (math.floor(base / 16) % 2 == 0) and "ACRO" or (RT.BF[cm] or ("MODE " .. cm))
+  s.mode = s.bfMode
+end
+-- one bridge frame: MAVLink 1 or 2 packets; only a 9-byte message 0 from component 1 is read,
+-- the rest jumped over. Read until the autopilot is known, then only for Betaflight (its mode)
+function RT.hb(data, off)
+  if not s.mavFc and now() - (RT.hbAt or -10) < 5 then RT.hn, RT.hskip = 0, 0 return end
+  local last = off + 2 + (data[off + 2] or 0)
+  if last > #data then last = #data end
+  local i = off + 3
+  while i <= last do
+    if RT.hskip > 0 then
+      local k = last - i + 1
+      if k > RT.hskip then k = RT.hskip end
+      RT.hskip, i = RT.hskip - k, i + k
+    else
+      local c = data[i]
+      i = i + 1
+      local n = RT.hn
+      if n == 0 then
+        if c == 0xFD or c == 0xFE then RT.hbuf, RT.hn = { c }, 1 end
+      else
+        local b = RT.hbuf
+        n = n + 1
+        b[n], RT.hn = c, n
+        local v2 = b[1] == 0xFD
+        local h = v2 and 10 or 6
+        if n == h then
+          local len = b[2]
+          local total = v2 and (12 + len + (b[3] % 2 == 1 and 13 or 0)) or (8 + len)
+          local id = v2 and (b[8] + b[9] * 256 + c * 65536) or c
+          if id ~= 0 or (v2 and b[7] or b[5]) ~= 1 or len ~= 9 then RT.hskip, RT.hn = total - h, 0
+          else RT.htot = total end
+        elseif n == h + 9 then
+          RT.hbGot(b, h)
+          RT.hskip, RT.hn = RT.htot - n, 0
+        end
+      end
+    end
+  end
+end
+-- each update (CRSF, passthrough coming in): no HEARTBEAT for 3 s = wake the bridge with a GCS
+-- HEARTBEAT every 2 s, 5 at most until bridge frames arrive (ELRS / TBS ignore the frame type)
+function RT.hbTick()
+  local t = now()
+  if s.link ~= "CRSF" or not T.crsfPush or t - s.lastPt > 3 or t - (RT.hbAt or -10) < 3 then return end
+  if T.bridgeAt and t - T.bridgeAt < 3 then RT.htries = 0 return end
+  if RT.htries >= 5 or t - (RT.hsent or -10) < 2 then return end
+  RT.htries, RT.hsent = RT.htries + 1, t
+  pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
+end
+-- each update (CRSF): ask when a PX4 is first seen and when Return starts
+function RT.tick()
+  if not s.px4 then
+    if RT.seen then RT.seen, RT.want, RT.mode, s.rtlType = false, false, nil, nil end
+    return
+  end
+  local t = now()
+  if not RT.seen then RT.seen, RT.want, RT.tries = true, true, 0 end
+  if s.mode == "Return" and RT.mode ~= "Return" then RT.want, RT.tries = true, 0 end
+  RT.mode = s.mode
+  if RT.want and t - (RT.at or -10) >= 1.5 then
+    if RT.tries >= 4 then
+      RT.want = false
+    else
+      RT.tries, RT.at, RT.listenTo = RT.tries + 1, t, t + 3
+      RT.send()
+    end
+  end
 end
 -- Ethos: a reader of its own, as mspclient.lua has. Each crsf.getSensor() object gets every frame,
 -- and a pop with a type range drops the frames outside it on the way: the passthrough reader above
@@ -443,7 +755,11 @@ local function bridgePop()
     T.bridgeInfo = "peek " .. table.concat(parts, " ")
     if ok and cmd and data then T.envFrame(cmd, data) end
   end
-  for _ = 1, 4 do   -- ~1.3 kB/s on mLRS = about 1 frame per update
+  -- while the PARAMS page or a mission uses the bridge (params.lua sets T.mavUsedAt) every frame
+  -- matters: the replies come mixed into the aircraft's whole stream (mLRS 50 Hz: up to 4.1 kB/s,
+  -- ~75 frames a second); else 4 is plenty
+  local busy = T.mavUsedAt and os.clock() - T.mavUsedAt < 2
+  for _ = 1, busy and 12 or 4 do
     -- 0x82-0xAA: this reader is the bridge's own, so nothing else is lost by the wider range
     local ok, cmd, data = pcall(bridgeSensor.popFrame, bridgeSensor, 0x82, 0xAA)
     if not ok or cmd == nil or data == nil then return end
@@ -1113,7 +1429,7 @@ function T.sensorCheck(kind)
   for i = 0, 1 do mod[#mod + 1] = moduleOn(i) and "on" or "off" end
   local ta = telemActive()
   rows.header = string.format("link %s  int %s ext %s  pt %s  fc %s  tlm %s", tostring(kind), mod[1], mod[2],
-    (now() - s.lastPt <= ptWindow()) and "yes" or "no", tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
+    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.mavFc and (s.mavFc .. " (MAVLink)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
   if not kind then return rows end
   for _, key in ipairs(CHECK_KEYS) do
     local src = findSource(key, kind)
@@ -1248,12 +1564,35 @@ local function readSats()
   end
 end
 
+-- the CRSF flight mode sensor as text (as readNative reads it), nil if there is none
+-- mLRS fills the CRSF flight mode text for ArduPilot only (crsf_interface_tx.h): for any other
+-- autopilot it stays empty. The sensor there and empty = not ArduPilot.
+local function crsfModeEmpty()
+  local src = findSource("mode", "crsf")
+  if not src then return false end
+  local v = srcVal("mode", "crsf")
+  if type(v) == "string" then return v == "" end
+  local ok, sv = pcall(function() return src:stringValue() end)
+  return ok and sv == ""
+end
+local function crsfModeText()
+  local mode = srcVal("mode", "crsf")
+  if mode ~= nil and type(mode) ~= "string" then
+    local src = findSource("mode", "crsf")
+    local ok, sv = pcall(function() return src:stringValue() end)
+    mode = (ok and type(sv) == "string" and sv ~= "" and tonumber(sv) == nil) and sv or nil
+  end
+  return mode
+end
+
 function T.wakeup(linkMode)
   local got = false
   lookupBudget = LOOKUPS_PER_WAKEUP
   if linkMode ~= LINK_SPORT then
     for _ = 1, OD_MAX_CRSF or 20 do if not crsfPop() then break end got = true end
     bridgePop()
+    RT.tick()   -- (PX4 return type)
+    RT.hbTick()   -- (who sends the MAVLink)
     -- with what the last update's drain collected (nothing pending on S.Port: skipped)
     if pendN > 0 or gpsLat or gpsLon then flushPt(2) end
   end
@@ -1297,6 +1636,24 @@ function T.wakeup(linkMode)
       if kind == "crsf" and slowPt() and now() - s.lastPt > FILL_AFTER_S and telemActive() ~= false
          and (lq == nil or lq > 0) then fillFromCrsf() end
       if kind == "crsf" and s.satsCapped and telemActive() ~= false and (lq == nil or lq > 0) then readSats() end
+      -- PX4 over mLRS (see px4FromText): the flight mode text, while 0x5001 says mode 0
+      if kind == "crsf" and (s.ptMode0 or s.px4) then px4FromText(crsfModeText()) end
+      -- INAV / Betaflight over mLRS without cbridge and no text from them yet (user 2026-12-06:
+      -- INAV Angle showed FBWA): passthrough with an empty mode text for 3 s, not on mode 0 (PX4
+      -- over official mLRS looks the same, always mode 0). Taken for INAV: it sends no arming text
+      -- before something blocks arming; Betaflight 2026.6 does at boot ("Arming disabled", which
+      -- overrides this guess). A mode text appearing (ArduPilot) ends it.
+      if kind == "crsf" and s.fc == "ArduPilot" and (not s.mavFc or s.genGuess) and not s.px4 then
+        if crsfModeEmpty() then
+          if not s.mavFc and not s.ptMode0 then
+            s.genAt = s.genAt or now()
+            if now() - s.genAt >= 3 then s.mavFc, s.bfText, s.genGuess = "INAV", true, true end
+          end
+        else
+          s.genAt = nil
+          if s.genGuess and crsfModeText() then s.mavFc, s.bfText, s.genGuess = nil, nil, nil end
+        end
+      end
     end
     -- ArduPilot sends no "ready to arm" flag. Not ready: a PreArm message in the last 35 s, or
     -- what telemetry shows directly (GPS without a 3D fix, EKF not happy, a failsafe). Ready only
@@ -1309,6 +1666,10 @@ function T.wakeup(linkMode)
     elseif s.ekfBad then block = "EKF"
     elseif s.failsafe then block = "FAILSAFE" end
     if s.armed then s.armReady, s.armNote = nil, nil
+    elseif s.mavFc then
+      -- Betaflight / INAV over MAVLink: ArduPilot's PreArm rules don't apply. Betaflight sends its arming text when the flags change, never again and nothing when they
+      -- clear: neither "ready" nor "not ready" can be told. The reasons are on the messages page.
+      s.armReady, s.armNote = nil, nil
     elseif block then s.armReady, s.armNote = false, (block ~= "" and ("NOT READY: " .. block) or nil)
     elseif s.prearmSince and now() - s.prearmSince >= PREARM_HOLD_S then s.armReady, s.armNote = true, nil
     else s.armReady, s.armNote = nil, nil end

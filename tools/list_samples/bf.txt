@@ -1,0 +1,26 @@
+# OmniDeck PARAMS page: a sample list for Betaflight
+# To use it: copy this file to bf.txt in this folder (lists/), change it as you like, and set
+# OmniDeck Setup > "Params page" to "User". Restart the radio (or select the model again) after editing.
+# The whole built-in list, and every rule of the format: bf_example.txt in this folder.
+#
+# My Betaflight list. Only the 58 settings in bf_example.txt work.
+
+[RATES]
+roll_rc_rate | Roll rate
+pitch_rc_rate | Pitch rate
+yaw_rc_rate | Yaw rate
+roll_expo | Roll expo
+pitch_expo | Pitch expo
+
+[PID] flight
+p_roll | Roll P
+p_pitch | Pitch P
+d_roll | Roll D
+d_pitch | Pitch D
+f_roll | Roll F
+f_pitch | Pitch F
+
+[FEEL]
+anti_gravity_gain | Anti gravity
+throttle_boost | Throttle boost
+thr_mid | Throttle mid

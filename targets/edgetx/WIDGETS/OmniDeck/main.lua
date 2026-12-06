@@ -24,14 +24,14 @@ local CFG = loadScript(ROOT .. "cfg.lua")()
 -- One option per widget instance (as Yaapu's screen option): the page this OmniDeck shows, so
 -- several telemetry screens can each show a different one. Everything else is in OmniDeck Setup.
 -- 0 = the Start page from OmniDeck Setup, 1 Main, 2 Map, 3 Messages, 4 Flight summary, 5 Sensor check,
--- 6 Params
-local options = { { "Page", VALUE, 0, 0, 6 } }
+-- 6 Params, 7 Tools
+local options = { { "Page", VALUE, 0, 0, 7 } }
 -- queued CRSF frames are read after drawing until this much of the Lua limit is used: one
 -- frame costs a few percent, the simulator's 88 % margin must hold
 local DRAIN_PCT = 75
 local function fixedPage(opt)
   local p = opt and opt.Page
-  return (type(p) == "number" and p >= 1 and p <= 6) and p or nil
+  return (type(p) == "number" and p >= 1 and p <= 7) and p or nil
 end
 
 local function apply(w)
@@ -105,17 +105,38 @@ end
 local function event(w, evt, touch)
   if evt == nil or evt == 0 then return end
   if touch and EVT_TOUCH_FIRST and evt == EVT_TOUCH_FIRST then
-    w.touchOpen, w.breakAt, w.tapN0 = true, nil, w.tapN or 0
+    w.touchOpen, w.breakAt, w.tapN0, w.slid = true, nil, w.tapN or 0, false
+    w.firstX, w.firstY = touch.x, touch.y
     if pressOk(w) then UI.event(w, E.EVT_TOUCH, E.TOUCH_START, touch.x, touch.y) end
   elseif touch and EVT_TOUCH_SLIDE and evt == EVT_TOUCH_SLIDE then
+    -- a slide whose FIRST was lost opens the touch where the finger is now, so a drag stays a drag
+    if not w.touchOpen then
+      w.touchOpen, w.breakAt, w.tapN0, w.slid = true, nil, w.tapN or 0, false
+      w.firstX, w.firstY = touch.x, touch.y
+      if pressOk(w) then UI.event(w, E.EVT_TOUCH, E.TOUCH_START, touch.x, touch.y) end
+      return
+    end
+    w.slid = true
     if not w.touchSkip then UI.event(w, E.EVT_TOUCH, E.TOUCH_MOVE, touch.x, touch.y) end
   elseif touch and EVT_TOUCH_BREAK and evt == EVT_TOUCH_BREAK then
-    -- only the lift of a touch whose FIRST was seen. EdgeTX hands a widget one event per update,
-    -- so on the heavy main and map pages the FIRST can be lost: that BREAK is left out and the
-    -- TAP after it is the whole tap (MK3 2026-11-27: taps on the map page did nothing)
-    if not w.touchOpen then return end
+    -- EdgeTX hands a widget one event per update, so on the heavy main and map pages the FIRST
+    -- can be lost. A lift on its own is then the whole tap: a press a little long or not quite
+    -- still ends with BREAK and no TAP, and was lost - the "tap twice" on the TX16S MK3 (user
+    -- 2026-12-06). A TAP right after it is the same touch (breakAt / tapN0 below).
+    if not w.touchOpen then
+      w.tapN0, w.breakAt = w.tapN or 0, getTime()
+      if pressOk(w) then
+        UI.event(w, E.EVT_TOUCH, E.TOUCH_START, touch.x, touch.y)
+        UI.event(w, E.EVT_TOUCH, E.TOUCH_END, touch.x, touch.y)
+      end
+      return
+    end
     w.touchOpen, w.breakAt = false, getTime()
-    if not w.touchSkip then UI.event(w, E.EVT_TOUCH, E.TOUCH_END, touch.x, touch.y) end
+    -- no SLIDE since the FIRST: not a drag, whatever the lift's position says (the MK3's BREAK
+    -- can land away from the press), so it lifts where it pressed
+    local x, y = touch.x, touch.y
+    if not w.slid and w.firstX then x, y = w.firstX, w.firstY end
+    if not w.touchSkip then UI.event(w, E.EVT_TOUCH, E.TOUCH_END, x, y) end
   elseif touch and EVT_TOUCH_TAP and evt == EVT_TOUCH_TAP then
     -- a quick tap ends with TAP, not BREAK, on the radio (TX16S MK2 tester: pages did not change).
     -- After a FIRST already seen it is only the lift (pages that act on the press would act twice);
@@ -140,7 +161,7 @@ local function event(w, evt, touch)
   elseif evt == EVT_VIRTUAL_PREV then
     UI.event(w, E.EVT_KEY, E.KEY_ROTARY_LEFT)
   elseif EVT_VIRTUAL_EXIT and evt == EVT_VIRTUAL_EXIT then
-    -- short RTN (long RTN leaves full screen): only the PARAMS page uses it
+    -- short RTN (long RTN leaves full screen): only the PARAMS and TOOLS pages use it
     UI.event(w, E.EVT_KEY, E.KEY_RTN_BREAK)
   end
 end

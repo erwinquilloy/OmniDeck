@@ -42,7 +42,7 @@ T = L.eval('''function() local T = {}
 P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
 LIST = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
 P.init(T, LIST)
-S = L.eval('{ fc = "ArduPilot", link = "S.Port", armed = false, msgs = {} }')
+S = L.eval('{ fc = "ArduPilot", frame = 1, link = "S.Port", armed = false, msgs = {} }')
 
 fails = []
 def check(what, cond):
@@ -297,7 +297,8 @@ S2 = L.eval('{ fc = "INAV/BF", link = "S.Port", armed = false, msgs = {} }')
 check('INAV: ENTER turns the page', P.key(S2, 'enter') == 'next')
 
 
-# 5 params.txt: adds rows (built-in tab, new tab), flight marker, skips, Q_ gating, auto step
+# 5 params.txt: Auto doesn't read it; Params page = User: its plane part is the whole list (built-in
+#   names keep their details), flight marker, skips, Q_ gating, auto step
 import tempfile
 txt = """# comment
 EXTRA_TOP
@@ -318,21 +319,30 @@ open(tmp, 'w').write(txt)
 ap.p.update({'YAW_RATE_P': 0.2, 'NAVL1_DAMPING': 0.75, 'WP_RADIUS': 5.0, 'EXTRA_TOP': 0.0123, 'Q_ENABLE': 0.0})
 P2 = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
 LIST2 = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
-P2.init(T, LIST2, tmp)
-X = P2.extra
-print('   params.txt: added', X.added, 'skipped', X.skipped, 'first bad line', X.badLine)
-check('params.txt: 5 rows added (EXTRA_TOP, YAW_RATE_P, NAV x2, Q_TAILSIT_MOT)', X.added == 5)
-check('params.txt: 5 skipped (RLL_RATE_P dup, bad name, [OOPS] maybe, too long, step -1), first bad line 10',
-      X.skipped == 5 and X.badLine == 10)
-rows = {LIST2[i][2]: LIST2[i] for i in range(1, len(LIST2) + 1)}
-check('[pid] adds to the built-in PID tab, flight marked', rows['YAW_RATE_P'][1] == 'PID' and rows['YAW_RATE_P'].fl)
-check('names before any tab go to OTHER', rows['EXTRA_TOP'][1] == 'OTHER')
-check('Q_ row from the file is a Q row', rows['Q_TAILSIT_MOT'][10] == 'q')
-dbg = P2.debug(); print('  ', dbg)
-check('sensor check line reports params.txt', 'params.txt +5 skipped 5 (line 10)' in dbg)
+P2.init(T, LIST2, tmp.replace(os.sep, '/'))
 P = P2
 ap.texts.clear()
-LIST = LIST2; TAB_OF.clear()   # the helpers walk P2's tabs (OTHER and NAV from params.txt included)
+run(8)
+l = P2._list()
+check('Auto: params.txt not read (the built-in list, %d rows; no params.txt on the Sensor check line)' % len(l),
+      l.user is None and len(l) == len(LIST2) and 'params.txt' not in P2.debug())
+P2.setListMode(2)
+run(8)
+U = P2._list()
+names = [U[i][2] for i in range(1, len(U) + 1)]
+X = U.user
+print('   params.txt (User):', names, 'skipped', X and X.skipped, 'first bad line', X and X.badLine, '|', P2.phase())
+check('User: the file is the list, in its order (6 rows)',
+      names == ['EXTRA_TOP', 'YAW_RATE_P', 'RLL_RATE_P', 'NAVL1_DAMPING', 'WP_RADIUS', 'Q_TAILSIT_MOT'])
+check('User: 4 skipped (bad name, [OOPS] maybe, too long, step -1), first bad line 10', X.skipped == 4 and X.badLine == 10)
+check('User: the page names the file part (%s)' % P2.phase(), P2.phase().startswith('Your list: params.txt @plane'))
+rows = {U[i][2]: U[i] for i in range(1, len(U) + 1)}
+b_rll = next(LIST2[i] for i in range(1, len(LIST2) + 1) if LIST2[i][2] == 'RLL_RATE_P')
+check('[pid] flight: YAW_RATE_P in PID, flight marked', rows['YAW_RATE_P'][1] == 'PID' and rows['YAW_RATE_P'].fl)
+check('a built-in name keeps its details (RLL_RATE_P step %s)' % rows['RLL_RATE_P'][7], rows['RLL_RATE_P'][7] == b_rll[7])
+check('names before any tab go to OTHER', rows['EXTRA_TOP'][1] == 'OTHER')
+check('Q_ row from the file is a Q row', rows['Q_TAILSIT_MOT'][10] == 'q')
+LIST = U; TAB_OF.clear()   # the helpers walk the pilot's tabs
 read_tabs()
 check('free row read: EXTRA_TOP auto step 0.0001 (about 1 % of 0.0123)', abs(rows['EXTRA_TOP'][7] - 0.0001) < 1e-12 and rows['EXTRA_TOP'][8] == 4)
 check('free whole-number row: WP_RADIUS step 1', rows['WP_RADIUS'][7] == 1)
@@ -350,10 +360,7 @@ else:
         nm = P2._draft()[2]
         if not seen or seen[-1] != nm: seen.append(nm)
         P2.key(S, 'back')
-check('wheel order: YAW_RATE_P at the end of the PID tab (after PTCH_RATE_FF, the last PID row this FC has)',
-      'YAW_RATE_P' in seen and seen[seen.index('YAW_RATE_P') - 1] == 'PTCH_RATE_FF')
-check('wheel order: new tabs after the built-in ones (NAV after PID rows)',
-      'NAVL1_DAMPING' in seen and seen.index('NAVL1_DAMPING') > seen.index('YAW_RATE_P'))
+check('wheel order: the file\'s (%s)' % seen, seen[:5] == ['EXTRA_TOP', 'YAW_RATE_P', 'RLL_RATE_P', 'NAVL1_DAMPING', 'WP_RADIUS'])
 def goto2(name):
     for _ in range(200): P2.key(S, 'left')
     for k in range(200):
@@ -380,6 +387,7 @@ check('free row: no range clamp, 5 + 30 x 1 = 35 saved', ap.p['WP_RADIUS'] == 35
 P2.key(S, 'back')
 check('Q_ row hidden with Q_ENABLE 0', not goto2('Q_TAILSIT_MOT'))
 P2.flightEdit = False
+LIST = LIST2; TAB_OF.clear()   # the sections below use the built-in list again
 
 
 # 6 CRSF transport (ELRS / Crossfire, Stratos firmware): one 0x80 frame per request
@@ -416,7 +424,7 @@ G.crsf = L.eval('function(push, count) local sn = { pushFrame = function(self, c
 P3 = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
 LIST3 = L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read())
 P3.init(T, LIST3, None)
-SC = L.eval('{ fc = "ArduPilot", link = "CRSF", armed = false, msgs = {} }')
+SC = L.eval('{ fc = "ArduPilot", frame = 1, link = "CRSF", armed = false, msgs = {} }')
 def runc(sec, dt=0.05):
     for _ in range(int(sec / dt)):
         state['t'] += dt
@@ -481,7 +489,7 @@ for transport in ('sport', 'crsf'):
     got = []
     Pm.onMission = lambda lst: got.append(None if lst is None else [dict(lst[i]) for i in range(1, len(lst) + 1)])
     Pm.missionOn = True
-    Sm = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
+    Sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
     def runm(sec, dt=0.05, page=False):
         for _ in range(int(sec / dt)):
             state['t'] += dt
@@ -527,7 +535,7 @@ for transport in ('sport', 'crsf'):
     Pm = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     Pm.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()), None)
     Pm.missionOn = True
-    Sm = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
+    Sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
     def runm(sec, dt=0.05):
         for _ in range(int(sec / dt)):
             state['t'] += dt
@@ -562,7 +570,7 @@ for transport in ('sport', 'crsf'):
     Pm = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     Pm.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()), None)
     Pm.missionOn = True
-    Sm = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
+    Sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('S.Port' if transport == 'sport' else 'CRSF'))
     def runm(sec, dt=0.05):
         for _ in range(int(sec / dt)):
             state['t'] += dt
@@ -592,7 +600,7 @@ def _lossy_run(transport):
     ap.p['Q_ENABLE'] = 1.0
     Px = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     Px.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()))
-    Sx = L.eval('{ fc = "ArduPilot", link = "%s", armed = false, msgs = {} }' % ('CRSF' if transport == 'crsf' else 'S.Port'))
+    Sx = L.eval('{ fc = "ArduPilot", frame = 1, link = "%s", armed = false, msgs = {} }' % ('CRSF' if transport == 'crsf' else 'S.Port'))
     def runx(sec, dt=0.05):
         for _ in range(int(sec / dt)):
             state['t'] += dt

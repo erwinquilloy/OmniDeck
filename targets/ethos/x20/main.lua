@@ -126,14 +126,19 @@ local function configure(w)
   line = form.addLine("Sensor check page")
   form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },
     function() return w.checkPage end, function(v) w.checkPage = v end)
-  -- parameters: ArduPlane (MAVlite) and INAV 9+ (MSP)
-  line = form.addLine("Params page (ArduPilot, INAV)")
-  form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },
+  -- parameters (ArduPilot, INAV, Betaflight): Auto = the built-in list for the flight controller
+  -- and vehicle; User = the pilot's own list, params.txt's part for it (else built in)
+  line = form.addLine("Params page")
+  form.addChoiceField(line, nil, { { "Off", 0 }, { "Auto", 1 }, { "User", 2 } },
     function() return w.paramsPage end, function(v) w.paramsPage = v end)
   -- in flight: PID / Q PID / TRIM rows only; everything else stays view only while armed
   line = form.addLine("Params: edit in flight")
   form.addChoiceField(line, nil, { { "Off", 0 }, { "Gains and trim", 1 } },
     function() return w.flightEdit end, function(v) w.flightEdit = v end)
+  -- one-tap commands (calibrations, profiles, reboot) for the detected flight controller
+  line = form.addLine("Tools page")
+  form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },
+    function() return w.toolsPage end, function(v) w.toolsPage = v end)
   -- voice and alarms
   -- voice packs found in /scripts/omnideck/audio/
   local packs = AU.packs()
@@ -207,6 +212,8 @@ local SETTINGS = {
   { "battMain", "n", 0 },
   -- added for the page switch (1.0.0), at the end for the same reason
   { "pageSource", "src" }, { "pageSwMode", "n", 2 },
+  -- added for the TOOLS page (1.0.1h), at the end for the same reason
+  { "toolsPage", "n", 0 },
 }
 
 local function isSource(v) return type(v) == "userdata" end

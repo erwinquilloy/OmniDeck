@@ -124,7 +124,7 @@ else
 end
 -- CRC_EXTRA of the messages used, and the ones read (the rest are stepped over)
 local CRCX = { [0] = 50, [20] = 214, [22] = 220, [23] = 168, [40] = 230, [43] = 132, [44] = 221,
-               [47] = 153, [51] = 196, [73] = 38 }
+               [47] = 153, [51] = 196, [73] = 38, [76] = 152, [77] = 143 }
 local MV = { sys = 1, comp = 1, seq = 0, found = false, usedAt = -100 }   -- the autopilot (HEARTBEAT), our sequence
 local MY_SYS, MY_COMP = 255, 25                -- we are a GCS; MAV_COMP_ID_USER1, not Mission Planner's 190
 P.mav = MV
@@ -160,9 +160,12 @@ end
 local function mavFromLite(msgid, pl)
   if msgid == 20 then           -- PARAM_REQUEST_READ: index -1, target, name[16]
     mavSend(20, name16(string.char((table.unpack or unpack)(pl)), { 0xFF, 0xFF, MV.sys, MV.comp }))
-  elseif msgid == 23 then       -- PARAM_SET: value, target, name[16], type REAL32
-    local t = name16(string.char((table.unpack or unpack)(pl, 5)), { pl[1], pl[2], pl[3], pl[4], MV.sys, MV.comp })
-    t[#t + 1] = 9
+  elseif msgid == 23 then       -- PARAM_SET: value, target, name[16], type REAL32 (PX4 ints: INT32)
+    local name = string.char((table.unpack or unpack)(pl, 5))
+    local v, ty = { pl[1], pl[2], pl[3], pl[4] }, 9
+    if MV.ap == 12 and P.PX.TYPE[name] == 6 then v, ty = P.PX.i2b(b2f(pl[1], pl[2], pl[3], pl[4])), 6 end
+    local t = name16(name, { v[1], v[2], v[3], v[4], MV.sys, MV.comp })
+    t[#t + 1] = ty
     mavSend(23, t)
   elseif msgid == 43 then       -- MISSION_REQUEST_LIST: target, mission type 0
     mavSend(43, { MV.sys, MV.comp, 0 })
@@ -172,7 +175,7 @@ local function mavFromLite(msgid, pl)
 end
 
 local function send(msgid, payload)
-  if link == "MAVLINK" then mavFromLite(msgid, payload) return end
+  if link == "MAVLINK" then MV.idleAt = nil mavFromLite(msgid, payload) return end
   -- CRSF (ELRS / TBS, Stratos firmware): the whole message in one custom frame addressed to the
   -- flight controller - destination, origin, sub type 0xF4, len, msgid, payload. The CRSF CRC
   -- covers it, so no sequence numbers or checksum
@@ -269,80 +272,75 @@ local function rebuild()
   end
 end
 
--- ---------------------------------------------------------------- params.txt (added rows)
---[[
-  One shared file next to the widget (EdgeTX /WIDGETS/OmniDeck/params.txt, Ethos
-  /scripts/omnideck/params.txt). It only ADDS rows to the built-in list:
-    # comment
-    [GROUP]            rows below go to this tab (a built-in tab name adds to that tab)
-    [GROUP] flight     ...and may be changed in flight ("Params: edit in flight" on)
-    NAME               a parameter by its ArduPilot name (16 characters at most)
-    NAME | label | step   optional label and wheel step
-  Names before any [GROUP] go to OTHER. A name already listed is skipped. Q_ names show only
-  with Q_ENABLE 1. A row from the file has no range of its own (ArduPilot keeps its limits);
-  without a step the wheel moves 1 for whole numbers, else about 1 % of the value.
-]]
+-- ---------------------------------------------------------------- params.txt
+-- Params page = User: params.txt is the list (P.UL below); Auto: the built-in lists only
 local MAX_EXTRA, MAX_GROUPS = 100, 14
 P.extra = { file = false, added = 0, skipped = 0, badLine = nil }
 local function trim(x) return (string.match(x, "^%s*(.-)%s*$")) end
 
-local function parseExtra(text)
-  local known, tabs, nTabs = {}, {}, 0
-  for _, r in ipairs(LIST) do
-    known[r[2]] = true
-    if not tabs[r[1]] then tabs[r[1]] = true nTabs = nTabs + 1 end
-  end
-  local X = P.extra
-  local cur, curFlight, n = "OTHER", false, 0
-  for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
-    n = n + 1
-    line = trim(string.gsub(string.gsub(line, "\r", ""), "#.*$", ""))
-    if line ~= "" then
-      local g, rest = string.match(line, "^%[([^%]]+)%](.*)$")
-      if g then
-        g, rest = string.upper(trim(g)), string.lower(trim(rest))
-        if g == "" or (rest ~= "" and rest ~= "flight") then
-          X.skipped, X.badLine = X.skipped + 1, X.badLine or n
-        else
-          cur, curFlight = string.sub(g, 1, 12), rest == "flight"
-        end
-      else
-        local f = {}
-        for part in string.gmatch(line .. "|", "([^|]*)|") do f[#f + 1] = trim(part) end
-        local name = string.upper(f[1] or "")
-        local step = tonumber(f[3] or "")
-        if not string.match(name, "^[A-Z][A-Z0-9_]*$") or #name > 16 or (f[3] and f[3] ~= "" and not (step and step > 0))
-           or X.added >= MAX_EXTRA then
-          X.skipped, X.badLine = X.skipped + 1, X.badLine or n
-        elseif known[name] then
-          X.skipped = X.skipped + 1          -- already in the list: the first one counts
-        else
-          local g = cur
-          if not tabs[g] then
-            if nTabs >= MAX_GROUPS then g = "OTHER" end
-            if not tabs[g] then tabs[g] = true nTabs = nTabs + 1 end
-          end
-          local dec = nil
-          if step then
-            dec = 0
-            while dec < 6 and math.abs(step * 10 ^ dec - floor(step * 10 ^ dec + 0.5)) > 1e-6 do dec = dec + 1 end
-          end
-          LIST[#LIST + 1] = { g, name, (f[2] and f[2] ~= "") and f[2] or name, "", nil, nil, step, dec, nil,
-                              string.sub(name, 1, 2) == "Q_" and "q" or nil, free = true, fl = curFlight or nil }
-          known[name] = true
-          X.added = X.added + 1
-        end
-      end
-    end
-  end
-end
-
--- a row from params.txt without a step: decided by the first value read
+-- a row of the pilot's list without a step: decided by the first value read
 local function autoStep(r, v)
   if r[7] or v == nil or v == false then return end
   if v == floor(v) and math.abs(v) < 1000000 then r[7], r[8] = 1, 0 return end
   local e = floor(math.log(math.abs(v)) / math.log(10)) - 2
   r[7], r[8] = 10 ^ e, math.max(0, -e)
+end
+
+-- ---------------------------------------------------------------- PX4 (over the mLRS bridge only)
+--[[
+  PX4 over mLRS with Tx Ser Port = cbridge (real MAVLink), as on EdgeTX. PX4 sends a whole number's
+  4 bytes as they are in PARAM_VALUE's float field (PARAM_ENCODE_BYTEWISE) and refuses a PARAM_SET
+  whose type isn't the parameter's (mavlink_parameters.cpp), so ints are converted at the MAVLink
+  edge (TYPE: name -> 6 INT32 / 9 REAL32) and the page works with float bytes as for ArduPilot.
+  The lists and their parser are px4.lua, loaded on the first PX4 only (Lua memory on X18 and the
+  smaller radios). All in P.PX: this file is at Lua's 200-locals limit.
+]]
+P.PX = { TYPE = {}, L = {}, job = nil, mod = nil, modErr = nil,
+         COPTER = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true } }
+P.px4x = { file = nil, rows = 0, skipped = 0, badLine = nil, err = nil }
+-- int32 <-> bytes (two's complement, little endian); a negative is built from its complement so
+-- -1 and the like stay exact where Lua numbers are 32-bit floats
+function P.PX.i2b(v)
+  v = floor(v + 0.5)
+  if v >= 0 then return { v % 256, floor(v / 256) % 256, floor(v / 65536) % 256, floor(v / 16777216) % 256 } end
+  local n = -v - 1
+  return { 255 - n % 256, 255 - floor(n / 256) % 256, 255 - floor(n / 65536) % 256, 255 - floor(n / 16777216) % 256 }
+end
+function P.PX.b2i(b0, b1, b2, b3)
+  if b3 < 128 then return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216 end
+  return -((255 - b0) + (255 - b1) * 256 + (255 - b2) * 65536 + (255 - b3) * 16777216) - 1
+end
+P._i2b, P._b2i = P.PX.i2b, P.PX.b2i   -- test harness
+-- MAV_TYPE -> which list: fixed wing 1; multirotors (quad, coax, heli, hexa, octo, tri, dodeca,
+-- deca); VTOL 19-25. Anything else (rover, boat, ...) has no list
+function P.PX.kind(vt)
+  if vt == 1 then return "plane" end
+  if P.PX.COPTER[vt] then return "copter" end
+  if vt and vt >= 19 and vt <= 25 then return "vtol" end
+  return nil
+end
+-- the PX4 list for kind (px4.lua, loaded the first time); nil while loading or when it failed
+-- (P.px4x.err says)
+function P.PX.list(kind)
+  local X = P.PX
+  if X.L[kind] then return X.L[kind] end
+  if not X.mod then
+    if X.modErr then P.px4x = { err = X.modErr, kind = kind, rows = 0, skipped = 0 } return nil end
+    local ok, m = pcall(P.AV.load, "px4")
+    if not ok or type(m) ~= "table" or not m.step then
+      X.modErr = "px4.lua: " .. tostring(ok and "not the PX4 module" or m)
+      P.px4x = { err = X.modErr, kind = kind, rows = 0, skipped = 0 }
+      return nil
+    end
+    m.init(P, trim, MAX_EXTRA, MAX_GROUPS)
+    X.mod = m
+  end
+  return X.mod.step(kind)
+end
+-- test harness: load a whole list at once
+P._px4List = function(kind)
+  P.PX.L[kind], P.PX.job = nil, nil
+  for _ = 1, 1000 do local l = P.PX.list(kind) if l or P.px4x.err then return l end end
 end
 
 local function sameBytes(a, b) return a and b and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4] end
@@ -352,6 +350,7 @@ local function fmtNum(r, v)
     if v == 0 then return "All checks on" end
     if v == -1 then return "ALL SKIPPED" end
   end
+  if r.om then return r.om[floor(v + 0.5)] or tostring(floor(v + 0.5)) end
   if r[9] then
     if not r.o then
       r.o = {}
@@ -534,6 +533,16 @@ local function gotValue(name, v, bytes, same, row)
     for _, r in ipairs(LIST) do if r[2] == name then if r.free then autoStep(r, v) end break end end
   end
   vals[name], vbytes[name] = v, bytes
+  local t0 = P.DG.t0[name]
+  if t0 then
+    local D, dt = P.DG, os.clock() - t0
+    D.t0[name], D.n, D.sum, D.last = nil, D.n + 1, D.sum + dt, dt
+    -- the answer time the re-asks go by: rows answered after one ask only (a late answer to a
+    -- repeated ask would make it look shorter or longer than it is)
+    if D.k[name] == 1 then D.ew = D.ew and (D.ew * 0.7 + dt * 0.3) or dt end
+    D.k[name] = nil
+    if dt > D.max then D.max = dt end
+  end
   if name == "Q_ENABLE" then qOn = v >= 1 rebuild() end
   if pend and pend.name == name then
     local want = pend.set or pend.check
@@ -558,6 +567,7 @@ local function handle(id, b)
   P.stats.rx = P.stats.rx + 1
   answered, silent, quietAt = true, 0, nil
   if id == MISSION_COUNT or id == MISSION_ITEM_INT or id == MISSION_ACK then missionHandle(id, b) return end
+  if id == 77 then P.TL.ack(b) return end   -- COMMAND_ACK (TOOLS page)
   if id ~= PARAM_VALUE or #b < 5 then return end
   local name = string.char(table.unpack(b, 5, math.min(#b, 20)))
   gotValue(name, b2f(b[1], b[2], b[3], b[4]), { b[1], b[2], b[3], b[4] })
@@ -616,7 +626,7 @@ function P.onCrsf(data)
 end
 
 -- ---------------------------------------------------------------- MAVLink receive (mLRS cbridge)
-local READ_IDS = { [0] = true, [22] = true, [40] = true, [44] = true, [47] = true, [51] = true, [73] = true }
+local READ_IDS = { [0] = true, [77] = true, [22] = true, [40] = true, [44] = true, [47] = true, [51] = true, [73] = true }
 local mvSt, mvHn, mvHdr, mvSkip, mvNeed, mvGot, mvBody, mvId = 0, 0, {}, 0, 0, 0, {}, 0
 local function u8(b, i) return b[i] or 0 end   -- MAVLink 2 leaves out trailing zero bytes
 
@@ -655,15 +665,31 @@ end
 
 local function mavMessage(id, b, sys, comp)
   if id == 0 then
-    -- HEARTBEAT of the autopilot (autopilot 3 = ArduPilot, component 1): who to ask
-    if u8(b, 6) == 3 and comp == 1 then MV.sys, MV.comp, MV.found = sys, comp, true end
+    -- HEARTBEAT of the autopilot (autopilot 3 = ArduPilot, 12 = PX4; component 1): who to ask,
+    -- which autopilot and which vehicle (MAV_TYPE, for PX4's copter / plane list)
+    local ap = u8(b, 6)
+    if (ap == 3 or ap == 12) and comp == 1 then MV.sys, MV.comp, MV.found, MV.ap, MV.vtype = sys, comp, true, ap, u8(b, 5) end
     return
   end
   if sys ~= MV.sys then return end
   if id == 22 then
     local nb = { u8(b, 1), u8(b, 2), u8(b, 3), u8(b, 4) }
     for i = 9, 24 do local c = u8(b, i) if c == 0 then break end nb[#nb + 1] = c end
+    if MV.ap == 12 then
+      -- PX4: param_type is the last byte (25); an INT32 is its own 4 bytes, made a float here
+      local ty = u8(b, 25)
+      P.PX.TYPE[string.char(table.unpack(nb, 5))] = ty
+      if ty == 6 then
+        local f = f2b(P.PX.b2i(nb[1], nb[2], nb[3], nb[4]))
+        nb[1], nb[2], nb[3], nb[4] = f[1], f[2], f[3], f[4]
+      end
+    end
     handle(22, nb)
+    return
+  end
+  if id == 77 then
+    local ts = u8(b, 9)
+    if ts == MY_SYS or ts == 0 then handle(77, { u8(b, 1), u8(b, 2), u8(b, 3) }) end
     return
   end
   -- mission messages: only those addressed to us (Mission Planner may be on the same stream)
@@ -687,15 +713,28 @@ local function mavMessage(id, b, sys, comp)
 end
 
 -- an mLRS bridge frame (telem.lua): chunk byte, size, MAVLink bytes. Packets run across frames.
-function P.onMavEnv(data)
-  if link == "MSP" and data and mspViaNow == "CRSF" then BR.input(data) return end
+function P.onMavEnv(data, off)
+  off = off or 0
+  if link == "MSP" and data and mspViaNow == "CRSF" then
+    if off > 0 then   -- (INAV / Betaflight over the bridge: rare, the old copy)
+      local d = {}
+      for k = off + 1, #data do d[k - off] = data[k] end
+      data = d
+    end
+    BR.input(data)
+    return
+  end
   if link ~= "MAVLINK" or not data then return end
   -- read only while the page, the mission download or a send uses it (service() ran lately);
   -- otherwise the stream is let go and picked up again at the next packet start
-  if os.clock() - MV.usedAt > 2 then mvSt, mvSkip = 0, 0 return end
-  local e = 2 + (data[2] or 0)
+  if os.clock() - MV.usedAt > 2 then mvSt, mvSkip, P.DG.sq = 0, 0, nil return end
+  -- nothing asked or waiting to go out for over 1 s (every row of the tab read): the stream isn't
+  -- parsed until something is asked again (send() clears MV.idleAt)
+  -- (only with the HEARTBEAT known: after a start-over it must be read again)
+  if MV.idleAt and MV.found and not pend and #out == 0 and os.clock() - MV.idleAt > 1 then mvSt, mvSkip, P.DG.sq = 0, 0, nil return end
+  local e = 2 + off + (data[2 + off] or 0)
   if e > #data then e = #data end
-  local i = 3
+  local i = 3 + off
   while i <= e do
     if mvSkip > 0 then
       local k = e - i + 1
@@ -709,6 +748,11 @@ function P.onMavEnv(data)
       mvHdr[mvHn] = data[i]
       i = i + 1
       if mvHn == 10 then
+        if mvHdr[7] == 1 then   -- the autopilot's packets: a gap in its sequence = packets lost
+          local D, q = P.DG, mvHdr[5]
+          if D.sq then D.lost = D.lost + (q - D.sq - 1) % 256 end
+          D.sq, D.got = q, D.got + 1
+        end
         local len, id = mvHdr[2], mvHdr[8] + mvHdr[9] * 256 + mvHdr[10] * 65536
         local signed = mvHdr[3] % 2 == 1
         if READ_IDS[id] and not signed and (id ~= 0 or not MV.found) then mvSt, mvNeed, mvGot, mvBody, mvId = 2, len + 2, 0, {}, id
@@ -741,6 +785,9 @@ local naAt = {}     -- when a row became n/a (or was last asked again, mLRS)
 local readReqMsp = nil   -- the MSP link's read (INAV), set below
 local function readReq(name)
   if link == "MSP" then readReqMsp(name) return end
+  local D = P.DG
+  if not D.t0[name] then D.t0[name], D.k[name] = os.clock(), 0 end
+  D.k[name] = (D.k[name] or 0) + 1   -- asks of this row since its first one
   -- an n/a row asked again (mLRS, every 30 s) gets one try, so it never holds up a save for long
   pend = { name = name, tries = (vals[name] == false and link == "MAVLINK") and 3 or 0 }
   send(REQ_READ, nameBytes(name, {}))
@@ -896,7 +943,7 @@ function BFX.reply(cmd, b, err)
     return
   end
   BFX.blk[get] = b
-  if get == 111 then IN.rtype = b[23] or 0 BFX.mod.ratesType(IN.rtype) end
+  if get == 111 then IN.rtype = b[23] or 0 BFX.mod.ratesType(IN.rtype) P.UL.rates(LIST, BFX.mod.rows) end
   if pend.bfpre then
     -- the save, on the bytes just read: only this row's field changes
     local set = BFX.mod.SET[get]
@@ -987,6 +1034,14 @@ local function mspReply(cmd, b, err)
     IN.state = (maj > 9 or (maj == 9 and mnr >= 1)) and "ready" or (maj == 9 and "buggy" or "old")
     return
   end
+  if m == "tool" then
+    -- a TOOLS page command (P.TL): only its own answer
+    local a = pend.a
+    if cmd ~= a.cmd and not (err and cmd == 0) then return end
+    pend = nil
+    P.TL.reply(a, b, err)
+    return
+  end
   if m == "status" and IN.variant == "BTFL" then
     -- MSP_STATUS_EX -> cycle u16, i2c u16, sensors u16, flight mode flags u32 (bit 0 = ARM, always
     -- the first box), PID profile u8, load u16, profile count u8, rate profile u8
@@ -994,6 +1049,10 @@ local function mspReply(cmd, b, err)
     pend = nil
     if not err and #b >= 15 then
       IN.armed, IN.armedAt = (b[7] or 0) % 2 == 1, os.clock()
+      -- sensors u16 (bit 2 = compass); after the rate profile: count n + n more flight mode bytes,
+      -- arming disable count u8, arming disable flags u32 (4.5.5 / 2025.12.5 / 2026.6.2 msp.c)
+      local nx = b[16] or 0
+      IN.sens, IN.adf = u16(b, 5), (#b >= 21 + nx) and u32(b, 18 + nx) or nil
       local pp, rp = b[11], b[15]
       -- another profile became active (a radio switch, the OSD): its values are read again
       if (IN.profile ~= nil and IN.profile ~= pp) or (IN.rprof ~= nil and IN.rprof ~= rp) then
@@ -1008,6 +1067,8 @@ local function mspReply(cmd, b, err)
     pend = nil
     if not err and #b >= 13 then
       IN.armed, IN.armedAt = floor(u32(b, 10) / 4) % 2 == 1, os.clock()
+      IN.sens = u16(b, 5)   -- packSensorStatus: bit 2 = compass (TOOLS page)
+      IN.tprof, IN.tbat = (b[9] or 0) % 16, floor((b[9] or 0) / 16)   -- (TOOLS page)
     end
     return
   end
@@ -1276,25 +1337,13 @@ local bitCur = 1
 local saveReq = nil
 local msgAt = 0
 
-function P.init(telem, list, extraPath, ilist, bfLoad)
+function P.init(telem, list, extraPath, ilist, bfLoad, apLoad)
+  P.AV.load = apLoad
   T, LIST = telem, list
+  P.UL.dir = extraPath and string.match(extraPath, "^(.*/)") or ""
   APLIST, ILIST, BFX.load = list, ilist, bfLoad
   T.onMavlite = P.onCrsf   -- telem.lua reads the CRSF queue and hands MAVlite replies here
   T.onMavEnv = P.onMavEnv  -- ... and the mLRS bridge frames (MAVLink)
-  if extraPath then
-    local f = io.open(extraPath, "r")
-    if f then
-      local lines = {}
-      for _ = 1, 2000 do
-        local ok, l = pcall(f.read, f, "*l")
-        if not ok or l == nil then break end
-        lines[#lines + 1] = l
-      end
-      pcall(f.close, f)
-      P.extra.file = true
-      parseExtra(table.concat(lines, "\n"))
-    end
-  end
   rebuild()
 end
 
@@ -1309,6 +1358,7 @@ function P.reset()
   MS.state, MS.count, MS.stamp, MS.items, MS.next, MS.last, MS.checkAt = "off", nil, nil, {}, 1, 0, -100
   answered, silent, quietAt = false, 0, nil
   vals, vbytes, out, pend, qOn = {}, {}, {}, nil, nil
+  P.PX.TYPE, P.PX.L, P.PX.job = {}, {}, nil
   edit, draft, editBase, phase, saveReq = nil, nil, nil, "", nil
   sel, top, grp, link, prev, rxSt = 0, 0, nil, nil, nil, nil
   focus, tabCur, lastSel = "tabs", nil, nil
@@ -1318,11 +1368,15 @@ function P.reset()
   IN.bfapi, IN.rprof, IN.rtype, BFX.blk, IN.bfErr = nil, nil, nil, {}, nil
   IN.armed, IN.armedAt, IN.statusAt = nil, nil, -10
   if APLIST then LIST = APLIST end
+  P.AV.at = nil
+  P.UL.L, P.UL.none, P.UL.job, P.UL.S = {}, {}, nil, nil   -- (params.txt read again: a model change, the setting)
   if LIST then rebuild() end
 end
 
 -- why the page can't work now (nil = it can)
 local function blocked(s)
+  if P.UL.job then return "Loading your parameter list", P.UL.job.X.file end
+  if P.UL.mode == 2 and P.UL.S and not P.UL.S.done then return "Loading your parameter list", "params.txt" end
   if s.fc == "INAV/BF" and ILIST then
     if s.link ~= "S.Port" and s.link ~= "CRSF" then
       return "Parameters need S.Port, F.Port, ELRS or Crossfire", "This link: " .. tostring(s.link or "none")
@@ -1349,10 +1403,34 @@ local function blocked(s)
     return nil
   end
   if s.fc ~= "ArduPilot" then return "Parameters need ArduPilot, INAV or Betaflight", "" end
+  -- Betaflight / INAV over mLRS MAVLink (telem.lua reads the HEARTBEAT): no parameters that way
+  if s.mavFc then return "No parameters over MAVLink", s.mavFc .. " over MAVLink: use its Configurator." end
+  -- PX4 shows up as ArduPilot passthrough over mLRS. Its parameters only work with real MAVLink:
+  -- mLRS with Tx Ser Port = cbridge (telem.lua's s.px4 is the FM-text guess without it)
+  if link == "MAVLINK" and MV.ap == 12 then
+    local kind = P.PX.kind(MV.vtype)
+    if not kind then
+      return "No PX4 parameter list for this vehicle", "MAV_TYPE " .. tostring(MV.vtype) .. ": lists are for copters, planes and VTOLs."
+    end
+    if not P.PX.L[kind] and not P.PX.list(kind) then
+      if P.px4x.err then return "PX4 parameter list did not load", P.px4x.err end
+      return "Loading the PX4 parameter list", (P.px4x.rows or 0) .. " rows"
+    end
+  elseif s.px4 and link ~= "MAVLINK" and not (T.bridgeAt and os.clock() - T.bridgeAt < 3) then
+    return "PX4 parameters need mLRS cbridge", "Set Tx Ser Port = cbridge in mLRS (MAVLink to the radio).\nELRS, Crossfire and S.Port can't carry PX4 parameters."
+  end
   if s.link ~= "S.Port" and s.link ~= "CRSF" then
     return "Parameters need S.Port, F.Port, ELRS or Crossfire", "This link: " .. tostring(s.link or "none")
   end
   if T.alive() == false then return "No telemetry", "" end
+  -- (no link picked yet, or the bridge before its HEARTBEAT: that wait comes first; PX4 has its own lists)
+  if link and not (link == "MAVLINK" and (MV.ap == 12 or not MV.found)) then
+    local k = P.AV.kind(s)
+    if k and P.AV.err[k] then
+      return (k == "rover" and "Rover" or "ArduCopter") .. " parameter list did not load", P.AV.FILE[k] .. ": " .. P.AV.err[k]
+    end
+    if P.AV.wait(s) then return "Reading the vehicle type", "ArduPilot sends it with the telemetry every few seconds." end
+  end
   if quietAt then
     if link == "MAVLINK" then
       return "The flight controller doesn't answer", "mLRS cbridge: MAVLink arrives, but no parameter answers yet."
@@ -1388,12 +1466,13 @@ local function nextRead(rowsShown)
   if r and vals[r[2]] == nil then return r[2] end
   for i = 1, #rowsShown do local n = rowsShown[i][2] if vals[n] == nil then return n end end
   for _, x in ipairs(vis) do if x[1] == g and vals[x[2]] == nil then return x[2] end end
-  -- mLRS: answers get lost now and then, so an n/a row is asked again every 30 s
+  -- mLRS: answers get lost now and then (more on a full link), so an n/a row of the open tab is
+  -- asked again every 10 s
   if link == "MAVLINK" then
     local t = os.clock()
     for _, x in ipairs(vis) do
       local nm = x[2]
-      if x[1] == g and vals[nm] == false and t - (naAt[nm] or 0) >= 30 then naAt[nm] = t return nm end
+      if x[1] == g and vals[nm] == false and t - (naAt[nm] or 0) >= 10 then naAt[nm] = t return nm end
     end
   end
   return nil
@@ -1416,6 +1495,7 @@ function P.isQuadplane() return qOn end
 function P.requestQ() qWanted = true end
 
 local function missionNext(s, now)
+  if qWanted and MV.ap == 12 then qWanted = false end   -- PX4: no Q_ENABLE to ask
   if qWanted then
     qWanted = false
     pend = { name = "Q_ENABLE", tries = 0 }
@@ -1460,27 +1540,399 @@ local function missionNext(s, now)
   return false
 end
 
-local function service(s, pageOpen)
-  if quietAt and os.clock() - quietAt >= QUIET_RETRY_S then quietAt, silent = nil, 0 end
-  if blocked(s) then
-    if pend or #out > 0 then out, pend = {}, nil end
+-- ArduPilot vehicle lists: plist.lua for planes and VTOLs (and anything else: 1.0.0's list),
+-- cplist.lua for copters and helicopters, rplist.lua for rovers and boats, by the MAV_TYPE ArduPilot
+-- sends in the telemetry (0x5007, s.frame). A list is loaded only when that vehicle shows up: the
+-- file in one update, params.txt's rows into it in the next (each well inside the CPU limit).
+-- ---------------------------------------------------------------- the pilot's own lists (Params page = User)
+--[[
+  Setting "Params page": 1 Auto = the built-in list for the flight controller and vehicle; 2 User =
+  the pilot's own list: params.txt's part for this flight controller and vehicle (@plane, @copter,
+  @rover, @px4_copter, @px4_plane, @inav, @bf; rows before any @ line are the plane's), else the
+  built-in list as with Auto (the page says so). Next to the widget: EdgeTX /WIDGETS/OmniDeck/,
+  Ethos /scripts/omnideck/. params_example.txt (shipped) has every built-in list in this format:
+    [TAB] / [TAB] flight, then  NAME | label | step | min | max | unit   (only NAME is needed)
+  A built-in name keeps everything it has (options, the arming-check editor, Q_ENABLE gating,
+  INAV's scale, in-flight editing); the line may give it a label, step and unit, on ArduPilot also
+  min / max. A "flight" tab makes its rows editable in flight too. Other names: ArduPilot and INAV
+  read them as they are (the flight controller checks the range); Betaflight has only its own 58.
+  Read 4 lines per update (EdgeTX's per-update Lua limit), like the PX4 lists.
+]]
+P.UL = { mode = 1, dir = "", L = {}, none = {}, job = nil,
+         FG = { ["PID"] = true, ["Q PID"] = true, ["TRIM"] = true, ["FW PID"] = true, ["MC PID"] = true } }
+-- the file's text, or nil when it isn't there (Ethos gives a line per read, EdgeTX's adapter the
+-- whole file on the first one)
+function P.UL.read(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local parts = {}
+  for _ = 1, 1500 do
+    local ok, l = pcall(f.read, f, "*l")
+    if not ok or l == nil then break end
+    parts[#parts + 1] = l
+  end
+  pcall(f.close, f)
+  return table.concat(parts, "\n")
+end
+-- params.txt split into its @ parts (P.UL.S.parts[name] = { lines, nums: their line numbers in the
+-- file }), 20 lines per call: EdgeTX's per-update Lua limit (a 467-line file in one update was
+-- 95 % of it). Rows before any @ line are the plane's; comment and blank lines are not kept. true
+-- when done (no file: done, no parts). Parts: @plane @copter @rover (ArduPilot), @px4_copter
+-- @px4_plane, @inav @bf
+function P.UL.split()
+  local S = P.UL.S
+  if S and S.done then return true end
+  if not S then
+    S = { text = P.UL.read(P.UL.dir .. "params.txt"), pos = 1, i = 0, cur = "plane", parts = {} }
+    S.done = S.text == nil
+    P.UL.S = S
+    return S.done                                -- reading the file was this call's work
+  end
+  local text, parts = S.text, S.parts
+  for _ = 1, 20 do
+    if S.pos > #text then S.done, S.text = true, nil return true end
+    local e = string.find(text, "\n", S.pos, true) or (#text + 1)
+    local l = string.sub(text, S.pos, e - 1)
+    S.pos, S.i = e + 1, S.i + 1
+    local i = S.i
+    local at = string.match(l, "^%s*@%s*([%w_]+)")
+    if at then S.cur = string.lower(at)
+    elseif string.match(l, "^%s*[^%s#]") then
+      local pt = parts[S.cur]
+      if not pt then pt = { lines = {}, nums = {} } parts[S.cur] = pt end
+      pt.lines[#pt.lines + 1], pt.nums[#pt.nums + 1] = l, i
+    end
+  end
+  return false
+end
+-- key's part (its lines and their line numbers), nil when params.txt has none (after split())
+function P.UL.section(key)
+  local pt = P.UL.S and P.UL.S.parts[string.match(key, "^ap_(.+)$") or key]
+  if pt then return pt.lines, pt.nums end
+  return nil
+end
+-- "params.txt @copter" for key ap_copter (what the page and the Sensor check say)
+function P.UL.name(key)
+  return "params.txt @" .. (string.match(key, "^ap_(.+)$") or key)
+end
+-- ui.lua: the setting (0 Off: the page isn't shown at all; 1 Auto; 2 User). A change starts over.
+function P.setListMode(m)
+  m = (m == 2) and 2 or 1
+  if m == P.UL.mode then return end
+  P.UL.mode = m
+  P.reset()
+end
+-- the list to show for key: base, unless Params page = User and params.txt has a part for it: then
+-- the pilot's list, made a few lines per call; nil until it is done (service() goes on with it)
+function P.UL.get(key, base)
+  local U = P.UL
+  if U.mode ~= 2 or not base then return base end
+  if U.L[key] then return U.L[key] end
+  if U.none[key] then return base end
+  local J = U.job
+  if not J or J.key ~= key then
+    if not (U.S and U.S.done) then U.split() return nil end   -- params.txt being split (own updates)
+    local fname = U.name(key)
+    local lines, nums = U.section(key)
+    if not lines then
+      U.none[key] = true
+      phase, phaseCol = "params.txt has no @" .. string.sub(fname, 13) .. " part: built-in list shown", "warn"
+      return base
+    end
+    local up = key ~= "inav" and key ~= "bf"     -- ArduPilot / PX4 names upper case, INAV / BF lower
+    J = { key = key, base = base, lines = lines, nums = nums, li = 1, list = {}, known = {}, tabs = { n = 0 },
+          cur = "OTHER", fl = false, by = {}, up = up, X = { file = fname, rows = 0, skipped = 0, badLine = nil } }
+    for _, r in ipairs(base) do J.by[up and string.upper(r[2]) or string.lower(r[2])] = r end
+    U.job = J
+    return nil                                   -- reading the file was this call's work
+  end
+  for _ = 1, 4 do
+    if J.li > #J.lines then
+      U.job = nil
+      if #J.list == 0 then
+        U.none[key] = true
+        phase, phaseCol = J.X.file .. ": no rows, built-in list shown", "warn"
+        return base
+      end
+      J.list.user, J.list.plane = J.X, key == "ap_plane" or nil
+      U.L[key] = J.list
+      return J.list
+    end
+    U.line(J, J.lines[J.li], J.nums[J.li])
+    J.li = J.li + 1
+  end
+  return nil
+end
+-- one line of the pilot's list into job J
+function P.UL.line(J, line, n)
+  local X = J.X
+  line = trim(string.gsub(string.gsub(line, "\r", ""), "#.*$", ""))
+  if line == "" then return end
+  local g, rest = string.match(line, "^%[([^%]]+)%](.*)$")
+  if g then
+    g, rest = string.upper(trim(g)), string.lower(trim(rest))
+    if g == "" or (rest ~= "" and rest ~= "flight") then X.skipped, X.badLine = X.skipped + 1, X.badLine or n
+    else J.cur, J.fl = string.sub(g, 1, 12), rest == "flight" end
     return
   end
-  -- mLRS with Tx Ser Port = cbridge: MAVLink through the bridge (any ArduPilot)
-  MV.usedAt = os.clock()
+  local f = {}
+  for part in string.gmatch(line .. "|", "([^|]*)|") do f[#f + 1] = trim(part) end
+  local name = J.up and string.upper(f[1] or "") or string.lower(f[1] or "")
+  local step, mn, mx = tonumber(f[3] or ""), tonumber(f[4] or ""), tonumber(f[5] or "")
+  local b = J.by[name]
+  local okName = J.up and (string.match(name, "^[A-Z][A-Z0-9_]*$") and #name <= 16)
+                 or (not J.up and string.match(name, "^[a-z][a-z0-9_]*$") and #name <= 32)
+  if not okName or (f[3] and f[3] ~= "" and not (step and step > 0)) or (f[4] and f[4] ~= "" and not mn)
+     or (f[5] and f[5] ~= "" and not mx) or (mn and mx and mn > mx) or X.rows >= MAX_EXTRA
+     or (not b and J.key == "bf") then
+    X.skipped, X.badLine = X.skipped + 1, X.badLine or n
+    return
+  end
+  if J.known[name] then X.skipped = X.skipped + 1 return end   -- listed already: the first one counts
+  local tabs, g2 = J.tabs, J.cur
+  if not tabs[g2] then
+    if tabs.n >= MAX_GROUPS then g2 = "OTHER" end
+    if not tabs[g2] then tabs[g2] = true tabs.n = tabs.n + 1 end
+  end
+  local r
+  if b then
+    r = {}
+    for k, v in pairs(b) do r[k] = v end
+    -- in-flight editing goes with the row (a built-in PID tab's rows keep it under any tab name)
+    if J.fl or P.UL.FG[b[1]] then r.fl = true end
+  else
+    r = { g2, name, name, "", nil, nil, nil, nil, nil, (J.up and string.sub(name, 1, 2) == "Q_") and "q" or nil,
+          free = true, fl = J.fl or nil }
+  end
+  r[1] = g2
+  if f[2] and f[2] ~= "" then r[3] = f[2] end
+  if f[6] and f[6] ~= "" then r[4] = f[6] end
+  if step then
+    local dec = 0
+    while dec < 6 and math.abs(step * 10 ^ dec - floor(step * 10 ^ dec + 0.5)) > 1e-6 do dec = dec + 1 end
+    -- a built-in row keeps its decimals unless the step needs more (0.1 m stays "2.50 m")
+    r[7], r[8] = step, b and math.max(dec, b[8] or 0) or dec
+  end
+  if J.up and (mn or mx) and not r[9] and r[10] ~= "bits" then
+    r[5], r[6] = mn or r[5], mx or r[6]
+    if not b and mn and mx then r.free = nil end
+  end
+  J.list[#J.list + 1], J.known[name] = r, true
+  X.rows = X.rows + 1
+end
+-- Betaflight: ratesType() relabels and rescales the built-in rate rows (rates_type); a pilot's
+-- list holds copies, which follow them
+function P.UL.rates(L, base)
+  if not (L and L.user) then return end
+  local by = {}
+  for _, b in ipairs(base) do if b.rt then by[b[2]] = b end end
+  for _, r in ipairs(L) do
+    local b = r.rt and by[r[2]]
+    if b then r[3], r[4], r.k, r[8], r[7], r[5], r[6] = b[3], b[4], b.k, b[8], b[7], b[5], b[6] end
+  end
+end
+-- a pilot's list just shown: say which file (and what was skipped) where "Saved" shows
+function P.UL.say(l)
+  local X = l and l.user
+  if not X then return end
+  phase = "Your list: " .. X.file
+  phaseCol = nil
+  if X.skipped > 0 then
+    phase = phase .. "  (" .. X.skipped .. " lines skipped" .. (X.badLine and (", first: line " .. X.badLine) or "") .. ")"
+    phaseCol = "warn"
+  end
+end
+
+P.AV = { L = {}, err = {}, at = nil, text = nil,
+         FILE = { copter = "cplist.lua", rover = "rplist.lua" },
+         COPTER = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true } }
+function P.AV.kind(s)
+  local vt = s.frame or (MV.found and MV.ap ~= 12 and MV.vtype) or nil
+  if vt == nil then return nil end
+  if P.AV.COPTER[vt] then return "copter" end
+  if vt == 10 or vt == 11 then return "rover" end
+  return "plane"
+end
+-- true while the vehicle type isn't known yet (6 s at most, then the plane list)
+function P.AV.wait(s)
+  if P.AV.kind(s) then return false end
+  P.AV.at = P.AV.at or os.clock()
+  return os.clock() - P.AV.at < 6
+end
+-- the list for this vehicle; nil while waiting or loading, or when it failed (blocked() says so)
+function P.AV.want(s)
+  local A = P.AV
+  local kind = A.kind(s)
+  if not kind then
+    if A.wait(s) then return nil end
+    kind = "plane"
+  end
+  if kind == "plane" then return P.UL.get("ap_plane", APLIST) end
+  local l = A.L[kind]
+  if l then return P.UL.get("ap_" .. kind, l) end
+  if A.err[kind] then return nil end
+  local ok, m = pcall(A.load, kind)
+  if not ok or type(m) ~= "table" then A.err[kind] = tostring(m) return nil end
+  A.L[kind] = m
+  return nil
+end
+
+-- test build (X20S emergency mode at mLRS 19 Hz, 2026-12-03): what the PARAMS page does, every 2 s,
+-- in logs/params_trace.txt (the last 60 lines, rewritten each time). If the radio stops, the last
+-- lines show the page's state just before. Lua memory, Ethos's own memory figures where it has
+-- them (system.getMemoryUsage), the link, the open tab, what is asked, the bridge rate.
+P.TR = { at = -10, lines = {}, b0 = nil, n0 = nil, t0 = nil }
+function P.TR.tick(s)
+  local R = P.TR
+  local t = os.clock()
+  if t - R.at < 2 then return end
+  R.at = t
+  local sys = ""
+  if system and system.getMemoryUsage then
+    local ok, m = pcall(system.getMemoryUsage)
+    if ok and type(m) == "table" then
+      local parts = {}
+      for k, v in pairs(m) do parts[#parts + 1] = tostring(k) .. "=" .. tostring(v) end
+      table.sort(parts)
+      sys = " " .. table.concat(parts, " ")
+    end
+  end
+  local bytes, frames = T.bridgeBytes or 0, T.bridgeN or 0
+  local bps, fps = "?", "?"
+  if R.t0 and t > R.t0 then
+    bps = string.format("%.0f", (bytes - R.b0) / (t - R.t0))
+    fps = string.format("%.1f", (frames - R.n0) / (t - R.t0))
+  end
+  R.b0, R.n0, R.t0 = bytes, frames, t
+  local g = curGroup()
+  local nread, ntab = 0, 0
+  for _, r in ipairs(vis) do
+    if r[1] == g then ntab = ntab + 1 if vals[r[2]] ~= nil then nread = nread + 1 end end
+  end
+  local D = P.DG
+  local b = blocked(s)
+  R.lines[#R.lines + 1] = string.format(
+    "%8.1f lua=%dKB%s link=%s ap=%s %s tab=%s %d/%d pend=%s out=%d idle=%s in=%sB/s %sf/s lost=%d/%d ans=%d again=%d na=%d wait=%.1f",
+    t, math.floor(collectgarbage("count")), sys, tostring(link), tostring(MV.ap), b and ("BLOCKED:" .. tostring(b)) or "ok",
+    tostring(g), nread, ntab, pend and tostring(pend.name or pend.m) or "-", #out, MV.idleAt and "y" or "n",
+    bps, fps, math.floor(D.lost or 0), math.floor(D.got or 0), math.floor(D.n or 0), math.floor(D.again or 0), math.floor(D.na or 0), D.wait())
+  if #R.lines > 60 then table.remove(R.lines, 1) end
+  pcall(function()
+    local f = io.open((P.UL.dir or "") .. "logs/params_trace.txt", "w")
+    if f then f:write(table.concat(R.lines, "\n") .. "\n") f:close() end
+  end)
+end
+
+-- ---------------------------------------------------------------- TOOLS page
+-- One-shot commands: INAV / Betaflight over this module's MSP link (the stick gestures: calibrations,
+-- profiles, Betaflight acc trim, save, reboot); ArduPilot as COMMAND_LONG over MAVlite (S.Port, F.Port,
+-- ELRS / Crossfire with Stratos) or MAVLink (mLRS cbridge). tools.lua draws the page and builds the
+-- commands; one at a time. The flight controller refuses them while armed anyway.
+P.TL = { q = nil, res = nil, resCol = nil, resAt = nil, trim = nil, bootAt = nil }
+function P.TL.blocked(s) return blocked(s) end
+function P.TL.link() return link end
+function P.TL.ready()
+  if link == "MSP" then return IN.state == "ready" end
+  if link == "MAVLINK" then return MV.found and MV.ap == 3 end
+  return link == "S.Port" or link == "CRSF"
+end
+-- a.poll: a progress read of the TOOLS page (calibrations): never "busy", a tap replaces it in the queue
+function P.TL.busy()
+  local q = P.TL.q
+  return (q ~= nil and not q.poll) or (pend ~= nil and ((pend.m == "tool" and not pend.a.poll) or pend.m == "toolap"))
+end
+function P.TL.free() return P.TL.q == nil and not (pend ~= nil and (pend.m == "tool" or pend.m == "toolap")) end
+function P.TL.done(text, col) P.TL.res, P.TL.resCol, P.TL.resAt = text, col, os.clock() end
+-- a = { cmd =, pl = { bytes } (MSP) | p = { params } (ArduPilot), label =, k = kind, ok = text when done,
+--       dp =, dr = (Betaflight trim steps), wait = s (ArduPilot: how long the answer may take) }
+function P.TL.run(a)
+  if P.TL.busy() or not P.TL.ready() then return false end
+  P.TL.q = a
+  P.TL.done(a.label .. ": sending...", "warn")
+  return true
+end
+function P.TL.reply(a, b, err)
+  if a.hook then a.hook(b, err) return end   -- tools.lua reads the answer itself (calibrations)
+  if err then P.TL.done(a.label .. ": refused" .. (P.armedNow and " (armed)" or ""), "bad") return end
+  if a.k == "trimread" then
+    -- MSP_ACC_TRIM -> pitch s16, roll s16; a step asked for goes back as MSP_SET_ACC_TRIM
+    local function s16(o) local v = (b[o] or 0) + (b[o + 1] or 0) * 256 return v >= 32768 and v - 65536 or v end
+    local pt, rl = s16(1) + (a.dp or 0), s16(3) + (a.dr or 0)
+    P.TL.trim = { pt, rl }
+    if (a.dp or 0) == 0 and (a.dr or 0) == 0 then P.TL.done(a.ok or "", "ok") return end
+    local up, ur = pt % 65536, rl % 65536
+    P.TL.q = { cmd = 239, pl = { up % 256, floor(up / 256), ur % 256, floor(ur / 256) }, label = a.label, k = "trimset", ok = a.ok }
+    return
+  end
+  if a.k == "trimset" or a.k == "bfprof" then IN.dirty = true end   -- stored by the EEPROM write (disarmed)
+  if a.k == "save" then IN.dirty, IN.stored = false, "ok" end
+  if a.k == "reboot" then IN.state, P.TL.bootAt, IN.armed = "reboot", os.clock(), nil end
+  IN.statusAt = -10   -- the new profile / arming state at once
+  P.TL.done(a.ok or (a.label .. ": done"), "ok")
+end
+-- ArduPilot COMMAND_LONG: MAVLink (all 7 params, target) or MAVlite (command, param count, params)
+function P.TL.sendAp(a)
+  local t = {}
+  if link == "MAVLINK" then
+    for i = 1, 7 do local f = f2b(a.p[i] or 0) t[#t + 1], t[#t + 2], t[#t + 3], t[#t + 4] = f[1], f[2], f[3], f[4] end
+    t[29], t[30], t[31], t[32], t[33] = a.cmd % 256, floor(a.cmd / 256), MV.sys, MV.comp, 0
+    MV.idleAt = nil
+    mavSend(76, t)
+    return
+  end
+  t = { a.cmd % 256, floor(a.cmd / 256), #a.p }
+  for i = 1, #a.p do local f = f2b(a.p[i]) t[#t + 1], t[#t + 2], t[#t + 3], t[#t + 4] = f[1], f[2], f[3], f[4] end
+  send(76, t)
+end
+-- COMMAND_ACK (MAVlite or MAVLink): command u16, result u8
+P.TL.RES = { [1] = "busy, try again", [2] = "refused", [3] = "not in this firmware (Stratos update or mLRS cbridge)",
+  [4] = "failed (see messages)", [5] = "started" }
+function P.TL.ack(b)
+  if not (pend and pend.m == "toolap") then return end
+  local a = pend.a
+  if (b[1] or 0) + (b[2] or 0) * 256 ~= a.cmd then return end
+  pend = nil
+  local r = b[3] or 0
+  if r == 0 or r == 5 then P.TL.done(a.ok or (a.label .. ": done"), "ok")
+  else P.TL.done(a.label .. ": " .. ((r == 4 and a.fail) or P.TL.RES[r] or ("result " .. r)) .. ((r == 2 or r == 4) and P.armedNow and " (armed)" or ""), "bad") end
+end
+-- after an INAV / Betaflight reboot: ask who is there again once the flight controller is back
+function P.TL.tick()
+  if IN.state == "reboot" and os.clock() - (P.TL.bootAt or 0) >= 5 then IN.state = "variant" end
+end
+
+local function service(s, pageOpen)
+  if quietAt and os.clock() - quietAt >= QUIET_RETRY_S then quietAt, silent = nil, 0 end
+  if pageOpen then
+    P.TR.tick(s)   -- (test build trace)
+    -- test build: every bridge frame is a new table, and Lua lets its memory roughly double before
+    -- it collects (X20 sim: 850 -> 1415 KB in 30 s on this page). A small collector step each
+    -- update keeps that peak down while the page reads
+    collectgarbage("step", 32)
+  end
+  if P.UL.job then P.UL.get(P.UL.job.key, P.UL.job.base) return end   -- a pilot's list being read
+  if P.UL.mode == 2 and P.UL.S and not P.UL.S.done then P.UL.split() return end   -- params.txt being split
   -- The mLRS module sends nothing over the bridge until the radio has sent it something
   -- (X20S + Nomad 2026-11-14: no 0xAA at all until the test widget's first request). So a GCS
   -- HEARTBEAT goes out every 2 s on CRSF, as Mission Planner sends one: it wakes the bridge, and
-  -- ELRS / TBS ignore the frame type.
+  -- ELRS / TBS ignore the frame type. Before blocked(): a PX4 known from the mode text is blocked until
+  -- the bridge answers, and the bridge only answers once woken (2026-12-03)
   P.armedNow = armedEff(s)
   local inav = s.fc == "INAV/BF" and ILIST ~= nil
-  if not inav and s.link == "CRSF" and T.crsfPush and os.clock() - (MV.hbAt or -10) >= 2 then
+  if not inav and not quietAt and s.link == "CRSF" and T.crsfPush and os.clock() - (MV.hbAt or -10) >= 2 then
     MV.hbAt = os.clock()
     local p = mavPacket(0, { 0, 0, 0, 0, 6, 8, 0, 0, 3 })   -- type GCS, autopilot invalid, MAVLink 3
     local e = { 0x66, 0, #p }
     for k = 1, #p do e[k + 3] = p[k] end
     pcall(T.crsfPush, 0x81, e)
   end
+  if blocked(s) then
+    if pend or #out > 0 then out, pend = {}, nil end
+    return
+  end
+  -- mLRS with Tx Ser Port = cbridge: MAVLink through the bridge (any ArduPilot)
+  MV.usedAt = os.clock()
+  if link == "MAVLINK" then T.mavUsedAt = MV.usedAt end   -- mLRS only: telem.lua reads more bridge frames per update while this is recent
   local want = s.link
   if want == "CRSF" and T.bridgeAt and os.clock() - T.bridgeAt < 3 then want = "MAVLINK" end
   if inav then want = "MSP" end
@@ -1497,16 +1949,73 @@ local function service(s, pageOpen)
       IN.state, IN.meta, IN.profile, IN.plat = "variant", {}, nil, nil
     end
     link = want
-    mvSt, mvSkip, MV.found = 0, 0, false
+    mvSt, mvSkip, MV.found, MV.ap, MV.vtype, MV.waitAt, MV.idleAt = 0, 0, false, nil, nil, os.clock(), nil
     out, pend = {}, nil
     answered, silent, quietAt = false, 0, nil
     if not openSensors() then link = nil return end
   end
   poll()
   local now = os.clock()
+  if link == "MSP" and (IN.variant == "INAV" or (IN.variant == "BTFL" and BFX.mod)) then
+    local bf = IN.variant == "BTFL"
+    local l = P.UL.get(bf and "bf" or "inav", bf and BFX.mod.rows or ILIST)
+    if not l then return end
+    if LIST ~= l and (l.user or LIST.user) then
+      LIST, vals, vbytes, edit = l, {}, {}, nil
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      rebuild()
+      P.UL.say(l)
+    end
+  end
   if #out > 0 then
     pushOne()
     if #out == 0 and pend then pend.at = now end
+    return
+  end
+  if link == "MAVLINK" then
+    -- the bridge: ask nothing before the aircraft's HEARTBEAT says ArduPilot or PX4 (else a PX4
+    -- would be asked for ArduPlane names and every row end up n/a); 5 s at most, then ArduPilot
+    if not MV.found and now - (MV.waitAt or now) < 5 then return end
+    local kind = MV.ap == 12 and P.PX.kind(MV.vtype) or nil
+    local want = kind and P.PX.L[kind] or nil
+    if MV.ap == 12 and not want then return end   -- blocked() says why (and loads the list)
+    if want and LIST ~= want then
+      LIST = want
+      -- PX4 has no Q_ENABLE (ArduPilot's quadplane switch): never asked, no Q rows
+      vals, vbytes, qOn, edit, P.PX.TYPE = {}, {}, false, nil, {}
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      out, pend = {}, nil
+      rebuild()
+      return
+    end
+  end
+  if pageOpen and link ~= "MSP" and not (link == "MAVLINK" and MV.ap == 12) then
+    local want = P.AV.want(s)
+    if not want then return end
+    if LIST ~= want then
+      LIST = want
+      -- only the plane list has Q_ rows: Q_ENABLE is asked for it alone
+      vals, vbytes, edit = {}, {}, nil
+      if want == APLIST or want.plane then qOn = nil else qOn = false end
+      P.UL.say(want)
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      out, pend = {}, nil
+      rebuild()
+      return
+    end
+  end
+  if pend and pend.m == "toolap" then
+    if not pend.at then pend.at = now end
+    if now - pend.at < (pend.a.wait or SET_TIMEOUT) + slowness() then return end
+    local a = pend.a
+    pend = nil
+    if a.k == "reboot" then P.TL.done(a.ok, "ok") else P.TL.done(a.label .. ": no answer", "bad") end
+    return
+  end
+  if link ~= "MSP" and P.TL.q and not pend and (link ~= "MAVLINK" or MV.found) then
+    local a = P.TL.q
+    P.TL.q, pend = nil, { m = "toolap", a = a }
+    P.TL.sendAp(a)
     return
   end
   if link == "MSP" then
@@ -1516,9 +2025,13 @@ local function service(s, pageOpen)
       if now - pend.at < READ_TIMEOUT + slowness() then return end
       pend.tries = pend.tries + 1
       if pend.tries >= 3 then
-        local m = pend.m
+        local m, a = pend.m, pend.a
         pend = nil
-        if m == "store" then
+        if m == "tool" and a.hook then
+          a.hook(nil, "timeout")
+        elseif m == "tool" then
+          P.TL.done(a.label .. ": no answer", "bad")
+        elseif m == "store" then
           IN.stored, IN.storeHold = "fail", now + 10
           if edit then phase, phaseCol = "Saved, NOT stored yet (no answer): trying again", "warn" end
         else
@@ -1541,6 +2054,12 @@ local function service(s, pageOpen)
         IN.statusAt = now
         pend = { m = "status", tries = 0 }
         mspSend(IN.variant == "BTFL" and BFX.STATUS_EX or MSP2_INAV_STATUS)
+        return
+      end
+      if P.TL.q then
+        local a = P.TL.q
+        P.TL.q, pend = nil, { m = "tool", tries = 0, a = a }
+        mspSend(a.cmd, a.pl)
         return
       end
       -- stored only when INAV said "disarmed" within the last 3 s (and the radio agrees)
@@ -1600,12 +2119,13 @@ local function service(s, pageOpen)
     if not pend.set and failedText(s, name) then
       answered, silent = true, 0
       vals[name], pend, naAt[name] = false, nil, os.clock()
+      P.DG.t0[name] = nil
       if name == "Q_ENABLE" then qOn = false rebuild() end
       return
     end
     -- ELRS / Crossfire: the request waits for an uplink slot and the answer for a telemetry slot
     local slow = slowness()
-    if now - pend.at < (pend.set and SET_TIMEOUT or READ_TIMEOUT) + slow then return end
+    if now - pend.at < ((link == "MAVLINK" and not pend.set) and P.DG.wait() or (pend.set and SET_TIMEOUT or READ_TIMEOUT) + slow) then return end
     if pend.set then
       -- mLRS: ArduPilot saves at once but sends its answer only when the link has room, so it
       -- can be lost on a full link: read the value back instead (a read is safe to repeat)
@@ -1636,9 +2156,11 @@ local function service(s, pageOpen)
         return
       end
       vals[name], pend, naAt[name] = false, nil, os.clock()
+      P.DG.na, P.DG.t0[name] = P.DG.na + 1, nil
       if name == "Q_ENABLE" then qOn = false rebuild() end
     else
       pend.at = nil
+      if link ~= "MSP" then P.DG.again, P.DG.k[name] = P.DG.again + 1, (P.DG.k[name] or 0) + 1 end
       if link == "MSP" then mspRepeat() else send(REQ_READ, nameBytes(name, {})) end
     end
     return
@@ -1663,13 +2185,15 @@ local function service(s, pageOpen)
       -- link has room, so piling up requests on a full mLRS link loses answers (X20S 2026-11-14).
       -- Its answer fills in whenever it comes; a lost one is asked again later.
       if link == "MAVLINK" then
-        local now2, extra, g = os.clock(), 0, curGroup()
+        local now2, extra, g, wt = os.clock(), 0, curGroup(), P.DG.wait()
         for _, rows in ipairs({ shown, vis }) do   -- rows on screen first, then the rest of the tab
           for _, r in ipairs(rows) do
             local nm = r[2]
             if extra >= (P.readAhead or 1) then break end
-            if r[1] == g and nm ~= n and vals[nm] == nil and now2 - (prefAt[nm] or -10) >= 4 then
+            if r[1] == g and nm ~= n and vals[nm] == nil and now2 - (prefAt[nm] or -10) >= wt then
               prefAt[nm] = now2
+              if not P.DG.t0[nm] then P.DG.t0[nm], P.DG.k[nm] = now2, 0 end
+              P.DG.k[nm] = (P.DG.k[nm] or 0) + 1
               send(REQ_READ, nameBytes(nm, {}))
               extra = extra + 1
             end
@@ -1679,11 +2203,14 @@ local function service(s, pageOpen)
       return
     end
   end
-  if link ~= "MSP" then missionNext(s, now) end
+  if link ~= "MSP" and missionNext(s, now) then return end
+  -- nothing to ask or send: the bridge's stream needn't be parsed (P.onMavEnv) until something is
+  if link == "MAVLINK" and MV.found and not pend and #out == 0 and not saveReq then MV.idleAt = MV.idleAt or os.clock() end
 end
 
 function P.wakeup(s) service(s, true) end          -- PARAMS page open
 function P.missionWakeup(s) service(s, false) end  -- any other page: mission download only
+function P.toolsWakeup(s) P.TL.tick() service(s, false) end   -- TOOLS page: commands, no rows read
 
 -- ---------------------------------------------------------------- editing
 local function flash(t, c) status, statusCol, msgAt = t, c, os.clock() end
@@ -1731,7 +2258,17 @@ local function nudge(d)
   if r[5] == -1 then
     if d < 0 and draft <= 0 then v = -1 elseif d > 0 and draft < 0 then v = 0 end
   end
-  if r[5] then v = math.max(r[5], math.min(r[6], v)) end
+  if r.ov then
+    -- PX4 options: the next value that has a name (1, 2, 3, 5, 6: never 4)
+    local i = 0
+    for k, o in ipairs(r.ov) do if o <= draft + 1e-6 then i = k end end
+    local exact = i > 0 and math.abs(r.ov[i] - draft) < 1e-6
+    local j = d > 0 and i + 1 or (exact and i - 1 or i)
+    v = r.ov[math.max(1, math.min(#r.ov, j))]
+  end
+  -- (a row may have a minimum or a maximum only: PX4 rows, a pilot's list)
+  if r[5] then v = math.max(r[5], v) end
+  if r[6] then v = math.min(r[6], v) end
   draft = v
   phase = ""
 end
@@ -1836,7 +2373,10 @@ local function drawEditor(W, H, y0, y1, s, ctx)
     local _, vh = lcd.getTextSize("0")
     local top0 = by + th + 8
     -- range + previous value in the mid font: one line when it fits, else two
-    local range = r.free and ("step " .. tostring(r[7]) .. ", range checked by ArduPilot")
+    local range = (r.free and r.px4) and ("step " .. tostring(r[7]) .. (r[5] and (", min " .. fmtNum(r, r[5])) or "")
+        .. (r[6] and (", max " .. fmtNum(r, r[6])) or "") .. ((r[5] and r[6]) and "" or ", PX4 checks no range"))
+      or r.free and ("step " .. tostring(r[7]) .. ", range checked by " .. (link == "MSP" and "the flight controller" or "ArduPilot"))
+      or r.ov and ("option " .. floor(draft + 0.5) .. " (" .. #r.ov .. " choices)")
       or r[9] and ("option " .. floor(draft + 0.5) .. " of 0-" .. floor(r[6]))
       or string.format("%s to %s, step %s", fmtNum(r, r[5]), fmtNum(r, r[6]), tostring(r[7]))
     local was = "was " .. fmtNum(r, editBase)
@@ -2215,6 +2755,7 @@ end
 function P.editing() return edit ~= nil end
 function P.phase() return phase end
 function P.valueOf(name) return vals[name] end   -- test harness
+function P._blocked(s) return blocked(s) end   -- test harness
 function P._draft() return draft, editBase, edit and edit[2] end
 function P._tab() return curGroup() end   -- test harness
 function P._list() return LIST end   -- test harness
@@ -2239,19 +2780,28 @@ function P.missionDebug()
   if MS.state == "done" then return string.format("mission: %d items", #MS.items) end
   return "mission: " .. MS.state
 end
+-- parameter answer times for the sensor check page (ArduPilot links): from the first ask of a row
+-- to its value, the asks repeated after a timeout, and the rows given up as n/a
+P.DG = { t0 = {}, k = {}, n = 0, sum = 0, max = 0, last = 0, again = 0, na = 0, ew = nil, sq = nil, got = 0, lost = 0 }
+-- mLRS: how long to wait for a row's answer before asking again: 3x the answer time measured so
+-- far, 2 - 8 s (until the first answer: 3.5 s, as before)
+function P.DG.wait()
+  local e = P.DG.ew
+  if not e then return READ_TIMEOUT + 2 end
+  return math.min(8, math.max(2, 3 * e))
+end
+function P.answerDiag()
+  local D = P.DG
+  if D.n == 0 and D.again == 0 then return nil end
+  local lost = (D.got + D.lost > 0) and string.format("  lost %d%%", math.floor(100 * D.lost / (D.got + D.lost) + 0.5)) or ""
+  return string.format("Answers %d  avg %.1f  max %.1f  last %.1f s  again %d  n/a %d  wait %.1f s",
+    D.n, D.n > 0 and D.sum / D.n or 0, D.max, D.last, D.again, D.na, D.wait()) .. lost
+end
 function P.debug()
   local md = P.missionDebug()
   return P.debugCore() .. (md and ("  " .. md) or "")
 end
 function P.debugCore()
-  local X = P.extra
-  if X.file then
-    return string.format("Params: %s%s tx %d rx %d bad %d  %s%s  params.txt +%d skipped %d%s", (link == "MSP" and BR.path) and ("MSP " .. BR.path) or tostring(link or "-"),
-      (T and ((T.bridgeN or 0) > 0 or T.bridgeInfo)) and (" bridge " .. (T.bridgeN or 0) .. (T.bridgeInfo and (" (" .. T.bridgeInfo .. ")") or "")) or "",
-      P.stats.tx, P.stats.rx, P.stats.bad, pendName(), quietAt and "  NO ANSWER" or "",
-      X.added, X.skipped,
-      X.badLine and (" (line " .. X.badLine .. ")") or "")
-  end
   return string.format("Params: %s%s tx %d rx %d bad %d  %s%s", (link == "MSP" and BR.path) and ("MSP " .. BR.path) or tostring(link or "-"),
     (T and ((T.bridgeN or 0) > 0 or T.bridgeInfo)) and (" bridge " .. (T.bridgeN or 0) .. (T.bridgeInfo and (" (" .. T.bridgeInfo .. ")") or "")) or "", P.stats.tx, P.stats.rx,
     P.stats.bad, pendName(), quietAt and "  NO ANSWER" or "")

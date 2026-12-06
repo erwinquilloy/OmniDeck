@@ -1,10 +1,72 @@
-OmniDeck 1.0.0 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
-One telemetry display for ArduPilot, INAV and Betaflight.
-Avionics + moving map telemetry widget for ArduPilot, INAV and Betaflight.
+OmniDeck 1.0.1 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+One telemetry display for ArduPilot, PX4, INAV and Betaflight.
+Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
+
+WHAT'S NEW IN 1.0.1 (after 1.0.0)
+- Messages: a repeating set of messages now groups too. ArduPilot repeats its
+  PreArm checks in a cycle (compass, GPS, battery ...): each one stays one line with a count, e.g.
+  "PreArm: GPS 1: Bad fix (x14)", moved to the bottom when it comes again, instead of filling the
+  page. A message seen again within the last 10 lines or 2 minutes joins its line; later it gets a
+  new one.
+- Map tiles on zoom: the map no longer goes blank and fills in tile by tile
+  after + / - or the wheel. The tiles of the last zoom stay on screen, stretched, until the new
+  zoom's tiles have loaded, and zooming back to it is instant (no reading from the SD card).
+- NEW TOOLS page. Turn it on in OmniDeck Setup: "Tools page" = On (Off by
+  default). One tap does what a stick command or a ground station button does. OmniDeck finds
+  the flight controller by itself and shows its buttons:
+  INAV: calibrate Acc / Mag, profile 1-3, battery profile 1-3, Save, Reboot.
+  Betaflight: calibrate Acc / Mag, PID profile 1-4, rate profile 1-4, Acc trim (pitch / roll,
+  one step a tap, as the stick trims), Save, Reboot. Profile and trim changes are saved after
+  the disarm.
+  ArduPilot: Level, Accel (simple, model level), Gyro, Baro / airspeed zero, Compass with the
+  nose pointing north (needs a GPS fix), Reboot. Stock ArduPilot over S.Port / F.Port: only
+  Baro and Reboot. Stratos firmware 2.3.1 or later: all of them, over S.Port / F.Port and
+  ELRS / Crossfire. mLRS (cbridge): all of them on any ArduPilot.
+  Reboot and Compass ask for a second tap. Every button is locked while armed.
+  Once a reboot has gone out, the page closes to the main page (a refused one stays, with the reason).
+  Calibrations show their progress (INAV, Betaflight). INAV Acc takes 6 sides, one tap each,
+  starting level: the page counts them ("Acc 3/6 done. Next: nose down, left down, right down")
+  and says when INAV has saved it, or that it failed. INAV Mag counts the seconds of turning and
+  shows the new offsets once saved. Betaflight: "Acc calibrated and saved"; Mag says saved, or
+  "no movement within 15 s, nothing saved". Mag says so when there is no compass.
+  The page comes right before PARAMS, so BACK on PARAMS goes to the main page.
+- mLRS on MAVLink with INAV or Betaflight: no longer taken for ArduPilot.
+  With mLRS Tx Ser Port = cbridge, OmniDeck reads the flight controller's heartbeat: Betaflight
+  modes get their own names (Acro, Angle, Horizon, Alt Hold, Pos Hold, Rescue...), and the Tools
+  and PARAMS pages say they don't work over MAVLink. Without cbridge it can't tell, as before.
+- PARAMS: OmniDeck Setup "Params page" is now Off / Auto / User. Auto (was On) shows the built-in
+  list for the flight controller and vehicle. User shows YOUR list from params.txt instead - only
+  the rows you put there, for people who want fewer. params.txt has one part per flight controller
+  / vehicle, each starting with a line @plane, @copter, @rover, @px4_copter, @px4_plane, @inav or
+  @bf (rows before any @ line are the plane's). A vehicle with no rows in params.txt keeps its
+  built-in list (the PARAMS page says so). The zip's params.txt has a short list for each, its rows
+  off (#): take the # away from the ones you want. params_example.txt has every built-in list in
+  the same format, to copy rows from. After editing: leave the PARAMS page for 10 s and come back.
+  NOTE: Auto no longer adds params.txt's rows to the built-in list (1.0.0 did): set User instead.
+- PARAMS: built-in lists for ArduCopter (and helicopters) and Rover (and boats), picked from the
+  vehicle type ArduPilot sends. Planes and VTOLs keep the 1.0.0 list.
+- PARAMS for PX4 over mLRS (Tx Ser Port = cbridge): copter, plane and VTOL lists built in.
+- PX4 over mLRS: the flight mode with the names QGroundControl shows (Position, Hold, Mission,
+  Return ...). Needs mLRS Tx firmware from 2026-11-29 or later; with the official mLRS 1.5 the top
+  bar stays on STABILIZE / MANUAL. The voice says PX4's modes and messages (takeoff / landing
+  detected, battery levels, ground station lost, arming denied, ...).
+- PX4 on a plane: Position reads Cruise and Hold reads Orbit (as PX4 / QGroundControl name them).
+- PX4 Return shows where it goes, from PX4's RTL_TYPE (read over mLRS cbridge): Return Home (home
+  or closest rally), Return Land (mission landing or rally), Return Path (mission path), Return
+  Near (closest of home / landing / rally), Return Short (landing or reverse mission, fewer
+  waypoints), Return Rally, Return Batt. Plain "Return" without cbridge.
+- Rover and boats: their own flight mode names (HOLD showed "ACRO").
+- mLRS: parameters read and save much faster at 50 Hz. Sensor check page: what arrives over the
+  bridge, parameter answer times and packets lost. EdgeTX keeps only 256 bytes of telemetry for
+  Lua between two updates: if "lost" stays above a few %, lower ArduPilot's stream rates on the
+  mLRS port.
+- PARAMS: the big step buttons show their real jump (e.g. +500 on a 50 ms row).
+- UPDATING: copying the zip replaces your params.txt with the starter: keep a copy and put it
+  back.
 
 WHAT'S NEW IN 1.0.0 (after the 1.0.0f test build)
 - PARAMS page on the TX16S MK3: one tap on - / + changed the value by two steps and one tap on
@@ -194,9 +256,9 @@ WHAT'S NEW IN 0.4.0
   - Armed: view only. Setting "ArduPilot params: edit in flight" = "Gains and trim" lets the PID, Q PID and the
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
-- params.txt: your own rows, added to the built-in list (one file for all models). See
-  params_example.txt next to the widget for the rules; rename it to params.txt to use it.
-- Sensor check page: a "Params:" line (MAVlite frames sent / received / bad, params.txt rows).
+- params.txt: your own list (Params page = User; see above and the file's own notes).
+  UPDATING: copying the zip replaces your params.txt - keep a copy and put it back after copying.
+- Sensor check page: a "Params:" line (MAVlite frames sent / received / bad).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b)
 - Sensor check page: when the rows don't all fit (480x272 screens), they scroll under the header

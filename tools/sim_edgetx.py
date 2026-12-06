@@ -373,17 +373,19 @@ end
 class _RadioQueue(list):
     """The radio's Lua telemetry queue. OpenTX 2.3: one 256-byte FIFO (telemetry.h
     LUA_TELEMETRY_INPUT_FIFO_SIZE) holding 8-byte S.Port packets, or CRSF frames as length + command
-    + payload; a frame that doesn't fit is dropped (counted). EdgeTX: no limit modelled."""
+    + payload; a frame that doesn't fit is dropped (counted). EdgeTX has the same 256 bytes (2.9 to
+    main): modelled with OD_BRIDGE_RATE (the mLRS bridge load test), else no limit."""
     def __init__(self, crsf):
         super().__init__()
         self.crsf, self.dropped = crsf, 0
     def _size(self, item):
         return (len(item[1]) + 2) if self.crsf else 8
     def append(self, item):
-        if OTX and sum(self._size(i) for i in self) + self._size(item) > 255:
+        if (OTX or _FIFO256) and sum(self._size(i) for i in self) + self._size(item) > 255:
             self.dropped += 1
             return
         super().append(item)
+_FIFO256 = False   # True only while the bridge test (OD_BRIDGE_RATE) runs
 crsf_q, sport_q = _RadioQueue(True), _RadioQueue(False)
 streaming = [True]
 G.getRSSI = lambda: 90 if streaming[0] else 0
@@ -535,6 +537,7 @@ def frame(evt=0, touch=None, zone=None):
 # the radio updates the widget about every 50 ms; ArduPilot's passthrough brings
 # one full set of values (about three CRSF frames) every quarter second
 REFRESH_S, FEED_S = 0.05, 0.25
+pre_frame = []   # called before every refresh (the bridge load: frames arrive between updates)
 last_feed = [-1.0]
 def step(dt=0.1, n=1):
     for _ in range(n):
@@ -544,6 +547,7 @@ def step(dt=0.1, n=1):
             if sim_time[0] - last_feed[0] >= FEED_S - 1e-9:
                 last_feed[0] = sim_time[0]
                 feed()
+            for _h in pre_frame: _h()
             frame()
 
 UIm = None
@@ -881,6 +885,21 @@ def _ap_pump():
 G.sportTelemetryPush = _push
 assert wd.paramsPage == 0, 'params page off by default'
 wd.paramsPage = 1
+# OD_USER_LIST=1 (ArduPilot runs): "Params page" = User with params_example.txt as the pilot's
+# params.txt: its @plane part = the same 77 rows, through P.UL (split, then 4 lines an update), under
+# the real limit
+# OD_USER_LIST=sample: tools/list_samples/plane.txt instead (a short list, for the README's screens)
+_ULP = os.environ.get('OD_USER_LIST') in ('1', 'sample') and not NATIVE
+_ULN = 77
+if _ULP:
+    if os.environ.get('OD_USER_LIST') == 'sample':
+        _smp = os.path.join(HERE, 'list_samples', 'plane.txt')
+        _ap.p.update({'RTL_ALTITUDE': 100.0, 'FS_LONG_ACTN': 1.0, 'TKOFF_ALT': 50.0, 'TKOFF_THR_MAX': 100.0})   # (screen values)
+        shutil.copy(_smp, sd_path('/WIDGETS/OmniDeck/params.txt'))
+        _ULN = sum(1 for _l in open(_smp, encoding='utf-8') if _l.split('#')[0].strip() and not _l.strip().startswith(('[', '@')))
+    else:
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
+    wd.paramsPage = 2
 wd.page = 3 if not NATIVE else 2
 frame(G.EVT_VIRTUAL_ENTER)
 if NATIVE:
@@ -892,6 +911,7 @@ if NATIVE:
     _MLRS = os.environ.get('OD_MLRS_BRIDGE') == '1' and not SPORT
     _NOFEAT = os.environ.get('OD_BF_NOFEAT') == '1'   # Betaflight built without dyn notch / RPM filter
     _fi = FakeBF(api={'BF45': 46, 'BF2025': 47, 'BF2026': 48, 'BFOLD': 45}[_BF], bridge=_MLRS, nofeat=_NOFEAT) if _BF else FakeInav(bridge=_MLRS)
+    _fi.cal.clock = lambda: sim_time[0]
     _lst = lambda t: [int(t[k]) for k in range(1, len(t) + 1)] if not isinstance(t, (list, tuple)) else list(t)
     G.crossfireTelemetryPush = lambda cmd, data: _fi.crsf_push(int(cmd), _lst(data))
     G.sportTelemetryPush = lambda *a: _fi.sport_push(*[int(x) for x in a[:4]]) if len(a) >= 4 else True
@@ -1166,6 +1186,9 @@ else:
         _ap_pump(); step(0.05)
     _ap_pump(); frame()
     render('etx_params_%s.png' % tag, 6)
+    if os.environ.get('OD_USER_LIST') == 'sample':   # README screens only: the rest needs the built-in list
+        print('User list sample: screens drawn')
+        sys.exit(0)
     # two columns (Marcin 2026-11-15): the wheel on the tabs moves a highlight only
     for _ in range(_plist_pos('TECS_CLMB_MAX', False, _PL)[0]): frame(G.EVT_VIRTUAL_NEXT)
     for _ in range(10): _ap_pump(); step(0.05)
@@ -1492,6 +1515,24 @@ if SPORT and not NATIVE:
     step(0.2)
     assert UIm.MI.current()[1] != 'ardupilot', 'setting Off clears the downloaded mission'
     print('mission download Off: the downloaded mission leaves the map OK')
+if _ULP:
+    _findUL = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PRu = _findUL(UIm) or _findUL(widget_def)
+    assert _PRu is not None and _PRu._list().user is not None and len(_PRu._list()) == _ULN, ('the plane list from params.txt @plane', _ULN, _PRu and _PRu.phase())
+    print('User list: params.txt @plane (%d rows) shown for the plane' % _ULN)
 wd.paramsPage = 0
 G.sportTelemetryPush = lambda *a: True
 wd.page = 2
@@ -1504,7 +1545,10 @@ frame(G.EVT_TOUCH_BREAK, {'x': 100, 'y': 160})
 assert wd.page == 2, 'a drag is not a tap'
 # every order a tap may arrive in turns the page once, on the main and the map page: EdgeTX hands
 # one event per update, so a FIRST or a BREAK can be missing (MK3 2026-11-27: map taps did nothing)
-for _seq in (('FIRST', 'BREAK'), ('FIRST', 'TAP'), ('FIRST', 'BREAK', 'TAP'), ('BREAK', 'TAP'), ('TAP',)):
+# ('BREAK',) and ('SLIDE', 'BREAK'): the FIRST lost and no TAP (a press a little long or not quite
+# still) - the MK3 "tap twice" (user 2026-12-06)
+for _seq in (('FIRST', 'BREAK'), ('FIRST', 'TAP'), ('FIRST', 'BREAK', 'TAP'), ('BREAK', 'TAP'), ('TAP',),
+             ('BREAK',), ('SLIDE', 'BREAK'), ('SLIDE', 'BREAK', 'TAP')):
     for _p0 in (1, 2):
         wd.page = _p0
         step(0.6)
@@ -1521,6 +1565,19 @@ for _p0 in (1, 2):
     step(0.3)
     _want = 1 if (NATIVE and _p0 == 2) else _p0 + 1
     assert wd.page == _want, ('drag-like BREAK then TAP: one page', _p0, wd.page)
+    # the same without the TAP: no SLIDE came, so it is still a tap (MK3 user 2026-12-06)
+    wd.page = _p0
+    step(0.6)
+    frame(G.EVT_TOUCH_FIRST, {'x': 100, 'y': 100}); frame(G.EVT_TOUCH_BREAK, {'x': 100, 'y': 160})
+    step(0.3)
+    assert wd.page == _want, ('drag-like BREAK, no TAP: one page', _p0, wd.page)
+    # a real drag whose FIRST was lost: SLIDEs then the lift, no page
+    wd.page = _p0
+    step(0.6)
+    frame(G.EVT_TOUCH_SLIDE, {'x': 100, 'y': 100}); frame(G.EVT_TOUCH_SLIDE, {'x': 100, 'y': 160})
+    frame(G.EVT_TOUCH_BREAK, {'x': 100, 'y': 160})
+    step(0.3)
+    assert wd.page == _p0, ('a drag with its FIRST lost is not a tap', _p0, wd.page)
 print('tap orders FIRST/BREAK/TAP: one page each on main + map OK')
 step(0.4)   # 12.6 s above + 0.4 = whole telemetry feeds (0.25 s): later checks keep their timing
 
@@ -1540,6 +1597,60 @@ if not NATIVE:
     send_text('Mission: 1 WP', 6)
     step(0.2, 10)
     assert '/WIDGETS/OmniDeck/tones/info.wav' in played, 'message beep %s' % played
+    # repeats beep too (grouping raises the count only; user TX16S MK2 2026-12-06)
+    for txt in ('Mission: 2 WP', 'Mission: 1 WP', 'Mission: 1 WP'):
+        step(0.2, 15)
+        del played[:]
+        send_text(txt, 6)
+        step(0.2, 10)
+        assert '/WIDGETS/OmniDeck/tones/info.wav' in played, 'repeat beep (%s) %s' % (txt, played)
+    m = UIm.T.s.msgs
+    assert m[len(m)].text == 'Mission: 1 WP (x3)', 'grouped %s' % m[len(m)].text
+    # Betaflight 2026.6+ over ELRS MAVLink mode (tester 2026-12-06): "Arming disabled:" says BF
+    _m0 = st['mode']
+    st['mode'] = 0
+    send_text('Arming disabled: RXLOSS CALIB MSP', 5)   # (the sim's first chunk may be lost: still found)
+    step(0.2, 10)
+    _mm = UIm.T.s.msgs
+    assert UIm.T.s.mavFc == 'Betaflight' and UIm.T.s.mode == 'ACRO', ('BF from its arming text', UIm.T.s.mavFc, UIm.T.s.mode, [_mm[i].text for i in range(max(1, len(_mm) - 2), len(_mm) + 1)])
+    send_text('PreArm: Throttle too high', 2)
+    step(0.2, 10)
+    assert UIm.T.s.mavFc is None, ('an ArduPilot text undoes it', UIm.T.s.mavFc)
+    UIm.T.s.prearmAt = None
+    st['mode'] = _m0
+    step(0.2, 5)
+    print('Betaflight over ELRS MAVLink (EdgeTX): arming text -> BF OK')
+    _m0 = st['mode']
+    st['mode'] = 11
+    send_text('AIRCRAFT IS NOT LEVEL', 5)
+    step(0.2, 10)
+    assert UIm.T.s.mavFc == 'INAV' and UIm.T.s.mode == 'RTH', ('INAV from its OSD text', UIm.T.s.mavFc, UIm.T.s.mode)
+    send_text('PreArm: Throttle too high', 2)
+    step(0.2, 10)
+    assert UIm.T.s.mavFc is None, ('an ArduPilot text undoes INAV', UIm.T.s.mavFc)
+    UIm.T.s.prearmAt = None
+    st['mode'] = _m0
+    step(0.2, 5)
+    print('INAV over ELRS MAVLink (EdgeTX): OSD text -> INAV OK')
+    if not SPORT:
+        # INAV over mLRS without cbridge, no text: mLRS leaves the flight mode text empty for a
+        # non-ArduPilot autopilot -> INAV after 3 s; a mode text (ArduPilot) ends it
+        _m0 = st['mode']
+        st['mode'] = 5
+        native['FM'] = ''
+        step(0.2, 30)
+        assert UIm.T.s.mavFc == 'INAV' and UIm.T.s.mode == 'ANGLE', ('INAV from the empty mLRS mode text', UIm.T.s.mavFc, UIm.T.s.mode)
+        send_text('Arming disabled: RXLOSS CALIB', 5)
+        step(0.2, 10)
+        assert UIm.T.s.mavFc == 'Betaflight', ('Betaflight text beats the guess', UIm.T.s.mavFc)
+        UIm.T.s.mavFc, UIm.T.s.bfText = None, None
+        native['FM'] = 'FBWA'
+        step(0.2, 30)
+        assert UIm.T.s.mavFc is None and UIm.T.s.mode == 'FBWA', ('ArduPilot mode text: no guess', UIm.T.s.mavFc, UIm.T.s.mode)
+        native.pop('FM', None)
+        st['mode'] = _m0
+        step(0.2, 5)
+        print('INAV over mLRS without cbridge (EdgeTX): empty mode text -> INAV OK')
 
 # ArduPilot over ELRS, flight battery pulled on the bench (TX16S, 2026-11-03): passthrough stops
 # while the radio still reports RSSI and the native "FM" sensor keeps ArduPilot's last mode text.
@@ -1564,6 +1675,287 @@ if not NATIVE and not SPORT:
     st['armed'] = True
     step(0.2, 15)
 
+# PX4 over mLRS (mLRS issue #561): 0x5001 is always mode 0 (custom_mode + 1 = 1) and mLRS 1.5.01+
+# puts PX4's mode into the CRSF "FM" text. ArduPilot first: a mode change whose text arrives
+# before its 0x5001 must not read as PX4.
+if not NATIVE and not SPORT:
+    S = UIm.T.s
+    if 'FM' not in sensor_list: sensor_list.append('FM')
+    st['mode'] = 0; native['FM'] = 'MANU'; step(0.2, 15)
+    assert not S.px4 and S.mode == 'MANUAL', 'AP manual %s %s' % (S.px4, S.mode)
+    native['FM'] = 'FBWA'; step(0.2, 5)                  # text 1 s ahead of 0x5001
+    st['mode'] = 5; step(0.2, 5)
+    assert not S.px4 and S.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (S.px4, S.mode)
+    st['mode'] = 0; native['FM'] = 'POSI'; step(0.2, 15)
+    assert S.px4 and S.mode == ('Cruise' if S.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (S.px4, S.mode, S.frame)
+    native['FM'] = 'MISS'; step(0.2, 3)
+    assert S.mode == 'Mission', 'PX4 mission %s' % S.mode
+    native['FM'] = 'RTL '; step(0.2, 3)
+    assert S.mode == 'Return', 'PX4 return %s' % S.mode
+    st['armed'] = False; native['FM'] = 'LAND*'; step(0.2, 3)
+    assert S.mode == 'Land' and S.armed is False, 'PX4 land disarmed %s %s' % (S.mode, S.armed)
+    st['armed'] = True; st['mode'] = 5; native.pop('FM', None); step(0.2, 5)
+    assert not S.px4 and S.mode == 'FBWA', 'back to ArduPilot %s %s' % (S.px4, S.mode)
+    print('PX4 mode over mLRS OK')
+
+# ---- PX4 PARAMS over the mLRS bridge (OD_PX4=copter|plane|vtol): mLRS sends its passthrough (the
+# usual feed) plus the aircraft's MAVLink in 0x82 bridge frames; tools/fake_px4.py answers as PX4 1.17.
+# The whole widget runs under the CPU limit; the list loads a few lines per update.
+_PX4 = os.environ.get('OD_PX4', '')
+if _PX4 and not NATIVE and not SPORT:
+    from fake_px4 import FakePX4
+    _px = FakePX4({'copter': 2, 'plane': 1, 'vtol': 22}[_PX4])
+    _pl = lambda t: [int(t[k]) for k in range(1, len(t) + 1)] if not isinstance(t, (list, tuple)) else list(t)
+    _pxerr = []
+    def _pxpush(cmd=None, data=None):
+        if cmd is None: return True              # EdgeTX: no arguments = "ready to send?"
+        try:
+            if int(cmd) in (0x81, 0xAA): _px.from_radio(int(cmd), _pl(data))
+        except Exception as _e:
+            _pxerr.append(repr(_e)[:200]); raise
+        return True
+    G.crossfireTelemetryPush = _pxpush
+    st['mode'] = 0; native['FM'] = 'POSI*'      # PX4 Position, disarmed (the mLRS mode text)
+    _f0 = st.get('frame'); st['frame'] = {'copter': 2, 'plane': 1, 'vtol': 22}[_PX4]   # MAV_TYPE in the passthrough
+    _feed0 = feed
+    # OD_BRIDGE_RATE=4100: the aircraft streams that many bytes a second (filler messages the radio has
+    # no use for, as AHRS2 / GPS_RAW_INT ...), the link carries at most that, frames arrive before every
+    # update, and EdgeTX's 256-byte queue drops what doesn't fit (as on the radio)
+    _BR = float(os.environ.get('OD_BRIDGE_RATE', 0) or 0)
+    if _BR:
+        # OD_REFRESH_S=0.08: the radio updates the widget less often during the bridge test only
+        REFRESH_S = float(os.environ.get('OD_REFRESH_S', 0.05))
+        _FIFO256 = True
+        _px.bytes_per_tick = _BR * REFRESH_S
+        _brst = {'drop0': 0}
+        def _bridge_tick():
+            _before = len(_px.out)
+            _px.tick(sim_time[0])
+            _want = _BR * REFRESH_S - (len(_px.out) - _before)
+            if len(_px.out) < 4 * _BR * REFRESH_S:          # (the aircraft's own buffer: the rest is held back)
+                while _want > 0:
+                    _px.emit(_px.mv.named_value_float_encode(int(sim_time[0] * 1000), b'FILL', 1.0), lossy=False); _want -= 30
+            for _c, _f in _px.frames(): crsf_q.append((_c, _f))
+        pre_frame.append(_bridge_tick)
+        def feed(): _feed0()
+    else:
+        def feed():
+            _feed0()
+            _px.tick(sim_time[0])
+            for _c, _f in _px.frames(): crsf_q.append((_c, _f))
+    st['armed'] = False
+    step(0.2, 15)                 # the disarm opens the flight summary (sumAuto); then the PARAMS page
+    # OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt: its
+    # @px4_copter / @px4_plane parts (a VTOL reads both) through the text parser, 4 lines an update
+    _ULX = os.environ.get('OD_USER_LIST') == '1'
+    if _ULX:
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
+        wd.paramsPage = 2
+    if os.environ.get('OD_SHIFT'): step(float(os.environ['OD_SHIFT']))   # (the same run shifted in time: peaks vs timing)
+    wd.page = 6; frame()
+    _findPX = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PR = None
+    for _ in range(200):
+        step(0.1)
+        _PR = _PR or _findPX(UIm) or _findPX(widget_def)
+        if _PR is not None and _PR.mav.ap == 12 and _PR._list()[1][2] == {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4] and not _PR._blocked(UIm.T.s): break
+    assert _PR is not None, 'params module'
+    _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]
+    assert _PR.mav.ap == 12 and _PR._list()[1][2] == _first, ('PX4 list loaded', _PR.mav.ap, _PR._list()[1][2], _PR._blocked(UIm.T.s))
+    # fixed wing: Position reads "Cruise" (PX4 / QGroundControl's name for a plane)
+    _wantpos = 'Cruise' if _PX4 == 'plane' else 'Position'
+    assert UIm.T.s.mode == _wantpos, ('PX4 position mode name', _PX4, UIm.T.s.mode)
+    # Return: RTL_TYPE read through the bridge (telem.lua, PARAMS page or not): the top bar's name
+    _rt = int(_px.px['RTL_TYPE'][1])
+    native['FM'] = 'RTL *'
+    for _ in range(60):
+        step(0.1)
+        if UIm.T.s.rtlType is not None: break
+    assert UIm.T.s.mode == 'Return' and UIm.T.s.rtlType == _rt, ('PX4 return type', UIm.T.s.mode, UIm.T.s.rtlType, _rt)
+    _short = UIm.T.RTL_SHORT[_rt]
+    render('etx_px4_%s_return.png' % _PX4, 1)
+    print('PX4 Return: RTL_TYPE %d -> top bar "%s"' % (_rt, _short))
+    native['FM'] = 'POSI*'; step(1)
+    if _ULX:
+        _want_f = {'copter': 'params.txt @px4_copter', 'plane': 'params.txt @px4_plane', 'vtol': 'params.txt @px4_plane + params.txt @px4_copter'}[_PX4]
+        assert _PR.px4x.file == _want_f, ('the own PX4 lists', _PR.px4x.file)
+        print('User list: %s (%d rows) shown' % (_PR.px4x.file, len(_PR._list())))
+    render('etx_px4_%s_tabs.png' % _PX4, 6)
+    # every tab: open it, wait for its rows (the full widget, the real per-update limit)
+    _tabs, _ttimes = [], []
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        _t = _PR._hi()
+        if _t in _tabs: break
+        _tabs.append(_t)
+        frame(G.EVT_VIRTUAL_ENTER)
+        _rows = [_PR._list()[i][2] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][1] == _t]
+        _tt0 = sim_time[0]
+        for _ in range(400 if not _BR else 1200):
+            step(0.1)
+            if all(_PR.valueOf(n) is not None and (not _BR or _PR.valueOf(n) is not False) for n in _rows): break
+        _ttimes.append(round(sim_time[0] - _tt0, 1))
+        assert all(_PR.valueOf(n) is not None for n in _rows), ('tab read', _t, [n for n in _rows if _PR.valueOf(n) is None], _PR.debug(), _PR.debugCore(), 'state', _PR._state(), 'page', wd.page, 'hi', _PR._hi(), 'focus', _PR._focus(), 'frames_in', _px.frames_in, 'err', _pxerr[:3], 'sets', _px.sets, 'stats', _PR.stats.tx, _PR.stats.rx, _PR.stats.bad, 'q', len(crsf_q))
+        _bad = [n for n in _rows if abs(_PR.valueOf(n) - _px.px[n][1]) > 1e-4 * max(1, abs(_px.px[n][1]))]
+        assert not _bad, ('values as PX4 has them', _t, _bad, _ttimes, _PR.answerDiag(), 'edgetx drop', crsf_q.dropped, 'crc bad', _PR.stats.bad, 'rx', _PR.stats.rx, _PR.debugCore())
+        if len(_tabs) == 1: render('etx_px4_%s_rows.png' % _PX4, 6)
+        frame(G.EVT_VIRTUAL_EXIT)
+        frame(G.EVT_VIRTUAL_NEXT)
+    # editors: an option row (gaps), a one-sided range, a ranged number; each drawn, then closed
+    def _editor(name, png):
+        for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+        wd.page = 6; frame()
+        _tab = next(_PR._list()[i][1] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][2] == name)
+        for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+        for _ in range(20):
+            if _PR._hi() == _tab: break
+            frame(G.EVT_VIRTUAL_NEXT)
+        frame(G.EVT_VIRTUAL_ENTER)
+        for _ in range(60):
+            if _PR._row() == name: break
+            frame(G.EVT_VIRTUAL_NEXT)
+        frame(G.EVT_VIRTUAL_ENTER); step(0.5)
+        assert _PR.editing(), ('editor open', name)
+        render(png, 6)
+        frame(G.EVT_VIRTUAL_EXIT); frame(G.EVT_VIRTUAL_EXIT)
+    _editor('NAV_RCL_ACT', 'etx_px4_%s_edit_option.png' % _PX4)
+    _editor('RTL_RETURN_ALT', 'etx_px4_%s_edit_minonly.png' % _PX4)
+    _editor('BAT_LOW_THR', 'etx_px4_%s_edit_range.png' % _PX4)
+    # a save through the whole widget: NAV_RCL_ACT 2 -> 3, INT32 to the aircraft
+    _px.px['NAV_RCL_ACT'] = (6, 2)
+    for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+    _tab = next(_PR._list()[i][1] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][2] == 'NAV_RCL_ACT')
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        if _PR._hi() == _tab: break
+        frame(G.EVT_VIRTUAL_NEXT)
+    frame(G.EVT_VIRTUAL_ENTER)
+    for _ in range(60):
+        if _PR._row() == 'NAV_RCL_ACT': break
+        frame(G.EVT_VIRTUAL_NEXT)
+    step(2)
+    frame(G.EVT_VIRTUAL_ENTER); step(0.5); frame(G.EVT_VIRTUAL_NEXT); frame(G.EVT_VIRTUAL_ENTER)
+    for _ in range(60):
+        step(0.1)
+        if _PR.phase() == 'Saved and verified': break
+    assert _px.px['NAV_RCL_ACT'] == (6, 3) and not _px.refused and _PR.phase() == 'Saved and verified', (_px.px['NAV_RCL_ACT'], _px.refused, _PR.phase())
+    render('etx_px4_%s_saved.png' % _PX4, 6)
+    frame(G.EVT_VIRTUAL_EXIT); frame(G.EVT_VIRTUAL_EXIT)
+    print('PX4 %s PARAMS over mLRS (whole widget): %d tabs read, option save INT32 OK' % (_PX4, len(_tabs)))
+    if _BR:
+        _ed = G.OD_ENV.OD_ENVDROP() if G.OD_ENV and G.OD_ENV.OD_ENVDROP else '?'
+        print('  bridge %d B/s, update every %d ms: tab read times %s s (total %.1f s); EdgeTX queue dropped %d frames, OmniDeck queue dropped %s; %s; crc bad %d' % (
+            _BR, REFRESH_S * 1000, _ttimes, sum(_ttimes), crsf_q.dropped, _ed, _PR.answerDiag(), _PR.stats.bad))
+        pre_frame.remove(_bridge_tick)
+        REFRESH_S, _FIFO256 = 0.05, False   # the rest of the run as without the test
+    feed = _feed0
+    G.crossfireTelemetryPush = lambda cmd, data: True
+    st['armed'] = True
+    wd.page = 1; step(0.2, 5)
+
+# ---- ArduCopter / Rover PARAMS (OD_AP_VEHICLE=copter|heli|rover|boat, with --sport): the MAV_TYPE in
+# the passthrough changes, the page loads cplist.lua / rplist.lua (the file in one update, params.txt
+# in the next) and reads every tab: the whole widget, under the real per-update limit.
+_APV = os.environ.get('OD_AP_VEHICLE', '')
+if _APV and SPORT and not NATIVE:
+    import re as _re
+    _vt = {'copter': 2, 'heli': 4, 'rover': 10, 'boat': 11}[_APV]
+    _lf = 'rplist.lua' if _vt in (10, 11) else 'cplist.lua'
+    _src = open(os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck', _lf), encoding='utf-8').read()
+    _rows = _re.findall(r'^  \{ "[^"]+", "([A-Z0-9_]+)", "[^"]*", "[^"]*", (-?[0-9.]+), (-?[0-9.]+)', _src, _re.M)
+    _absent = 'ACRO_RP_RATE' if _vt not in (10, 11) else 'WP_PIVOT_ANGLE'
+    for _n, _mn, _mx in _rows:
+        _ap.p.pop(_n, None)
+        if _n != _absent: _ap.p[_n] = (float(_mn) + float(_mx)) / 2 if _n != 'ARMING_SKIPCHK' else 0.0
+    G.sportTelemetryPush = _push
+    def _apstep(dt=0.1, n=1):
+        for _ in range(n):
+            _ap_pump(); step(dt)
+    st['armed'] = False
+    _apstep(0.2, 15)
+    st['frame'] = _vt
+    _apstep(0.2, 10)
+    assert UIm.T.s.frame == _vt, ('MAV_TYPE in the telemetry', UIm.T.s.frame)
+    # the mode name follows the vehicle: Rover 4.7.3 numbers for a rover / boat (4 = HOLD, 12 = SMART RTL)
+    _m0 = st.get('mode')
+    st['mode'] = 4; _apstep(0.2, 10)
+    _want_m = 'HOLD' if _vt in (10, 11) else 'GUIDED'
+    assert UIm.T.s.mode == _want_m, ('mode 4 name', _APV, UIm.T.s.mode, _want_m)
+    st['mode'] = _m0 if _m0 is not None else 0; _apstep(0.2, 5)
+    print('mode 4 shows %s for %s' % (_want_m, _APV))
+    # OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt: its
+    # @copter / @rover part (split, then 4 lines an update) = the same rows, through P.UL
+    _UL = os.environ.get('OD_USER_LIST') == '1'
+    if _UL:
+        _key = 'rover' if _vt in (10, 11) else 'copter'
+        shutil.copy(sd_path('/WIDGETS/OmniDeck/params_example.txt'), sd_path('/WIDGETS/OmniDeck/params.txt'))
+        wd.paramsPage = 2
+    wd.page = 6; frame()
+    _findAV = L.eval('''function(fs)
+      local seen = {}
+      local function find(f, d)
+        if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+        seen[f] = true
+        for i = 1, 300 do
+          local n, v = debug.getupvalue(f, i)
+          if n == nil then break end
+          if n == "PR" and type(v) == "table" then return v end
+          local r = find(v, d + 1) if r then return r end
+        end
+      end
+      for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+    end''')
+    _PR = None
+    _first = _rows[0][0]
+    for _ in range(200):
+        _apstep(0.1)
+        _PR = _PR or _findAV(UIm) or _findAV(widget_def)
+        if _PR is not None and _PR._list()[1][2] == _first and not _PR._blocked(UIm.T.s): break
+    assert _PR is not None and _PR._list()[1][2] == _first, ('%s list loaded' % _APV, _PR and _PR._list()[1][2], _PR and _PR._blocked(UIm.T.s))
+    if _UL:
+        assert _PR._list().user is not None and _PR.phase() == 'Your list: params.txt @%s' % _key, ('the own list', _PR.phase())
+        print('User list: params.txt @%s (%d rows) shown' % (_key, len(_PR._list())))
+    render('etx_ap_%s_tabs.png' % _APV, 6)
+    _tabs = []
+    for _ in range(20): frame(G.EVT_VIRTUAL_PREV)
+    for _ in range(20):
+        _t = _PR._hi()
+        if _t in _tabs: break
+        _tabs.append(_t)
+        frame(G.EVT_VIRTUAL_ENTER)
+        _tr = [_PR._list()[i][2] for i in range(1, len(_PR._list()) + 1) if _PR._list()[i][1] == _t]
+        for _ in range(600):
+            _apstep(0.1)
+            if all(_PR.valueOf(n) is not None for n in _tr): break
+        assert all(_PR.valueOf(n) is not None for n in _tr), ('tab read', _APV, _t, [n for n in _tr if _PR.valueOf(n) is None], _PR.debug())
+        _bad = [n for n in _tr if (_PR.valueOf(n) is False) != (n not in _ap.p)
+                or (n in _ap.p and abs(_PR.valueOf(n) - _ap.p[n]) > 1e-4 * max(1, abs(_ap.p[n])))]
+        assert not _bad, ('values as ArduPilot has them', _t, _bad)
+        if len(_tabs) == 1: render('etx_ap_%s_rows.png' % _APV, 6)
+        frame(G.EVT_VIRTUAL_EXIT)
+        frame(G.EVT_VIRTUAL_NEXT)
+    _want = {'copter': 7, 'heli': 7, 'rover': 7, 'boat': 7}[_APV]
+    assert len(_tabs) >= _want, ('tabs', _tabs)
+    print('ArduPilot %s PARAMS (whole widget, S.Port): %s, %d tabs read, %s n/a' % (_APV, _lf, len(_tabs), _absent))
+    for _ in range(3): frame(G.EVT_VIRTUAL_EXIT) if _PR.editing() or _PR._focus() == 'rows' else None
+    st['frame'] = 1
+    st['armed'] = True
+    wd.page = 1; _apstep(0.2, 5)
+
+
 # ArduPilot over ELRS sends no 0x0800 in passthrough, only the native CRSF GPS frame: the
 # position must follow the "GPS" sensor (X20 + ELRS 2026-11-08: map kept the saved position)
 if not NATIVE and not SPORT:
@@ -1575,10 +1967,12 @@ if not NATIVE and not SPORT:
         st['lat'], st['lon'] = project(keep_pos[0], keep_pos[1], 30 * (k + 1), 70)
         native['GPS'] = {'lat': st['lat'], 'lon': st['lon']}
         step(0.2)
+    step(0.3)   # the link sensors (and this GPS) are read 5 times a second: the last read may be 0.25 s old
     S = UIm.T.s
     assert S.fc == 'ArduPilot', 'still passthrough: %s' % S.fc
     assert abs(S.lat - st['lat']) < 1e-4 and abs(S.lon - st['lon']) < 1e-4, \
-        'native CRSF position followed (%s, %s) vs (%s, %s)' % (S.lat, S.lon, st['lat'], st['lon'])
+        'native CRSF position followed (%s, %s) vs (%s, %s)' % (S.lat, S.lon, st['lat'], st['lon']) + ' posAt age %s nativePosAt age %s lastPt age %s q %d lq %s link %s px4 %s' % (
+            sim_time[0] - (S.posAt or -99), sim_time[0] - (S.nativePosAt or -99), sim_time[0] - (S.lastPt or -99), len(crsf_q), S.lq, S.link, S.px4)
     # passthrough pausing past 3 s with the link up (ArduPilot slows it to every 3 s on TBS at low
     # rates, AP_CRSF_Telem): the GPS sensor keeps the position moving (test42)
     def packets(s, _p=real_packets): return []
@@ -1587,6 +1981,7 @@ if not NATIVE and not SPORT:
         st['lat'], st['lon'] = project(keep2[0], keep2[1], 30 * (k + 1), 160)
         native['GPS'] = {'lat': st['lat'], 'lon': st['lon']}
         step(0.2)
+    step(0.3)   # (as above)
     S = UIm.T.s
     assert S.fc == 'ArduPilot' and abs(S.lat - st['lat']) < 1e-4, 'passthrough gap: position followed (%s vs %s, %s)' % (S.lat, st['lat'], S.fc)
     print('AP CRSF passthrough gap OK')
@@ -1714,6 +2109,189 @@ if NATIVE and not SPORT:
     step(0.2, 30)
     print('Betaflight GPS altitude OK')
 
+# ---- message grouping (1.0.1h): a repeating cycle of PreArm messages stays one line each, with a count
+def _grp_check(T, where):
+    m = T.s.msgs
+    n0 = len(m)
+    cyc = ['PreArm: Compass not calibrated', 'PreArm: GPS 1: Bad fix', 'PreArm: Battery 1 below minimum arming voltage']
+    for _ in range(5):
+        for t in cyc: T.pushMsg(t, 2)
+    got = [m[i].text for i in range(n0 + 1, len(m) + 1)]
+    assert got == [t + ' (x5)' for t in cyc], ('PreArm cycle grouped', where, got)
+    T.pushMsg('Flight mode changed', 6)
+    T.pushMsg(cyc[0], 2)
+    got = [m[i].text for i in range(n0 + 1, len(m) + 1)]
+    assert got[-1] == cyc[0] + ' (x6)' and got[-2] == 'Flight mode changed' and len(got) == 4, ('match moves to the bottom', where, got)
+    print('message grouping (%s): 3-message PreArm cycle x5 -> 3 lines, a repeat moves to the bottom OK' % where)
+_grp_check(UIm.T, 'EdgeTX %s' % tag)
+if not os.environ.get('OD_PX4'):   # (the PX4 bridge runs have a real HEARTBEAT stream)
+    import hbcheck; hbcheck.check(L, UIm.T, 'EdgeTX %s' % tag)
+
+# ---- TOOLS page (7, 1.0.1h): one-tap commands for the detected flight controller (tools.lua over
+# the PARAMS module's link). INAV / Betaflight (--native, OD_FC=BF..) over MSP; ArduPilot over
+# S.Port MAVlite (Stratos with the calibrations, then stock). Every update stays under the limit.
+_findTOg = L.eval('''function(fs)
+  local seen = {}
+  local function find(f, d)
+    if type(f) ~= "function" or seen[f] or d > 5 then return nil end
+    seen[f] = true
+    for i = 1, 300 do
+      local n, v = debug.getupvalue(f, i)
+      if n == nil then break end
+      if n == "TO" and type(v) == "table" then return v end
+      local r = find(v, d + 1) if r then return r end
+    end
+  end
+  for _, f in pairs(fs) do local r = find(f, 0) if r then return r end end
+end''')
+if not OTX:
+    assert wd.toolsPage == 0, 'tools page off by default'
+    st['armed'] = False
+    for _ in range(40): step(0.05)   # the disarm reaches the widget (the flight summary opens)
+    wd.page = 1
+    _seen = set()
+    for _ in range(10):
+        frame(G.EVT_VIRTUAL_ENTER); _seen.add(int(wd.page))
+    assert 7 not in _seen, ('tools page out of the cycle while Off', _seen)
+    _tools_ap = SPORT and not NATIVE
+    if NATIVE:
+        _fi.armed = False
+        G.crossfireTelemetryPush = lambda cmd, data: _fi.crsf_push(int(cmd), _lst(data))
+        G.sportTelemetryPush = lambda *a: _fi.sport_push(*[int(x) for x in a[:4]]) if len(a) >= 4 else True
+        _tpump = _ipump
+    else:
+        _ap.armed, _ap.tools, _ap.cmds, _ap.reboots = False, True, [], 0
+        G.sportTelemetryPush = _push
+        def _tpump(n=1, dt=0.05):
+            for _ in range(n): _ap_pump(); step(dt)
+    wd.toolsPage = 1
+    for _ in range(10):
+        frame(G.EVT_VIRTUAL_ENTER)
+        if wd.page == 7: break
+    assert wd.page == 7, ('tools page in the cycle when On', wd.page)
+    # order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
+    wd.paramsPage = 1
+    frame(G.EVT_VIRTUAL_EXIT)
+    assert wd.page == 6, ('TOOLS -> PARAMS', wd.page)
+    for _ in range(3): _tpump(1)
+    for _ in range(2):   # a row open: RTN goes to the tab column first
+        frame(G.EVT_VIRTUAL_EXIT)
+        if wd.page != 6: break
+    assert wd.page == 1, ('RTN on PARAMS -> main page', wd.page)
+    wd.paramsPage, wd.page = 0, 7
+    G._MAXN['refresh'] = 0
+    _pt = None
+    for _ in range(300):
+        _tpump(1)
+        _pt = _findPRg(UIm) or _findPRg(widget_def)
+        if _pt is not None and _pt.TL.ready() and not _pt.TL.blocked(UIm.T.s): break
+    _to = _findTOg(UIm) or _findTOg(widget_def)
+    assert _pt is not None and _to is not None, 'TOOLS: params + tools modules loaded'
+    def _ttap(key):
+        for _ in range(400):   # a person waits for the last command's answer
+            if not _pt.TL.busy(): break
+            _tpump(1)
+        frame()
+        for bx in _to._boxes().values():
+            if bx.back: continue
+            if bx.b.name == key or bx.b.label == key:
+                x, y = int(bx.x + bx.w // 2), int(bx.y + bx.h // 2)
+                _p0 = int(wd.page)
+                frame(G.EVT_TOUCH_FIRST, {'x': x, 'y': y}); frame(G.EVT_TOUCH_BREAK, {'x': x, 'y': y})
+                if os.environ.get('OD_TDBG'): print('TAPDBG', key, x, y, _p0, int(wd.page), _pt.TL.res)
+                return
+        raise AssertionError('no TOOLS button %r' % key)
+    def _twait(cond, what, n=400):
+        for _ in range(n):
+            _tpump(1)
+            if cond(): return
+        raise AssertionError('TOOLS: %s (result %r, fc tools %r, state %r, busy %r, q %r)' % (what, _pt.TL.res, (_fi.tools[-3:] if NATIVE else _ap.cmds[-3:]), _pt.inav.state, _pt.TL.busy(), _pt.TL.q))
+    _tbf = NATIVE and _BF
+    render('etx_tools_%s%s.png' % ((_BF.lower() + '_') if _tbf else '', tag), 7)
+    # no BACK button (Marcin 2026-12-06): a tap anywhere but a button turns the page, as before
+    def _etap(x, y):
+        frame(G.EVT_TOUCH_FIRST, {'x': int(x), 'y': int(y)}); frame(G.EVT_TOUCH_BREAK, {'x': int(x), 'y': int(y)})
+    frame()
+    _bxs = list(_to._boxes().values())
+    assert not any(getattr(b, 'back', None) for b in _bxs), 'TOOLS: no BACK button'
+    if _bxs: _etap(6, _bxs[0].y + _bxs[0].h // 2)
+    else: _etap(W // 2, H // 2)
+    assert int(wd.page) != 7, ('TOOLS: a tap beside the buttons turns the page', wd.page)
+    wd.page = 7
+    frame()
+    print('TOOLS (EdgeTX %s): no BACK, a tap beside the buttons turns the page OK' % tag)
+    if _tbf == 'BFOLD':
+        print('TOOLS (EdgeTX %s): old Betaflight shows the blocked screen OK' % tag)
+    elif _tbf:
+        _twait(lambda: _pt.TL.ready(), 'Betaflight ready')
+        _s0 = _fi.stores
+        _ttap('Pitch +'); _twait(lambda: _fi.trim == [1, 0] and _pt.TL.resCol == 'ok', 'acc trim pitch +1')
+        _ttap('Roll -'); _twait(lambda: _fi.trim == [1, -1] and _pt.TL.resCol == 'ok', 'acc trim roll -1')
+        _twait(lambda: _fi.stores > _s0, 'trim stored (EEPROM)')
+        _ttap('PID profile 3'); _twait(lambda: _fi.pid_prof == 2 and _pt.inav.profile == 2, 'PID profile 3')
+        _ttap('Rate profile 2'); _twait(lambda: _fi.rate_prof == 1 and _pt.inav.rprof == 1, 'rate profile 2')
+        _ttap('Acc calibration'); _twait(lambda: (205, []) in _fi.tools and _pt.TL.resCol == 'ok', 'acc calibration')
+        render('etx_tools_%s_done_%s.png' % (_BF.lower(), tag), 7)
+        _fi.armed = True
+        _twait(lambda: _pt.armedNow, 'Betaflight armed seen')
+        _n = len(_fi.tools); _ttap('Mag calibration')
+        assert _pt.TL.res == 'Disarm first' and len(_fi.tools) == _n, ('armed: nothing sent', _pt.TL.res)
+        _fi.armed = False
+        _twait(lambda: not _pt.armedNow, 'Betaflight disarmed seen')
+        from fake_cal import run_bf
+        run_bf(_ttap, _twait, _pt, _fi.cal, lambda v: setattr(_fi, 'sensors', v), tag='(EdgeTX %s %s)' % (_BF, tag), shot=lambda n: render('etx_tools_cal_%s_%s.png' % (n, tag), 7))
+        print('TOOLS Betaflight %s (EdgeTX %s): trim +/- stored, PID / rate profile, acc cal, armed lock OK' % (_BF, tag))
+    elif NATIVE:
+        _twait(lambda: _pt.TL.ready(), 'INAV ready')
+        _ttap('Acc calibration'); _twait(lambda: (205, []) in _fi.tools and _pt.TL.resCol == 'ok', 'acc calibration')
+        _ttap('Profile 2'); _twait(lambda: _fi.prof['ctl'] == 1 and _pt.inav.tprof == 1, 'profile 2 active')
+        _ttap('Battery 3'); _twait(lambda: _fi.bat == 2 and _pt.inav.tbat == 2, 'battery profile 3')
+        render('etx_tools_inav_done_%s.png' % tag, 7)
+        _ttap('Reboot')
+        assert not any(c == 68 for c, _ in _fi.tools) and _pt.TL.res.startswith('Tap Reboot again'), ('reboot asks first', _pt.TL.res)
+        _ttap('Reboot'); _twait(lambda: any(c == 68 for c, _ in _fi.tools), 'reboot sent')
+        _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
+        wd.page = 7
+        _twait(lambda: _pt.inav.state == 'reboot', 'waits for the reboot')
+        _twait(lambda: _pt.inav.state == 'ready', 'INAV found again after the reboot')
+        assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
+        _fi.armed = True
+        _twait(lambda: _pt.armedNow, 'INAV armed seen')
+        _n = len(_fi.tools); _ttap('Mag calibration')
+        assert _pt.TL.res == 'Disarm first' and len(_fi.tools) == _n, ('armed: nothing sent', _pt.TL.res)
+        _fi.armed = False
+        _twait(lambda: not _pt.armedNow, 'INAV disarmed seen')
+        from fake_cal import run_inav
+        run_inav(_ttap, _twait, _pt, _fi.cal, lambda v: setattr(_fi, 'sensors', v), tag='(EdgeTX %s)' % tag, shot=lambda n: render('etx_tools_cal_%s_%s.png' % (n, tag), 7))
+        print('TOOLS INAV (EdgeTX %s): acc cal, profile 2, battery 3, reboot with confirm + reconnect, armed lock OK' % tag)
+    elif _tools_ap:
+        _ttap('Level'); _twait(lambda: _ap.cmds and _ap.cmds[-1][0] == 241 and _ap.cmds[-1][1][4] == 2 and _pt.TL.resCol == 'ok', 'level (Stratos)')
+        _ttap('Compass (nose north)')
+        assert _pt.TL.res.startswith('Tap Compass N again'), _pt.TL.res
+        _ttap('Compass (nose north)'); _twait(lambda: _ap.cmds[-1][0] == 42006 and _pt.TL.resCol == 'ok', 'compass (Stratos)')
+        render('etx_tools_ap_done_%s.png' % tag, 7)
+        _ap.tools = False
+        _ttap('Gyro'); _twait(lambda: _ap.cmds[-1][1][0] == 1 and _pt.TL.resCol == 'bad', 'gyro refused (stock)')
+        assert 'Stratos' in _pt.TL.res, _pt.TL.res
+        _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
+        _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1, 'reboot (no ack)')
+        _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
+        wd.page = 7
+        _ap.tools = True
+        print('TOOLS ArduPilot S.Port (EdgeTX %s): Stratos level / compass, stock refusal named, baro, reboot OK' % tag)
+    else:
+        print('TOOLS (EdgeTX %s): page drawn (%s)' % (tag, _pt.TL.res or 'no command'))
+    print('TOOLS page: max %d%% of the EdgeTX limit' % G._MAXN['refresh'])
+    _pt = None
+    wd.toolsPage, wd.page = 0, 1
+    if NATIVE:
+        G.crossfireTelemetryPush = lambda cmd, data: True
+        G.sportTelemetryPush = _push
+    _tpump(250)    # the PARAMS + TOOLS modules leave memory off the page
+    assert (_findTOg(UIm) or _findTOg(widget_def)) is None, 'tools module released with the params module'
+
 # telemetry stops: EdgeTX keeps old values, OmniDeck must see the link as lost
 streaming[0] = False
 crsf_q.clear(); sport_q.clear()
@@ -1765,6 +2343,7 @@ for page in (1, 2):
 print('updates that hit the safety net: %d' % starved)
 
 print('heaviest:', sorted(heavy, reverse=True)[:12], len(heavy))
+if os.environ.get('OD_HEAVY'): print('heaviest updates (hooks x200, time, page, event):', sorted(heavy, reverse=True)[:10])
 print('max instructions per call (x200):', {k: v for k, v in maxn.items()}, 'refresh by page:', worst)
 # 88 %: test15 drains the radio's telemetry queues completely every update (+1-2 %); the
 # widget's own net skips drawing at 90 %, EdgeTX stops it at 100 %
@@ -1819,6 +2398,14 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     txt = open(cfgp).read()
     assert 'linkMode=1' in txt and 'spdUnit=2' in txt, 'setup values saved: %s' % txt
     assert 'voice=Aria' in txt, 'a first save keeps the voice on: %s' % txt
+    # README screen: the Params rows (User, Gains and trim), from a fresh run of the tool
+    open(cfgp, 'a').write('paramsPage=2\nflightEdit=1\n')
+    st_d = setup(); st_d.init(); st_d.run(0)
+    for e in ['EVT_VIRTUAL_NEXT'] * _keys.index('flightEdit'): st_d.run(G_[e])
+    cv.img.save(os.path.join(OUT, 'etx_setup_params_%s.png' % tag))
+    for e in ['EVT_VIRTUAL_NEXT'] * (len(_keys) - 1 - _keys.index('flightEdit')): st_d.run(G_[e])
+    cv.img.save(os.path.join(OUT, 'etx_setup_end_%s.png' % tag))
+    open(cfgp, 'w').write(txt)
     # page switch outside full screen: SH pressed (momentary) -> next page; position mode on SC
     G_._GFI_OLD = G_.getFieldInfo
     G_.getFieldInfo = L.eval('function(n) if n == "sh" or n == "sc" or n == "s1" then return { name = n } end return _GFI_OLD and _GFI_OLD(n) end')
@@ -1906,6 +2493,118 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
       return Bitmap.getSize(b)
     end''')()
     assert tuple(ysz) == (100, 100), 'Yaapu-only tile set loads its tile: %s' % (ysz,)
+    # zoom without a blank map (1.0.1h, Marcin 2026-12-05): after a zoom step the last zoom's tiles are
+    # drawn stretched until the new zoom's have loaded; that zoom stays in memory, so zooming back
+    # reads nothing from the card
+    zroot = '/IMAGES/ethosmaps/maps/GOOGLE/Hybrid'
+    for z, x0, y0, n in ((15, 15199, 27469, 3), (16, 30398, 54938, 6)):
+        for x in range(x0, x0 + n):
+            os.makedirs(sd_path('%s/%d/%d' % (zroot, z, x)), exist_ok=True)
+            for y in range(y0, y0 + n):
+                Image.new('RGB', (100, 100), (40, 60, 90)).save(sd_path('%s/%d/%d/%d.jpg' % (zroot, z, x, y)))
+    _opens = [0]
+    _bo = G.Bitmap['open']
+    def _counted_open(p):
+        _opens[0] += 1
+        return _bo(p)
+    G.Bitmap['open'] = _counted_open
+    zr = L.eval('''function()
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      local set
+      for _, s in ipairs(TL.scan()) do if s.label == "GOOGLE Hybrid" then set = s end end
+      if not set then return "no set" end
+      TL.setSet(set)
+      local function show(z, x0, y0, x1, y1)
+        TL.view(z, x0, y0, x1, y1, math.floor((x0 + x1) / 2), math.floor((y0 + y1) / 2))
+        for y = y0, y1 do for x = x0, x1 do TL.get(z, x, y) end end
+      end
+      local r = {}
+      show(15, 15199, 27469, 15201, 27471)
+      for _ = 1, 20 do TL.process(2) end
+      r.b15 = (TL.backs and TL.backs()) == nil
+      show(16, 30398, 54938, 30403, 54943)                 -- zoom in: the 9 z15 tiles at 200 %
+      local b = (TL.backs and TL.backs())
+      r.bn, r.bs = b and #b or 0, b and b[1][4] or 0
+      TL.process(2)
+      r.still = (TL.backs and TL.backs()) ~= nil                          -- not all 36 loaded yet: still drawn
+      for _ = 1, 40 do TL.process(2) end
+      r.done = (TL.backs and TL.backs()) == nil
+      return r
+    end''')()
+    assert not isinstance(zr, str), zr
+    if not os.environ.get('OD_ZOOM_BASE'): assert zr.b15 and zr.bn == 9 and zr.bs == 200 and zr.still and zr.done, ('zoom in keeps z15 under z16', dict(zr))
+    n_in = _opens[0]
+    zr3 = L.eval('''function()
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      local set
+      for _, s in ipairs(TL.scan()) do if s.label == "GOOGLE Hybrid" then set = s end end
+      TL.setSet(set)
+      local function show(z, x0, y0, x1, y1)
+        TL.view(z, x0, y0, x1, y1, math.floor((x0 + x1) / 2), math.floor((y0 + y1) / 2))
+        for y = y0, y1 do for x = x0, x1 do TL.get(z, x, y) end end
+      end
+      show(15, 15199, 27469, 15201, 27471)
+      for _ = 1, 20 do TL.process(2) end
+      show(16, 30398, 54938, 30403, 54943)
+      for _ = 1, 40 do TL.process(2) end
+      local before = OD_COUNT_OPENS()
+      show(15, 15199, 27469, 15201, 27471)                 -- zoom back out: all 9 still in memory
+      local b = (TL.backs and TL.backs())
+      local bs = b and b[1][4] or 0
+      for _ = 1, 5 do TL.process(2) end
+      local loaded = true
+      for y = 27469, 27471 do for x = 15199, 15201 do if not TL.get(15, x, y) then loaded = false end end end
+      return OD_COUNT_OPENS() - before, bs, loaded, (TL.backs and TL.backs()) == nil
+    end''')
+    G.OD_COUNT_OPENS = lambda: _opens[0]
+    reads, bs_out, loaded, gone = zr3()
+    if not os.environ.get('OD_ZOOM_BASE'): assert reads == 0 and bs_out == 0 and loaded and gone, ('zoom back out: no card reads, all there at once (nothing stretched)', reads, bs_out, loaded, gone)
+    G.Bitmap['open'] = _bo
+    G.OD_COUNT_OPENS = None
+    # the same on the widget's map page: zoom in one step; the frame right after shows the stretched
+    # z15 tiles (no empty map), within the limit. Tiles labelled by zoom, around the shown position
+    from PIL import ImageDraw as _ID
+    _lat, _lon = UIm.T.s.lat or HOME[0], UIm.T.s.lon or HOME[1]
+    _troot = '/IMAGES/ethosmaps/maps/GOOGLE/Terrain'
+    for _z, _col in ((15, (120, 60, 40)), (16, (40, 70, 120))):
+        _n = 2 ** _z
+        _cx = int((_lon + 180) / 360 * _n)
+        _cy = int((1 - math.log(math.tan(math.radians(_lat)) + 1 / math.cos(math.radians(_lat))) / math.pi) / 2 * _n)
+        _r = 3 if _z == 15 else 5
+        for _x in range(_cx - _r, _cx + _r + 1):
+            os.makedirs(sd_path('%s/%d/%d' % (_troot, _z, _x)), exist_ok=True)
+            for _y in range(_cy - _r, _cy + _r + 1):
+                _im = Image.new('RGB', (100, 100), _col)
+                _d = _ID.Draw(_im); _d.rectangle([0, 0, 99, 99], outline=(230, 230, 230)); _d.text((30, 42), 'z%d' % _z, fill=(255, 255, 255))
+                _im.save(sd_path('%s/%d/%d/%d.jpg' % (_troot, _z, _x, _y)))
+    _keep = (wd.tileSet, wd.page, wd.tz, wd.zoomMode, wd.zoomSource)
+    UIm.scanTiles()
+    wd.tileSet, wd.page, wd.tz, wd.zoomMode, wd.zoomSource = 'GOOGLE Terrain', 2, 15, 0, None   # no zoom knob
+    for _ in range(60): frame()
+    assert wd.tz == 15, ('map at z15', wd.tz)
+    G._MAXN['refresh'] = 0
+    for _ in range(10): frame()
+    _z_steady = G._MAXN['refresh']
+    render('etx_zoom_before_%s.png' % tag, 2)
+    G._MAXN['refresh'] = 0
+    frame(G.EVT_VIRTUAL_NEXT)                      # the wheel: zoom in
+    _z_step = G._MAXN['refresh']; G._MAXN['refresh'] = 0
+    assert wd.tz == 16, ('zoomed in', wd.tz)
+    if not os.environ.get('OD_ZOOM_BASE'): assert UIm.TL.backs() is not None, 'z15 kept under z16'
+    render('etx_zoom_after_%s.png' % tag, 2)
+    for _ in range(60): frame()
+    _z_load = G._MAXN['refresh']; G._MAXN['refresh'] = 0
+    if not os.environ.get('OD_ZOOM_BASE'): assert UIm.TL.backs() is None, 'stretched tiles dropped once z16 has loaded'
+    render('etx_zoom_loaded_%s.png' % tag, 2)
+    frame(G.EVT_VIRTUAL_PREV)                      # zoom back out: z15 straight from memory
+    render('etx_zoom_back_%s.png' % tag, 2)
+    print('map zoom on the widget: steady map %d%%, zoom frame %d%%, loading + zoom back max %d%% of the limit' % (_z_steady, _z_step, max(_z_load, G._MAXN['refresh'])))
+    print('  (loading %d%%, zoom back %d%%)' % (_z_load, G._MAXN['refresh']))
+    wd.tileSet, wd.page, wd.tz, wd.zoomMode, wd.zoomSource = _keep
+    shutil.rmtree(sd_path('/IMAGES/ethosmaps')); UIm.scanTiles()
+    print('map zoom: old zoom drawn stretched until the new one loads (z15 at 200 %%), zoom back = 0 card reads, nothing stretched OK (%d tiles opened for 2 zooms)' % n_in)
     print('Yaapu tile folder OK')
     CALL('update', widget_def['update'], wd, options)
     assert wd.linkMode == 1 and wd.spdUnit == 2, 'widget reads the setup file: link %s spd %s' % (wd.linkMode, wd.spdUnit)

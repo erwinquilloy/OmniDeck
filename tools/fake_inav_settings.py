@@ -61,6 +61,11 @@ class FakeInav:
         self.prof = {'ctl': 0, 'mix': 0}
         self.armed = False
         self.stores = 0
+        self.bat = 0            # active battery profile (TOOLS page)
+        self.tools = []         # (cmd, payload) of every TOOLS command taken
+        self.sensors = 0x0F     # packSensorStatus: acc, baro, compass (bit 2), GPS
+        from fake_cal import InavCal
+        self.cal = InavCal()    # calibration progress (TOOLS page); the sim sets cal.clock
         self.req = []
         self.down = []          # ('crsf', data) or ('sport', appId, value), in order
         self._buf, self._seq = None, 0
@@ -80,7 +85,18 @@ class FakeInav:
         if cmd == 2: return [ord(c) for c in 'INAV'], False
         if cmd == 3: return self.ver, False
         if cmd == 0x2000:
-            return [0] * 9 + list((4 if self.armed else 0).to_bytes(4, 'little')) + [0] * 8 + [self.prof['mix']], False
+            # byte 9: battery profile << 4 | control profile
+            return [0] * 4 + [self.sensors & 0xFF, self.sensors >> 8, 0, 0] + [(self.bat << 4) | self.prof['ctl']] + list((4 if self.armed else 0).to_bytes(4, 'little')) + [0] * 8 + [self.prof['mix']], False
+        # TOOLS page (fc_msp.c): calibrations, reboot, profile / battery profile (both saved), refused while armed
+        if cmd in (205, 206, 68, 210, 0x2018):
+            self.tools.append((cmd, list(p)))
+            if self.armed: return [], True
+            if cmd == 210: self.prof['ctl'] = p[0]; self.stores += 1
+            if cmd == 0x2018: self.bat = p[0]; self.stores += 1
+            if cmd == 205: self.cal.acc_tap()
+            if cmd == 206: self.cal.mag_start()
+            return [], False
+        if cmd == 14: return self.cal.reply14(), False   # MSP_CALIBRATION_DATA
         if cmd == 250:
             if self.armed: return [], True
             self.stores += 1

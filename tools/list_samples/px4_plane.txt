@@ -1,0 +1,32 @@
+# OmniDeck PARAMS page: a sample list for PX4 fixed wing (a PX4 VTOL uses it, with px4_copter.txt)
+# To use it: copy this file to px4_plane.txt in this folder (lists/), change it as you like, and set
+# OmniDeck Setup > "Params page" to "User". Restart the radio (or select the model again) after editing.
+# The whole built-in list, and every rule of the format: px4_plane_example.txt in this folder.
+#
+# My PX4 plane list. A name from the built-in list keeps its step, range and options:
+# NAME | label | step | min | max | unit | options
+
+[FLY]
+FW_AIRSPD_TRIM | Cruise speed
+FW_AIRSPD_MIN | Min speed
+FW_R_LIM | Max bank
+FW_THR_TRIM | Cruise throttle
+
+[TECS]
+FW_T_CLMB_MAX | Max climb
+FW_T_SINK_MAX | Max sink
+
+[RETURN]
+RTL_RETURN_ALT | Return alt
+NAV_LOITER_RAD | Loiter radius
+
+[SAFETY]
+NAV_RCL_ACT | RC loss
+COM_LOW_BAT_ACT | Low battery
+BAT_LOW_THR | Low level
+
+[TUNE] flight
+FW_RR_P | Roll rate P
+FW_PR_P | Pitch rate P
+FW_R_TC | Roll time const
+FW_P_TC | Pitch time const

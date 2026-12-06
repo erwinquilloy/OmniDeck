@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.0.1a"
+local VERSION = "1.0.1"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -48,7 +48,7 @@ local PR = nil
 local paramsErr, paramsRetryAt = nil, 0   -- the last failed load of params.lua (see params())
 local perf = { p = 0, pAll = 0, w = 0, wAll = 0, at = 0 }   -- paint / wakeup ms (perfNote, page 5)
 local function params()
-  -- params.txt (one shared file next to the widget) adds rows to the built-in list
+  -- params.txt (one shared file next to the widget): the pilot's own lists (Params page = User)
   if not PR then
     -- kept only once it is fully set up: a load or init that fails (a file, the radio's Lua
     -- memory) is tried again next time and shows its own error, not a half-made module's
@@ -61,7 +61,8 @@ local function params()
       local m = need("params.lua")
       -- bfplist.lua: loaded by params.lua only when the flight controller is Betaflight
       m.init(T, need("plist.lua"), (OD_ROOT or "/scripts/omnideck/") .. "params.txt", need("iplist.lua"),
-        function() return need("bfplist.lua") end)
+        function() return need("bfplist.lua") end,
+        function(kind) return need(({ rover = "rplist.lua", px4 = "px4.lua", px4copter = "px4clist.lua", px4plane = "px4plist.lua" })[kind] or "cplist.lua") end)
       m.onMission = MI.setAp   -- ArduPilot mission download (Stratos firmware) -> the map
       return m
     end)
@@ -74,6 +75,9 @@ local function params()
   return PR
 end
 local ED = nil   -- mission editor (medit.lua), see editor() below COL
+-- TOOLS page (tools.lua): loaded the first time the page is opened, dropped with the PARAMS module
+local TO = nil
+local function tools() if not TO then TO = need("tools.lua") end return TO end
 
 -- the PARAMS code (about 190 KB) leaves memory 10 s after the page is left, so it costs nothing
 -- until it is opened again (then it reloads, and the open tab is read again). Not while the
@@ -82,7 +86,7 @@ local ED = nil   -- mission editor (medit.lua), see editor() below COL
 local PARAMS_UNLOAD_S = 10
 local function paramsRelease()
   if not PR then return end
-  PR, ED = nil, nil   -- the mission editor holds the module too: it goes with it (not open here)
+  PR, ED, TO = nil, nil, nil   -- the mission editor holds the module too: it goes with it (not open here)
   T.onMavlite, T.onMavEnv, T.mavUsedAt = nil, nil, nil   -- telem.lua's hooks into it
   collectgarbage("collect")
 end
@@ -90,6 +94,8 @@ end
 local function paramsFor(w)
   local p = params()
   p.flightEdit = w.flightEdit == 1
+  -- "Params page": 1 Auto (the built-in lists), 2 User (params.txt's part for it, where there is one)
+  if p.setListMode then p.setListMode(w.paramsPage) end
   p.missionOn = w.apMission == 1
   return p
 end
@@ -98,6 +104,7 @@ local PAGE_SUMMARY = 4
 local SUM_SHOW_S = 15    -- the flight summary opened by the disarm closes to main after this
 local PAGE_CHECK = 5     -- sensor check: what each telemetry lookup returns on this radio
 local PAGE_PARAMS = 6    -- parameters (S.Port / F.Port to ArduPilot)
+local PAGE_TOOLS = 7     -- one-tap commands: calibrations, profiles, reboot (tools.lua)
 local ORIENT = { [0] = "north", [1] = "heading" }
 
 -- round to a pixel; where Lua time is short (EdgeTX) the radio's own floor() is used directly
@@ -231,7 +238,7 @@ local function create()
     tileSet = "", tz = nil, missionFile = "", inavWp = 0, sumAuto = 1, voice = "off", batCap = 0, effUnit = 0, beep = 1,
     logoFile = "omnideck.png",   -- main page logo (test41)
     topPanel = 0,                -- main page top-right panel: see panelMode() (test42)
-    msgPage = 0, statsPage = 0, checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0,   -- page cycle (test42): see pageOn()
+    msgPage = 0, statsPage = 0, checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0, toolsPage = 0,   -- page cycle (test42): see pageOn()
     lowVolt = 0, critVolt = 0, cells = 0, lowAlt = 0, battMain = 0,   -- alarms: V per cell x 100, cells (0 auto), altitude unit; 0 = off
     -- runtime
     btns = nil, lastPaint = 0, lastZoomSrc = nil, msgScroll = 0,
@@ -290,7 +297,9 @@ local function topBar(w, x, y, W, h, s, u, H)
   -- mode + armed
   -- telemetry heard before and now gone: say so instead of a stale mode
   local lost = s.fc ~= nil and not alive
-  local mode = lost and "NO TELEMETRY" or (s.mode or (alive and "--" or "NO TELEM"))
+  -- PX4 Return: with its RTL_TYPE known (telem.lua), "Return Home", "Return Land" ...
+  local mode = lost and "NO TELEMETRY" or ((s.px4 and s.mode == "Return" and s.rtlType and T.RTL_SHORT[s.rtlType])
+    or s.mode or (alive and "--" or "NO TELEM"))
   lcd.color(alive and COL.txt or COL.bad)
   lcd.drawText(x + 6, ty, mode)
   local mw = lcd.getTextSize(mode)
@@ -1073,6 +1082,14 @@ local function pageCheck(w, W, H, s, u)
     lcd.color(COL.home)
     lcd.drawText(4, y, PR.debug())   -- includes "mission: …" when the download is on
     y = y + th
+    local a = PR.answerDiag and PR.answerDiag()
+    if a then lcd.drawText(4, y, a) y = y + th end
+  end
+  -- mLRS cbridge: what arrives over the bridge (the whole MAVLink stream) and what was dropped
+  if T.bridgeDiag and (T.bridgeN or 0) > 0 then
+    lcd.color(COL.home)
+    lcd.drawText(4, y, T.bridgeDiag())
+    y = y + th
   end
   -- INAV mission download: what the flight controller reported and what arrived
   if MSPC.state() ~= "off" then
@@ -1367,6 +1384,7 @@ local function paint(w)
   elseif w.page == PAGE_SUMMARY then safe("summary", pageSummary, w, W, H, s, u)
   elseif w.page == PAGE_CHECK then safe("check", pageCheck, w, W, H, s, u)
   elseif w.page == PAGE_PARAMS then safe("params", function() paramsFor(w).paint(w, W, H, s, u, PR_CTX) end)
+  elseif w.page == PAGE_TOOLS then safe("tools", function() tools().paint(paramsFor(w), w, W, H, s, u, PR_CTX) end)
   else safe("main", pageMain, w, W, H, s, u) end
   lostFrame(W, H)
   errorBanner(W, H)
@@ -1496,7 +1514,7 @@ local function wakeup(w)
   -- INAV mission download: only on a native (non-passthrough) link, after the
   -- link has been up for a few seconds; the client stops by itself if the FC is not INAV
   -- (not while the PARAMS page talks to INAV: one MSP request at a time on the link)
-  if not OD_OTX and w.inavWp == 1 and s.fc == "INAV/BF" and T.alive() and w.page ~= PAGE_PARAMS then   -- OpenTX: no missions
+  if not OD_OTX and w.inavWp == 1 and s.fc == "INAV/BF" and T.alive() and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS then   -- OpenTX: no missions
     w.linkUpAt = w.linkUpAt or os.clock()
     if os.clock() - w.linkUpAt > 3 then
       MSPC.wakeup(s.link, s.armed)
@@ -1515,6 +1533,10 @@ local function wakeup(w)
     -- ArduPilot or INAV (INAV 9+, over MSP): any other flight controller leaves the page
     if s.fc and s.fc ~= "ArduPilot" and s.fc ~= "INAV/BF" then w.page = 1 lcd.invalidate()
     else paramsFor(w).wakeup(s) end
+  elseif w.page == PAGE_TOOLS then
+    if s.fc and s.fc ~= "ArduPilot" and s.fc ~= "INAV/BF" then w.page = 1 lcd.invalidate()
+    -- a reboot that went out: back to the main page (the link drops while the FC restarts)
+    elseif tools().wakeup(paramsFor(w), s) == "home" then w.page = 1 lcd.invalidate() end
   elseif inavDirty then
     -- INAV values changed in flight: stored (EEPROM) after the disarm, whatever page is open
     paramsFor(w).missionWakeup(s)
@@ -1531,7 +1553,7 @@ local function wakeup(w)
     MI.setAp(nil)
     if PR then PR.missionReset() end
   end
-  if w.page == PAGE_PARAMS or (ED and ED.active) then w.paramsLeftAt = nil
+  if w.page == PAGE_PARAMS or w.page == PAGE_TOOLS or (ED and ED.active) then w.paramsLeftAt = nil
   elseif PR and not (w.apMission == 1 and s.fc == "ArduPilot") and not inavDirty then
     w.paramsLeftAt = w.paramsLeftAt or nowc
     if nowc - w.paramsLeftAt >= PARAMS_UNLOAD_S then paramsRelease() w.paramsLeftAt = nil end
@@ -1575,13 +1597,21 @@ local function pageOn(w, p)
   if p == PAGE_CHECK then return w.checkPage == 1 end
   -- ArduPilot (MAVlite) or INAV (MSP, INAV 9+; the page itself says when the FC is Betaflight or an
   -- older INAV); before the FC is known it stays out of the cycle too
-  if p == PAGE_PARAMS then return w.paramsPage == 1 and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  -- Betaflight / INAV over MAVLink: no parameters (they need MSP, which MAVLink doesn't carry): out
+  -- of the cycle, like TOOLS (user 2026-12-06)
+  if p == PAGE_PARAMS then return (w.paramsPage or 0) >= 1 and not T.s.mavFc and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
+  -- TOOLS (setting "Tools page", Off by default): the flight controller is detected on the page
+  if p == PAGE_TOOLS then return (w.toolsPage or 0) == 1 and not T.s.mavFc and (T.s.fc == "ArduPilot" or T.s.fc == "INAV/BF") end
   return true
 end
+-- page order: ... sensor check, TOOLS, PARAMS, main. TOOLS sits before PARAMS so that leaving
+-- PARAMS (BACK / RTN) lands on the main page (user 2026-12-05). Page numbers stay as they were
+-- (saved Start page, EdgeTX's per-screen Page option)
 local function nextPage(w)
+  local NX = { 2, 3, 4, 5, 7, 1, 6 }
   local p = w.page
-  for _ = 1, PAGE_PARAMS do
-    p = p % PAGE_PARAMS + 1
+  for _ = 1, PAGE_TOOLS do
+    p = NX[p] or 1
     if pageOn(w, p) then break end
   end
   w.page = p
@@ -1589,8 +1619,9 @@ local function nextPage(w)
 end
 local function prevPage(w)
   local p = w.page
-  for _ = 1, PAGE_PARAMS do
-    p = (p - 2) % PAGE_PARAMS + 1
+  local PV = { 6, 1, 2, 3, 4, 7, 5 }
+  for _ = 1, PAGE_TOOLS do
+    p = PV[p] or 1
     if pageOn(w, p) then break end
   end
   w.page = p
@@ -1738,6 +1769,11 @@ local function event(w, category, value, x, y)
       lcd.invalidate()
       if r ~= "next" then return true end
     end
+    if w.page == PAGE_TOOLS then
+      local r = tools().tap(paramsFor(w), T.s, x, y)
+      lcd.invalidate()
+      if r ~= "next" then return true end
+    end
     nextPage(w)
     return true
   end
@@ -1751,6 +1787,16 @@ local function event(w, category, value, x, y)
       or (value == KEY_ROTARY_RIGHT and "right") or (KEY_RTN_BREAK and value == KEY_RTN_BREAK and "back") or nil
     if k then
       local r = paramsFor(w).key(T.s, k)
+      lcd.invalidate()
+      if r == "next" then nextPage(w) return true end
+      return r == true
+    end
+  end
+  if category == EVT_KEY and w.page == PAGE_TOOLS then
+    local k = (value == KEY_ENTER_BREAK and "enter") or (value == KEY_ROTARY_LEFT and "left")
+      or (value == KEY_ROTARY_RIGHT and "right") or (KEY_RTN_BREAK and value == KEY_RTN_BREAK and "back") or nil
+    if k then
+      local r = tools().key(paramsFor(w), T.s, k)
       lcd.invalidate()
       if r == "next" then nextPage(w) return true end
       return r == true

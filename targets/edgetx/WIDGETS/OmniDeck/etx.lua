@@ -548,6 +548,8 @@ local function stRoll()
 end
 function E.countUpdate() ST.upd = ST.upd + 1 stRoll() end
 -- lines for the check page; nil until the first 5 s window is done
+-- mLRS bridge frames dropped since start (the queue of 16 was full): the sensor check page
+function E.OD_ENVDROP() return ST.envDrop or 0 end
 function E.OD_STATS()
   local r = ST.rate
   if not r then return { "link stats: measuring (5 s)..." } end
@@ -583,7 +585,7 @@ local function crsfFill(want)
     if cmd == 0x7B then
       if #crsfMsp < 8 then crsfMsp[#crsfMsp + 1] = { cmd, data } end
     elseif cmd == 0xAA or (cmd == 0x82 and data and data[1] == 0x66) then   -- (0x82 0x66: not mLRS's own Lua replies)
-      if #crsfEnv >= 16 then table.remove(crsfEnv, 1) end
+      if #crsfEnv >= 16 then table.remove(crsfEnv, 1) ST.envDrop = (ST.envDrop or 0) + 1 end
       crsfEnv[#crsfEnv + 1] = { cmd, data }
     elseif cmd == 0x80 or cmd == 0x7F then
       ST.pass = ST.pass + 1
