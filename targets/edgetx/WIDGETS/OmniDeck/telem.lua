@@ -256,12 +256,13 @@ local function pushMsg(text, sev)
     if s.fc == "ArduPilot" and (not s.mavFc or (s.mavFc == "Betaflight" and s.bfText and not s.bfHb)) then
       s.mavFc, s.bfText, s.px4 = "INAV", true, nil
     end
+    if s.mavFc == "INAV" then s.genGuess = nil end   -- INAV for sure now
     local name = inavSay and string.match(text, "INAV: Entering (.+)$")
     if name and s.mavFc == "INAV" then
       s.inavName, s.inavNameFor = INAV_SAY[name] or name, nil
     end
   elseif at and at <= 8 then
-    if not s.mavFc and s.fc == "ArduPilot" then s.mavFc, s.bfText, s.px4 = "Betaflight", true, nil end
+    if (not s.mavFc or s.genGuess) and s.fc == "ArduPilot" then s.mavFc, s.bfText, s.px4, s.genGuess = "Betaflight", true, nil, nil end
   elseif s.bfText and (string.find(text, "PreArm", 1, true) or string.sub(text, 1, 4) == "Arm:" or string.sub(text, 1, 4) == "Ardu") then
     s.mavFc, s.bfText = nil, nil
   end
@@ -1531,6 +1532,16 @@ local function readSats()
 end
 
 -- the CRSF flight mode sensor as text (as readNative reads it), nil if there is none
+-- mLRS fills the CRSF flight mode text for ArduPilot only (crsf_interface_tx.h): for any other
+-- autopilot it stays empty. The sensor there and empty = not ArduPilot.
+local function crsfModeEmpty()
+  local src = findSource("mode", "crsf")
+  if not src then return false end
+  local v = srcVal("mode", "crsf")
+  if type(v) == "string" then return v == "" end
+  local ok, sv = pcall(function() return src:stringValue() end)
+  return ok and sv == ""
+end
 local function crsfModeText()
   local mode = srcVal("mode", "crsf")
   if mode ~= nil and type(mode) ~= "string" then
@@ -1593,6 +1604,22 @@ function T.wakeup(linkMode)
       if kind == "crsf" and s.satsCapped and telemActive() ~= false and (lq == nil or lq > 0) then readSats() end
       -- PX4 over mLRS (see px4FromText): the flight mode text, while 0x5001 says mode 0
       if kind == "crsf" and (s.ptMode0 or s.px4) then px4FromText(crsfModeText()) end
+      -- INAV / Betaflight over mLRS without cbridge and no text from them yet (user 2026-12-06:
+      -- INAV Angle showed FBWA): passthrough with an empty mode text for 3 s, not on mode 0 (PX4
+      -- over official mLRS looks the same, always mode 0). Taken for INAV: it sends no arming text
+      -- before something blocks arming; Betaflight 2026.6 does at boot ("Arming disabled", which
+      -- overrides this guess). A mode text appearing (ArduPilot) ends it.
+      if kind == "crsf" and s.fc == "ArduPilot" and (not s.mavFc or s.genGuess) and not s.px4 then
+        if crsfModeEmpty() then
+          if not s.mavFc and not s.ptMode0 then
+            s.genAt = s.genAt or now()
+            if now() - s.genAt >= 3 then s.mavFc, s.bfText, s.genGuess = "INAV", true, true end
+          end
+        else
+          s.genAt = nil
+          if s.genGuess and crsfModeText() then s.mavFc, s.bfText, s.genGuess = nil, nil, nil end
+        end
+      end
     end
     -- ArduPilot sends no "ready to arm" flag. Not ready: a PreArm message in the last 35 s, or
     -- what telemetry shows directly (GPS without a 3D fix, EKF not happy, a failsafe). Ready only

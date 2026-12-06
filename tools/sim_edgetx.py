@@ -1632,6 +1632,25 @@ if not NATIVE:
     st['mode'] = _m0
     step(0.2, 5)
     print('INAV over ELRS MAVLink (EdgeTX): OSD text -> INAV OK')
+    if not SPORT:
+        # INAV over mLRS without cbridge, no text: mLRS leaves the flight mode text empty for a
+        # non-ArduPilot autopilot -> INAV after 3 s; a mode text (ArduPilot) ends it
+        _m0 = st['mode']
+        st['mode'] = 5
+        native['FM'] = ''
+        step(0.2, 30)
+        assert UIm.T.s.mavFc == 'INAV' and UIm.T.s.mode == 'ANGLE', ('INAV from the empty mLRS mode text', UIm.T.s.mavFc, UIm.T.s.mode)
+        send_text('Arming disabled: RXLOSS CALIB', 5)
+        step(0.2, 10)
+        assert UIm.T.s.mavFc == 'Betaflight', ('Betaflight text beats the guess', UIm.T.s.mavFc)
+        UIm.T.s.mavFc, UIm.T.s.bfText = None, None
+        native['FM'] = 'FBWA'
+        step(0.2, 30)
+        assert UIm.T.s.mavFc is None and UIm.T.s.mode == 'FBWA', ('ArduPilot mode text: no guess', UIm.T.s.mavFc, UIm.T.s.mode)
+        native.pop('FM', None)
+        st['mode'] = _m0
+        step(0.2, 5)
+        print('INAV over mLRS without cbridge (EdgeTX): empty mode text -> INAV OK')
 
 # ArduPilot over ELRS, flight battery pulled on the bench (TX16S, 2026-11-03): passthrough stops
 # while the radio still reports RSSI and the native "FM" sensor keeps ArduPilot's last mode text.
