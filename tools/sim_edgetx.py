@@ -1581,6 +1581,15 @@ if not NATIVE:
     send_text('Mission: 1 WP', 6)
     step(0.2, 10)
     assert '/WIDGETS/OmniDeck/tones/info.wav' in played, 'message beep %s' % played
+    # repeats beep too (grouping raises the count only; user TX16S MK2 2026-12-06)
+    for txt in ('Mission: 2 WP', 'Mission: 1 WP', 'Mission: 1 WP'):
+        step(0.2, 15)
+        del played[:]
+        send_text(txt, 6)
+        step(0.2, 10)
+        assert '/WIDGETS/OmniDeck/tones/info.wav' in played, 'repeat beep (%s) %s' % (txt, played)
+    m = UIm.T.s.msgs
+    assert m[len(m)].text == 'Mission: 1 WP (x3)', 'grouped %s' % m[len(m)].text
 
 # ArduPilot over ELRS, flight battery pulled on the bench (TX16S, 2026-11-03): passthrough stops
 # while the radio still reports RSSI and the native "FM" sensor keeps ArduPilot's last mode text.
@@ -2123,6 +2132,7 @@ if not OTX:
             _tpump(1)
         frame()
         for bx in _to._boxes().values():
+            if bx.back: continue
             if bx.b.name == key or bx.b.label == key:
                 x, y = int(bx.x + bx.w // 2), int(bx.y + bx.h // 2)
                 _p0 = int(wd.page)
@@ -2137,6 +2147,25 @@ if not OTX:
         raise AssertionError('TOOLS: %s (result %r, fc tools %r, state %r, busy %r, q %r)' % (what, _pt.TL.res, (_fi.tools[-3:] if NATIVE else _ap.cmds[-3:]), _pt.inav.state, _pt.TL.busy(), _pt.TL.q))
     _tbf = NATIVE and _BF
     render('etx_tools_%s%s.png' % ((_BF.lower() + '_') if _tbf else '', tag), 7)
+    # BACK (user 2026-12-06): a tap beside the buttons keeps the page, BACK turns it; a screen
+    # without buttons turns on any tap
+    def _etap(x, y):
+        frame(G.EVT_TOUCH_FIRST, {'x': int(x), 'y': int(y)}); frame(G.EVT_TOUCH_BREAK, {'x': int(x), 'y': int(y)})
+    frame()
+    _bxs = list(_to._boxes().values())
+    if not _bxs:
+        _etap(W // 2, H // 2)
+        assert int(wd.page) != 7, 'TOOLS without buttons: a tap turns the page'
+    else:
+        _b0 = [b for b in _bxs if not b.back][0]
+        _etap(6, _b0.y + _b0.h // 2)
+        assert int(wd.page) == 7, ('TOOLS: a tap beside the buttons stays', wd.page)
+        _bk = [b for b in _bxs if b.back][0]
+        _etap(_bk.x + _bk.w // 2, _bk.y + _bk.h // 2)
+        assert int(wd.page) != 7, 'TOOLS: BACK turns the page'
+    wd.page = 7
+    frame()
+    print('TOOLS (EdgeTX %s): BACK, a tap beside the buttons stays OK' % tag)
     if _tbf == 'BFOLD':
         print('TOOLS (EdgeTX %s): old Betaflight shows the blocked screen OK' % tag)
     elif _tbf:

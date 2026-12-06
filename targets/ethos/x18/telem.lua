@@ -222,9 +222,13 @@ local function pushMsg(text, sev)
     local last = m[hit]
     last.n = last.n + 1
     last.text, last.t = string.format("%s (x%d)", text, last.n), t0
+    -- a repeat is still a message: it beeps (audio follows msgSeq, not the line count)
+    s.msgSeq = (s.msgSeq or 0) + 1
+    last.seq = s.msgSeq
     if hit < #m then table.remove(m, hit) m[#m + 1] = last end
   else
-    m[#m + 1] = { text = text, base = text, n = 1, sev = sev, t = now() }
+    s.msgSeq = (s.msgSeq or 0) + 1
+    m[#m + 1] = { text = text, base = text, n = 1, sev = sev, t = now(), seq = s.msgSeq }
     s.msgTotal = (s.msgTotal or 0) + 1   -- running count of lines, so a scrolled view can stay put
     if #m > MSG_MAX then table.remove(m, 1) end
   end

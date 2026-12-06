@@ -206,7 +206,7 @@ function A.update(s, alive, now)
   end
   if st == nil then
     if alive then
-      st = { up = true, armed = s.armed, mode = s.mode, msgs = s.msgTotal or 0,
+      st = { up = true, armed = s.armed, mode = s.mode, msgs = s.msgSeq or 0,
              failsafe = s.failsafe == true, ekfBad = s.ekfBad == true, battFs = s.battFs == true,
              fix = (s.fix or 0) >= 3 }
     end
@@ -267,17 +267,26 @@ function A.update(s, alive, now)
     st.readyNew = nil
   end
 
-  local total = s.msgTotal or 0
-  if total > st.msgs then
-    local worst = 7
-    local first = math.max(1, #s.msgs - (total - st.msgs) + 1)
-    for i = first, #s.msgs do worst = math.min(worst, s.msgs[i].sev or 6) end
+  -- msgSeq counts every message, repeats too: a repeat only raises the count on its line and
+  -- moves it to the bottom, so the lines updated since the last look are the bottom ones with a
+  -- newer seq. Each beeps; only a new line is spoken (a PreArm cycle isn't read out again).
+  local seq = s.msgSeq or 0
+  if seq > st.msgs then
+    local worst, first = 7, #s.msgs + 1
+    for i = #s.msgs, 1, -1 do
+      local e = s.msgs[i]
+      if (e.seq or 0) <= st.msgs then break end
+      worst, first = math.min(worst, e.sev or 6), i
+    end
     if first <= #s.msgs then beep(worst, now) end
     for i = first, #s.msgs do
-      local file = messageFile(s.msgs[i].text)
-      if file then say(file) end
+      local e = s.msgs[i]
+      if e.n == 1 then
+        local file = messageFile(e.text)
+        if file then say(file) end
+      end
     end
-    st.msgs = total
+    st.msgs = seq
   end
 
   pump(now)

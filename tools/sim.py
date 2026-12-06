@@ -1934,6 +1934,22 @@ if not NATIVE:
     h = hear()
     assert 'crit' in h and h.count('info') == 0, 'worst of a burst beeps, info does not %s' % h
     for _ in range(12): step(0.2)
+    # a repeat only raises the count on its line (grouping): it still beeps (user, TX16S MK2
+    # 2026-12-06: "count just increases"); an older line comes to the bottom and beeps too
+    text('Another info', 6)
+    assert hear() == ['info'], 'repeat of the last line beeps %s' % played
+    for _ in range(12): step(0.2)
+    text('Mission: 1 WP', 6)
+    assert hear() == ['info'], 'repeat of an older line beeps %s' % played
+    last = S.msgs[len(S.msgs)]
+    assert last.text == 'Mission: 1 WP (x2)', 'older repeat moves to the bottom %s' % last.text
+    for _ in range(12): step(0.2)
+    text('Takeoff complete - FBWB', 6)
+    hear()
+    for _ in range(12): step(0.2)
+    text('Takeoff complete - FBWB', 6)
+    assert hear() == ['info'], 'a repeat beeps but is not spoken again %s' % played
+    for _ in range(12): step(0.2)
     AUm.setBeep(2)
     text('Mission: 2 WP', 6)
     assert hear() == [], 'warnings only: info stays quiet %s' % played
@@ -2857,6 +2873,7 @@ def _ttap(key):
         step(0.2)
     _tpaint()
     for bx in _TOfind(wt)._boxes().values():
+        if bx.back: continue
         if bx.b.name == key or bx.b.label == key:
             tapxy(bx.x + bx.w // 2, bx.y + bx.h // 2)
             return
@@ -2898,6 +2915,24 @@ for _ in range(60):
 _pt = _PRfind(wt)
 assert _pt is not None and _TOfind(wt) is not None, 'TOOLS: params + tools modules loaded'
 render('tools_%s%s.png' % (_BF.lower() + '_' if _BF else '', tag), 7)
+def _tback(tap):
+    """BACK (user 2026-12-06): a tap beside the buttons keeps the page, BACK turns it; a screen
+    without buttons turns on any tap"""
+    _bxs = list(_TOfind(wt)._boxes().values())
+    if not _bxs:
+        tap(W // 2, H // 2)
+        assert widget.page != 7, 'TOOLS without buttons: a tap turns the page'
+    else:
+        _b0 = [b for b in _bxs if not b.back][0]
+        tap(6, _b0.y + _b0.h // 2)            # the caption column, beside the buttons
+        assert widget.page == 7, ('TOOLS: a tap beside the buttons stays', widget.page)
+        _bk = [b for b in _bxs if b.back][0]
+        tap(_bk.x + _bk.w // 2, _bk.y + _bk.h // 2)
+        assert widget.page != 7, 'TOOLS: BACK turns the page'
+    widget.page = 7
+_tpaint()
+_tback(tapxy)
+print('TOOLS (Ethos %s): BACK, a tap beside the buttons stays OK' % tag)
 if NATIVE and _BF == 'BFOLD':
     print('TOOLS (Ethos %s): old Betaflight shows the blocked screen OK' % tag)
 elif NATIVE and _BF:
