@@ -34,6 +34,7 @@ class InavCal:
         self.sample = None         # (index, end time)
         self.fail_next = False     # the next full set fails (sensorCalibrationSolve...)
         self.saves = 0
+        self.stale = None          # the next calibration-data answer (a late copy of an older one)
 
     def _tick(self):
         now = self.clock()
@@ -68,6 +69,9 @@ class InavCal:
 
     def reply14(self):
         self._tick()
+        if self.stale is not None:
+            out, self.stale = self.stale, None
+            return out
         out = [self.flags()]
         for v in self.acc_zero + [4096] * 3 + self.mag_zero: out += list(struct.pack('<h', v))
         return out + [0, 0] + list(struct.pack('<hhh', 1024, 1024, 1024))
@@ -103,6 +107,7 @@ def run_inav(ttap, twait, pt, cal, set_sensors, log=print, tag='', shot=None):
     cal.calibrated, cal.pos = True, [False] * 6
     settle()
     acc('nose up', 'Not taken: INAV is calibrated', 'warn')
+    cal.stale = cal.reply14()   # over mLRS: the first read after the tap is a late copy (still calibrated)
     acc('level', 'Acc 1/6 done. Next: upside down, nose up, nose down, left down, right down')
     acc('level', 'Acc 1/6: nothing new taken', 'warn')
     acc('upside down', 'Acc 2/6 done. Next: nose up')

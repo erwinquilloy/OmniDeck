@@ -76,6 +76,9 @@ local function watch(P)
     end
     if c.what == "acc" then
       local f = cd.f
+      -- no change can be a late answer to a read from before the tap (over mLRS a slow request is
+      -- sent again and INAV answers each copy): only a second, fresh read that agrees counts
+      if f == c.f0 and not c.again then c.again, c.judge = true, now + 1.5 return end
       cal = nil
       if f == 63 then
         -- 0x3F before the tap too: calibrated, and a side other than level is not taken
