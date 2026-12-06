@@ -72,6 +72,7 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 ### Map (EdgeTX)
 
 - **No more blank map while zooming.** The tiles of the last zoom stay on screen, stretched, until the new zoom's tiles have loaded, and zooming back shows them at once without reading the SD card. The TX16S MK3 uses less of EdgeTX's Lua time while zooming (76 % of the limit at most, from 90-95 %). Ethos maps are unchanged.
+- **EdgeTX: one tap turns the page.** On the TX16S MK3 a tap sometimes needed a second one: on the busy main and map pages EdgeTX can drop the touch's press, and a touch that ended without its "tap" event was ignored. It now counts; a drag stays a drag.
 
 ### mLRS
 
