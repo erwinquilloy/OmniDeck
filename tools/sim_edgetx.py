@@ -1545,7 +1545,10 @@ frame(G.EVT_TOUCH_BREAK, {'x': 100, 'y': 160})
 assert wd.page == 2, 'a drag is not a tap'
 # every order a tap may arrive in turns the page once, on the main and the map page: EdgeTX hands
 # one event per update, so a FIRST or a BREAK can be missing (MK3 2026-11-27: map taps did nothing)
-for _seq in (('FIRST', 'BREAK'), ('FIRST', 'TAP'), ('FIRST', 'BREAK', 'TAP'), ('BREAK', 'TAP'), ('TAP',)):
+# ('BREAK',) and ('SLIDE', 'BREAK'): the FIRST lost and no TAP (a press a little long or not quite
+# still) - the MK3 "tap twice" (user 2026-12-06)
+for _seq in (('FIRST', 'BREAK'), ('FIRST', 'TAP'), ('FIRST', 'BREAK', 'TAP'), ('BREAK', 'TAP'), ('TAP',),
+             ('BREAK',), ('SLIDE', 'BREAK'), ('SLIDE', 'BREAK', 'TAP')):
     for _p0 in (1, 2):
         wd.page = _p0
         step(0.6)
@@ -1562,6 +1565,19 @@ for _p0 in (1, 2):
     step(0.3)
     _want = 1 if (NATIVE and _p0 == 2) else _p0 + 1
     assert wd.page == _want, ('drag-like BREAK then TAP: one page', _p0, wd.page)
+    # the same without the TAP: no SLIDE came, so it is still a tap (MK3 user 2026-12-06)
+    wd.page = _p0
+    step(0.6)
+    frame(G.EVT_TOUCH_FIRST, {'x': 100, 'y': 100}); frame(G.EVT_TOUCH_BREAK, {'x': 100, 'y': 160})
+    step(0.3)
+    assert wd.page == _want, ('drag-like BREAK, no TAP: one page', _p0, wd.page)
+    # a real drag whose FIRST was lost: SLIDEs then the lift, no page
+    wd.page = _p0
+    step(0.6)
+    frame(G.EVT_TOUCH_SLIDE, {'x': 100, 'y': 100}); frame(G.EVT_TOUCH_SLIDE, {'x': 100, 'y': 160})
+    frame(G.EVT_TOUCH_BREAK, {'x': 100, 'y': 160})
+    step(0.3)
+    assert wd.page == _p0, ('a drag with its FIRST lost is not a tap', _p0, wd.page)
 print('tap orders FIRST/BREAK/TAP: one page each on main + map OK')
 step(0.4)   # 12.6 s above + 0.4 = whole telemetry feeds (0.25 s): later checks keep their timing
 
