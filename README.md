@@ -547,6 +547,8 @@ One tap does what a stick command or a ground station button does, at the field 
 
 ![TOOLS on a TX16S MK2](docs/screens/edgetx_tools.png)
 
+TOOLS page credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm).
+
 ## PARAMS page (parameter editor)
 
 ![PARAMS page, FLIGHT group](docs/screens/params.png)
@@ -1029,7 +1031,7 @@ OmniDeck is written by Erwin Quilloy. It builds on what these projects worked ou
 - **[iNav OpenTX Telemetry Widget](https://github.com/iNavFlight/OpenTX-Telemetry-Widget)** (iNavFlight): how INAV flight time is counted, from arming.
 - **dashx Project:** reading Ethos's own telemetry-lost flag, so a lost link shows at once.
 - **[LeoBar (leobarua)](https://github.com/leobarua):** hardware.
-- **[Marcin J (jaroszmm)](https://github.com/jaroszmm):** contributor and tester.
+- **[Marcin J (jaroszmm)](https://github.com/jaroszmm):** contributor and tester, and credit for the TOOLS page.
 - **Testers:** thank you to everyone who tested the pre-release builds and sent feedback.
 - **Voices:** Aria and Guy are generated with Microsoft Edge text-to-speech voices.
 

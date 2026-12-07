@@ -32,6 +32,8 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 ### TOOLS page (new)
 
+Credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm).
+
 - One tap does what a stick command or a ground station button does, on the X20, X18 and EdgeTX. Off by default: widget settings (Ethos) or OmniDeck Setup (EdgeTX), "Tools page" = On. OmniDeck finds the flight controller by itself and shows its buttons:
   - **INAV:** calibrate Acc / Mag, profile 1-3, battery profile 1-3, Save, Reboot.
   - **Betaflight:** calibrate Acc / Mag, PID profile 1-4, rate profile 1-4, Acc trim (pitch / roll, one step a tap, as the stick trims), Save, Reboot. Profile and trim changes are saved after the disarm.
