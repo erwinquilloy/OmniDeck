@@ -2,8 +2,8 @@
 
 OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-and-white EdgeTX radios. Newest first. Each entry lists what changed since the previous public release, as it behaves in that version. The parameter tool for black-and-white radios, the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor), has its own releases.
 
-- [OmniDeck 1.0.1](#omnideck-101--not-released-yet)
-- [OmniDeck Mono 0.1.3](#omnideck-mono-013--not-released-yet)
+- [OmniDeck 1.0.1](#omnideck-101--2026-12-07)
+- [OmniDeck Mono 0.1.3](#omnideck-mono-013--2026-12-07)
 - [OmniDeck 1.0.0](#omnideck-100--2026-11-27)
 - [OmniDeck Mono 0.1.2](#omnideck-mono-012--2026-11-27)
 - [OmniDeck 0.4.1](#omnideck-041--2026-11-23)
@@ -11,7 +11,7 @@ OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-
 - [OmniDeck Mono 0.1.0](#omnideck-mono-010--2026-11-20)
 - [OmniDeck 0.3.0](#omnideck-030--2026-11-12)
 
-## OmniDeck 1.0.1 — not released yet
+## OmniDeck 1.0.1 — 2026-12-07
 
 Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and EdgeTX colour radios (TX16S MK2 480 × 272, TX16S MK3 800 × 480).
 
@@ -85,7 +85,7 @@ Changes since 1.0.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 - **Rover and boats** show their own mode names (Rover 4.7.3): HOLD read "ACRO", and STEERING, DOCK, SMART RTL had no name. A rover's HOLD says "Hold" in the voice.
 
-## OmniDeck Mono 0.1.3 — not released yet
+## OmniDeck Mono 0.1.3 — 2026-12-07
 
 Changes since Mono 0.1.2 (black-and-white EdgeTX radios).
 

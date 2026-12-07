@@ -982,11 +982,11 @@ OmniDeck Mono is OmniDeck for EdgeTX radios with a black-and-white screen: 128 x
 
 ![OmniDeck Mono main page](docs/mono/img/main.png)
 
-**Status:** 0.1.2, beta. Bench-tested on a TX12 MK2 (EdgeTX 2.12) with ArduPilot and INAV over ExpressLRS, and over mLRS 1.4.04, and tested by a tester on a RadioMaster GX12. Not yet tried on the Pocket or Boxer. 0.1.2 uses the whole width of 212 x 64 screens (Taranis X9D, X9D+, X9E), checked in the simulator but not yet on a Taranis; on 128 x 64 it looks the same as 0.1.1.
+**Status:** 0.1.3, beta. 0.1.3 adds PX4 over mLRS (flight modes with QGroundControl's names, PX4 voice) and Rover mode names. Bench-tested on a TX12 MK2 (EdgeTX 2.12) with ArduPilot and INAV over ExpressLRS, and over mLRS 1.4.04, and tested by a tester on a RadioMaster GX12. Not yet tried on the Pocket or Boxer. 0.1.2 uses the whole width of 212 x 64 screens (Taranis X9D, X9D+, X9E), checked in the simulator but not yet on a Taranis; on 128 x 64 it looks the same as 0.1.1.
 
 **Full guide: [OmniDeck Mono](docs/mono/README.md)** (install, keys, every page, settings, memory, problems).
 
-- **Download:** `OmniDeck_Mono_0.1.2.zip` from the [OmniDeck Mono release](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.2). Copy its `SCRIPTS` folder to the root of the SD card, then **MODEL › DISPLAY**, a screen, **Script**, **omnid**. Keep the `.luac` files: the radio runs out of memory compiling the telemetry code itself.
+- **Download:** `OmniDeck_Mono_0.1.3.zip` from the [OmniDeck Mono release](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.3). Copy its `SCRIPTS` folder to the root of the SD card, then **MODEL › DISPLAY**, a screen, **Script**, **omnid**. Keep the `.luac` files: the radio runs out of memory compiling the telemetry code itself.
 - **Pages:** Main (horizon, heading and home marker, and a labelled column: ALT, SPD, H, BAT, CUR, EF, TIM), Map (aircraft- or home-centred, wheel zoom, coordinates), Messages (ArduPilot), Flight stats (optional), Link check, Sensor check (optional). ENTER moves to the next page. The flight summary opens by itself at disarm and goes back to the start page after 15 s, and a flight log can be written to the SD card.
 - **Settings:** SYS › Tools › OmniDeck Setup, per model: voice, message beeps, units, summary, flight log, voltage and low-altitude alarms, pack capacity, start page, map view, optional pages and link.
 - **Units:** `m`, `km` above 999 m, `k` for km and km/h, `ft`, `mi`, `WH/km` and the rest as set in Setup.

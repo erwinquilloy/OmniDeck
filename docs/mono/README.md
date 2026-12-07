@@ -4,7 +4,7 @@ OmniDeck for EdgeTX radios with a black-and-white screen: 128 × 64, and from 0.
 
 ![Main page in FBWA, 1.5 km out, on its way home](img/main.png)
 
-**Status:** 0.1.3, beta, in testing (the last released version is [0.1.2](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.2)). Bench-tested on a RadioMaster TX12 MK2 (EdgeTX 2.12) with ArduPilot and INAV over ExpressLRS, and over mLRS 1.4.04, and tested by a tester on a RadioMaster GX12. Not yet tried on the Pocket or Boxer.
+**Status:** 0.1.3, beta ([release](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.3)). Bench-tested on a RadioMaster TX12 MK2 (EdgeTX 2.12) with ArduPilot and INAV over ExpressLRS, and over mLRS 1.4.04, and tested by a tester on a RadioMaster GX12. Not yet tried on the Pocket or Boxer.
 
 ### Changes since 0.1.2
 
@@ -53,7 +53,7 @@ Questions, ideas and flight reports: chat with us on the [Arduplane Stratos Disc
 
 ## Install
 
-1. Download `OmniDeck_Mono_0.1.2.zip` from the [OmniDeck Mono release](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.2) (0.1.3, with PX4, is in testing and will be on the [releases page](https://github.com/erwinquilloy/OmniDeck/releases) as `OmniDeck_Mono_0.1.3.zip`).
+1. Download `OmniDeck_Mono_0.1.3.zip` from the [OmniDeck Mono release](https://github.com/erwinquilloy/OmniDeck/releases/tag/mono-v0.1.3).
 2. Connect the radio by USB and pick **USB Storage (SD)**, or put the card in a card reader.
 3. Copy the `SCRIPTS` folder from the zip to the **root** of the card, merging with the folder already there:
 
