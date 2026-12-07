@@ -171,7 +171,6 @@ Download the package for your radio from the [releases page](https://github.com/
 |---|---|
 | `OmniDeck_Ethos_Suite_1.0.1.zip` | Any Ethos colour radio, installed with **Ethos Suite**. Holds both screen sizes; the radio picks the right one. |
 | `OmniDeck_Ethos_1.0.1.zip` | The same Ethos files, to copy onto the radio by hand. |
-| `OmniDeck_Ethos_1.0.1_X18_update.zip` | X18 owners updating who already have the voice packs: the X18 code only, no X20 code and no audio. |
 | `OmniDeck_EdgeTX_1.0.1.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 (480 x 320), Jumper T18 (480 x 272). |
 
 **No SD card?** On radios that keep everything on built-in storage, the same folders go on the radio's internal drive: the one that already holds `scripts` (Ethos) or `WIDGETS` (EdgeTX). Wherever this guide says "card", read that drive. Put map tiles on the same drive as OmniDeck, and check the free space first: a satellite tile set can run to hundreds of MB.
