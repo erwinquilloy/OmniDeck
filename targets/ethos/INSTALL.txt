@@ -6,7 +6,15 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
-WHAT'S NEW IN 1.1a (test build, after 1.0.1)
+WHAT'S NEW IN 1.1.0b (test build, after 1.0.1)
+- PARAMS, Betaflight: a SLIDERS tab (first), the Configurator's tuning sliders: PID sliders
+  on / off, master multiplier, P & I, D, FF, dynamic damping, I, pitch:roll, gyro and D-term filter
+  sliders. A save sends all sliders and Betaflight works out the PIDs and filters again; the other
+  tabs are read again. While the PID sliders are on, a PID changed by hand is overwritten at the
+  next slider save.
+- PARAMS, INAV: an EZ TUNE tab after MC PID (multirotor). A change is applied at once and the
+  hover PIDs are read again.
+- Your own lists (params.txt): setting names up to 40 characters.
 - PX4 over ExpressLRS / Crossfire: OmniDeck now knows a PX4 from its own CRSF mode names. The top
   bar no longer says ARMED from the start: PX4 sends no armed state over CRSF, so none is shown
   (and no flight summary, armed / battery call-outs). PX4 itself sends "Auto" for Hold, Takeoff,
