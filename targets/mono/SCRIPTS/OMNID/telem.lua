@@ -160,7 +160,7 @@ end
 -- always mode 0 for PX4, and mLRS Tx firmware from 2026-11-29 writes PX4's mode as text into the
 -- CRSF flight mode sensor (ArduPilot's mode 0 always "STAB" on a copter, "MANU" otherwise). 0x5001
 -- on mode 0 while the text names another PX4 mode for 2 s = PX4; any other 0x5001 mode ends it.
--- Names as QGroundControl shows them; a fixed wing's Position / Hold are Cruise / Orbit.
+-- Names as QGroundControl shows them, for every vehicle type (a plane's Position and Hold too).
 local PX4_NAMES = ",MANU=Manual,ALTH=Altitude,POSI=Position,ORBT=Orbit,SLOW=Position Slow,RDY=Ready," ..
   "TKOF=Takeoff,LOIT=Hold,MISS=Mission,RTL=Return,LAND=Land,FOLL=Follow Me,PLND=Precision Land," ..
   "VTKO=VTOL Takeoff,GUID=Guided Course,DESC=Descend,ACRO=Acro,OFFB=Offboard,STAB=Stabilized," ..
@@ -170,7 +170,6 @@ local function px4FromText(raw)
   if type(raw) ~= "string" then return end
   local name = string.match(string.gsub(raw, "[%*!%?]+$", ""), "^%s*(.-)%s*$")   -- "RTL *" -> "RTL"
   local m = name ~= "" and string.match(PX4_NAMES, "," .. name .. "=([^,]+),") or nil
-  if m and s.frame == 1 then m = (name == "POSI" and "Cruise") or (name == "LOIT" and "Orbit") or m end
   if s.px4 then
     if m then s.mode = m end
     return
