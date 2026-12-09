@@ -85,6 +85,7 @@ Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md)
 | RadioMaster TX16S MK2 | EdgeTX | 480 x 272 | Tested |
 | RadioMaster TX16S MK3 / MK3 Max | EdgeTX | 800 x 480 | Tested |
 | RadioMaster TX15 | EdgeTX | 480 x 320 | Tested (tester) |
+| Jumper T15 | EdgeTX | 480 x 320 | Tested (tester) |
 | Jumper T18 | EdgeTX | 480 x 272 | Tested |
 | RadioMaster TX12 MK2 | EdgeTX ([OmniDeck Mono](#omnideck-mono-black-and-white-radios)) | 128 x 64 | Tested (bench) |
 | RadioMaster GX12 | EdgeTX (OmniDeck Mono) | 128 x 64 | Tested (tester) |
@@ -97,7 +98,8 @@ ArduPilot sends FrSky passthrough telemetry (the same data Yaapu uses) over ever
 | Link | Radio | ArduPilot | INAV | Betaflight | PX4 |
 |---|---|---|---|---|---|
 | TBS Crossfire (CRSF) | Ethos, EdgeTX | Tested | Tested | Tested | Not tested |
-| ExpressLRS (CRSF) | Ethos, EdgeTX | Tested | Tested | Tested | Not tested |
+| ExpressLRS (CRSF) | Ethos, EdgeTX | Tested | Tested | Tested | Tested (limited, [why](#setup-with-expresslrs-or-crossfire)) |
+| ExpressLRS MAVLink mode | Ethos, EdgeTX | Not tested | Tested | Tested | Not tested |
 | mLRS (CRSF passthrough) | Ethos, EdgeTX | Tested | Tested | Tested (MAVLink) | Tested |
 | FrSky F.Port (R9, Archer 2.4) | Ethos | Tested | Tested | Not tested | — |
 | FrSky S.Port | Ethos | Not tested | Not tested | Not tested | — |
@@ -107,7 +109,7 @@ ArduPilot sends FrSky passthrough telemetry (the same data Yaapu uses) over ever
 - **ArduPilot** (Plane, QuadPlane, Copter and Rover, with each one's own mode names): attitude, GPS, home, battery and capacity, flight mode, armed and flying flags, failsafes, waypoint, wind and status messages. Flight time counts only while ArduPilot reports it is flying.
 - **INAV** (tested with 7 and 9): attitude, GPS, altitude, speeds, battery, flight mode and ready to arm. Airspeed only with a pitot, real or virtual. No status messages. Flight time counts from arming.
 - **Betaflight:** attitude, GPS, speed, battery, flight mode, and ready to arm from the CRSF flight mode text. No airspeed and no status messages. Over **mLRS**, Betaflight 2025.12 or later runs its receiver link as MAVLink (`serialrx_provider` MAVLINK) and mLRS turns that into the same telemetry; its modes show Betaflight's names (with Tx Ser Port = cbridge at once; otherwise from Betaflight 2026.6's first "Arming disabled" message). The same goes for ExpressLRS in MAVLink mode, and for INAV over either link (recognised by its OSD message). TOOLS and PARAMS need MSP, which those links don't carry: both pages leave the cycle.
-- **PX4** over mLRS: mLRS turns PX4's MAVLink into the same passthrough telemetry as ArduPilot's (attitude, GPS, home, battery, armed, status messages), and the flight mode comes from mLRS's mode text, shown with QGroundControl's names. Details in [PX4](#px4).
+- **PX4** over mLRS: mLRS turns PX4's MAVLink into the same passthrough telemetry as ArduPilot's (attitude, GPS, home, battery, armed, status messages), and the flight mode comes from mLRS's mode text, shown with QGroundControl's names. Over ExpressLRS or Crossfire only PX4's own CRSF telemetry arrives: no arming state, no messages, and one name ("Auto") for several modes. Details in [PX4](#px4).
 - **Throttle:** ArduPilot sends its real throttle output. INAV and Betaflight send none, so THR shows your radio's throttle stick (0 to 100 %), which can differ from the motor in INAV's automatic modes.
 
 ### ArduPilot over TBS Crossfire at 50 Hz
@@ -167,11 +169,19 @@ When requests go out and no answer comes back, the PARAMS page says **"The fligh
 
 Download the package for your radio from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases) and unzip it on the PC; the Ethos Suite zip goes to Ethos Suite as it is, unopened. The other two zips each hold an `INSTALL.txt` with the same steps.
 
+**Voice packs are a separate download** (from the release after 1.0.1), so the OmniDeck zips stay small (under 0.5 MB) and quick to update. Extract the voice zip for your radio at the **root** of the SD card, once: it adds the `audio` folder next to OmniDeck, and OmniDeck updates leave that folder alone. The Ethos Suite package still has the voices built in.
+
+| Voice pack | For |
+|---|---|
+| `OmniDeck_Voice_Ethos.zip` | Ethos, copied by hand: `scripts/omnideck/audio/Aria`, `audio/Guy`. Not needed with the Suite package. |
+| `OmniDeck_Voice_EdgeTX.zip` | EdgeTX: `WIDGETS/OmniDeck/audio/Aria`, `audio/Guy`. |
+| `OmniDeck_Voice_ArIt_Italian.zip` | Italian voice (both systems; its README says where it goes). |
+
 | Package | For |
 |---|---|
 | `OmniDeck_Ethos_Suite_1.0.1.zip` | Any Ethos colour radio, installed with **Ethos Suite**. Holds both screen sizes; the radio picks the right one. |
 | `OmniDeck_Ethos_1.0.1.zip` | The same Ethos files, to copy onto the radio by hand. |
-| `OmniDeck_EdgeTX_1.0.1.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 (480 x 320), Jumper T18 (480 x 272). |
+| `OmniDeck_EdgeTX_1.0.1.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 and Jumper T15 (480 x 320), Jumper T18 (480 x 272). |
 
 **No SD card?** On radios that keep everything on built-in storage, the same folders go on the radio's internal drive: the one that already holds `scripts` (Ethos) or `WIDGETS` (EdgeTX). Wherever this guide says "card", read that drive. Put map tiles on the same drive as OmniDeck, and check the free space first: a satellite tile set can run to hundreds of MB.
 
@@ -250,14 +260,25 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 
 ## Flight controller setup
 
-| Flight controller | Link | Setting |
-|---|---|---|
-| ArduPilot | CRSF (ELRS, Crossfire) | `RC_OPTIONS` bit 8, CRSF passthrough. With ELRS keep packet rate × telemetry ratio above about 30 telemetry frames a second. |
-| ArduPilot | S.Port | `SERIALn_PROTOCOL 10` |
-| ArduPilot | F.Port (R9, Archer 2.4) | `SERIALn_PROTOCOL 23` |
-| ArduPilot | mLRS | Set the Tx module to send CRSF passthrough to the radio. |
-| INAV, Betaflight | CRSF | Normal CRSF telemetry. |
-| INAV | S.Port, F.Port | Serial RX, provider `FPORT` (F.Port), half-duplex ON, signal on the UART's TX pad. Turn on **Use Pitch & Roll sensors in telemetry** for the horizon. |
+What reaches the radio decides what OmniDeck can show. Five ways in:
+
+- **FrSky passthrough** (ArduPilot over CRSF, S.Port or F.Port, and mLRS): the telemetry Yaapu reads. Everything on the main page, map and messages.
+- **CRSF telemetry** (INAV, Betaflight and PX4 over ELRS or Crossfire): the radio's own sensors. No status messages.
+- **MAVlite over CRSF** (ArduPilot with Stratos firmware; S.Port / F.Port on any ArduPilot): parameters and the TOOLS page, carried inside the passthrough link.
+- **MSP over CRSF** (INAV, Betaflight): PARAMS, TOOLS and INAV mission download.
+- **MAVLink through the mLRS bridge** (mLRS Tx Ser Port = **cbridge**): real MAVLink to the radio. PARAMS and missions on ArduPilot and PX4, PX4's mode names, Return type.
+
+| Flight controller | Link | Setting | Telemetry | PARAMS, TOOLS, missions |
+|---|---|---|---|---|
+| ArduPilot | CRSF (ELRS, Crossfire) | `RC_OPTIONS` bit 8, CRSF passthrough. With ELRS keep packet rate × telemetry ratio above about 30 telemetry frames a second. | Passthrough | MAVlite: needs [Stratos](#parameters-and-missions-what-you-need) |
+| ArduPilot | S.Port | `SERIALn_PROTOCOL 10` | Passthrough | MAVlite |
+| ArduPilot | F.Port (R9, Archer 2.4) | `SERIALn_PROTOCOL 23` | Passthrough | MAVlite |
+| ArduPilot | mLRS | Tx module sends CRSF passthrough to the radio; **Tx Ser Port = cbridge** for parameters and missions. | Passthrough | MAVLink (cbridge) |
+| INAV, Betaflight | CRSF (ELRS, Crossfire) | Normal CRSF telemetry. | CRSF sensors | MSP (INAV 9.1+, Betaflight 4.5 / 2025.12 / 2026.6) |
+| INAV | S.Port, F.Port | Serial RX, provider `FPORT` (F.Port), half-duplex ON, signal on the UART's TX pad. Turn on **Use Pitch & Roll sensors in telemetry** for the horizon. | S.Port sensors | MSP |
+| INAV, Betaflight | mLRS or ELRS MAVLink mode | Receiver link as MAVLink (INAV: `MAVLINK` telemetry; Betaflight 2025.12+: `serialrx_provider` MAVLINK). | Passthrough (from MAVLink) | None: no MSP on these links |
+| PX4 | mLRS | [Setup with mLRS](#setup-with-mlrs). | Passthrough + mode text | MAVLink (cbridge): PARAMS only |
+| PX4 | CRSF (ELRS, Crossfire) | [Setup with ExpressLRS or Crossfire](#setup-with-expresslrs-or-crossfire). | CRSF sensors, limited | None |
 
 - **INAV and Betaflight:** power the aircraft and run **Model › Telemetry › Discover new sensors** on the radio before using OmniDeck. After changing links, delete the old sensors and discover again.
 - **ArduPilot ground speed next to airspeed** needs `FRSKY_OPTIONS` bit 0; otherwise only one of the two is sent.
@@ -275,7 +296,7 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 
 ## PX4
 
-OmniDeck shows a PX4 aircraft over **mLRS**: the main page, map, messages, voice and the PARAMS page. mLRS turns PX4's MAVLink into the passthrough telemetry OmniDeck reads for ArduPilot, so the screens work as they do there. Telemetry tested with PX4 over mLRS 2.4 GHz on an X20S; the PX4 PARAMS page so far in the simulator (EdgeTX, X20, X18) against a simulated PX4 1.17. ExpressLRS and Crossfire with PX4 are not tested.
+OmniDeck shows a PX4 aircraft over **mLRS**: the main page, map, messages, voice and the PARAMS page. mLRS turns PX4's MAVLink into the passthrough telemetry OmniDeck reads for ArduPilot, so the screens work as they do there. Telemetry tested with PX4 over mLRS 2.4 GHz on an X20S, and PX4 over ExpressLRS by a tester (with the limits [below](#setup-with-expresslrs-or-crossfire)); the PX4 PARAMS page tested over mLRS cbridge by a tester.
 
 ### Flight modes
 
@@ -283,7 +304,7 @@ The top bar and the voice use the names **QGroundControl** shows: Manual, Altitu
 
 - **Needs mLRS Tx firmware from 2026-11-29 or later** (a pre-release at the time of writing). The mode reaches the radio only as mLRS's mode text, and the official mLRS 1.5 sends none for PX4: the top bar then stays on the mode-0 name (STABILIZE on a copter, MANUAL on a plane). QGroundControl is not affected, it reads PX4's own messages.
 - OmniDeck takes the aircraft for a PX4 once that text has named a PX4 mode for 2 s. During the first 2 s after connecting the top bar can show the ArduPilot name.
-- **Fixed wing:** Position shows as **Cruise** and Hold as **Orbit**, as PX4 and QGroundControl name them for a plane. A VTOL keeps Position and Hold (OmniDeck can't tell from the mLRS text whether it flies as a plane).
+- **Fixed wing:** the same names as for every vehicle, as QGroundControl shows them: Position and Hold (Orbit and Altitude Cruise are modes of their own).
 - The voice says each mode ("Position flight mode", "Return flight mode" ...), and PX4 messages worth hearing: takeoff and landing detected, failsafe, low / critical / emergency battery, ground station link lost and regained, arming denied, preflight check failed, pilot took over, mission complete, no valid mission, mode change failed, terrain collision risk.
 
 #### Return and its type
@@ -325,9 +346,13 @@ Reboot PX4 after changing them. In the mLRS Lua script:
 - **Rx Snd RadioStat** = **meth_b**: mLRS's flow-control method for PX4 (`ardu_1` is ArduPilot's).
 - **Tx Ser Port** = **cbridge**: needed for the PARAMS page ([what you need](#parameters-and-missions-what-you-need)).
 
-### Setup with ExpressLRS or Crossfire (not tested)
+### Setup with ExpressLRS or Crossfire
 
-PX4 reads CRSF on a full UART, not on RC IN: set `RC_CRSF_PRT_CFG` to that port (for example 102, TELEM 2; PX4 sets 420000 baud itself), `RC_CRSF_TEL_EN` = 1 for telemetry, and no MAVLink instance on the same port. OmniDeck should then show the standard CRSF sensors (attitude, GPS, battery, link) and the flight mode text PX4 sends; this combination hasn't been tried yet. **No PARAMS page:** PX4 parameters need MAVLink, which only mLRS cbridge brings to the radio.
+PX4 reads CRSF on a full UART, not on RC IN: set `RC_CRSF_PRT_CFG` to that port (for example 102, TELEM 2; PX4 sets 420000 baud itself), `RC_CRSF_TEL_EN` = 1 for telemetry, and no MAVLink instance on the same port. OmniDeck then shows PX4's own CRSF telemetry: attitude, GPS, battery, altitude, link, and the flight mode. It knows a PX4 from its mode names and uses PX4's voice. PX4 sends less over CRSF than over mLRS, and nothing on the radio can fill the gaps:
+
+- **No armed state.** PX4's CRSF telemetry never says armed or disarmed, so the top bar shows neither (it used to read ARMED from the start). What follows from arming doesn't happen either: no flight summary on disarm, no armed / disarmed call-outs, no battery call-outs, and home is the first good GPS fix.
+- **One name for several modes.** PX4 sends **Auto** for Hold, Takeoff, Land, Follow Me, Precision Land and Descend, and **Unknown** for Position Slow, Orbit and VTOL Takeoff (a fixed wing's Position comes as **Cruise**). OmniDeck shows and says what arrives ("Unknown" is silent).
+- **No messages, no PARAMS, no TOOLS:** those need MAVLink, which only mLRS cbridge brings to the radio. For the full picture use mLRS ([Setup with mLRS](#setup-with-mlrs)).
 
 ### PX4 parameters
 
@@ -465,11 +490,13 @@ A **Page switch** turns the pages with a switch on the radio, also when OmniDeck
 |---|---|
 | Main | Always. |
 | Map | Always. |
-| Messages | Setting **Messages page**: Auto (ArduPilot only, the default), On or Off. |
+| Messages | Setting **Messages page**: Auto (the default), On or Off. Auto = in the cycle when messages arrive: ArduPilot, PX4 over mLRS, and INAV or Betaflight over MAVLink (mLRS, ELRS MAVLink mode). Not for INAV, Betaflight or PX4 over CRSF, S.Port or F.Port, which send none. |
 | Flight stats | Setting **Flight stats page**, Off by default. On: always in the cycle, live during the flight. |
 | Sensor check | Setting **Sensor check page**, Off by default. Turn it on when you report a problem. |
-| TOOLS | Setting **Tools page**, Off by default. ArduPilot, INAV and Betaflight; right before PARAMS. See [TOOLS page](#tools-page). |
-| PARAMS | Setting **Params page**, Off by default. ArduPilot, INAV 9.1+ and Betaflight 4.5 / 2025.12 / 2026.6. ENTER and the wheel work inside the page; RTN leaves it (see [keys](#keys-and-touch)). |
+| TOOLS | Setting **Tools page**, Off by default. ArduPilot, INAV and Betaflight; right before PARAMS. See [TOOLS page](#tools-page). With a PX4 the page says "No tools for PX4" (calibrate in QGroundControl). |
+| PARAMS | Setting **Params page**, Off by default. ArduPilot, PX4 (over mLRS cbridge), INAV 9.1+ and Betaflight 4.5 / 2025.12 / 2026.6. ENTER and the wheel work inside the page; RTN leaves it (see [keys](#keys-and-touch)). A PX4 over ELRS or Crossfire gets a page saying it needs mLRS cbridge. |
+
+**INAV or Betaflight over MAVLink** (mLRS, or ExpressLRS in MAVLink mode): TOOLS and PARAMS leave the cycle, because both need MSP and these links carry only MAVLink. Messages stay (Auto). Until the first message or heartbeat shows which flight controller it is, it looks like ArduPilot for a moment.
 
 The **flight summary** opens by itself on disarm (if **Flight summary on disarm** is On and the aircraft was armed for at least 10 s) and goes back to the main page after 15 s. Tap or turn to another page to leave sooner.
 
