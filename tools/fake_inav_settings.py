@@ -40,6 +40,7 @@ def settings():
         'fw_tpa_time_constant': _s(2, 0, 5000, [2000, 2000], 0x10),
         'nav_mc_hover_thr': _s(2, 1000, 2000, 1300), 'nav_land_maxalt_vspd': _s(2, 100, 2000, 200),
         'nav_land_minalt_vspd': _s(2, 50, 500, 50),
+        'mixer_control_profile_linking': _s(0, 0, 1, 1, look=['OFF', 'ON']),   # a VTOL (sims switch it off for a plane)
         'ez_enabled': _s(0, 0, 1, 1, look=['OFF', 'ON']), 'ez_filter_hz': _s(2, 20, 300, 110),
         'ez_axis_ratio': _s(0, 25, 175, 110), 'ez_response': _s(0, 0, 200, 100), 'ez_damping': _s(0, 0, 200, 100),
         'ez_stability': _s(0, 0, 200, 100), 'ez_aggressiveness': _s(0, 0, 200, 100), 'ez_rate': _s(0, 0, 200, 100),

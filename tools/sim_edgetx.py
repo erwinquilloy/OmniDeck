@@ -1171,9 +1171,19 @@ if NATIVE:
         _igoto('nav_rth_alt_mode'); _iwait('nav_rth_alt_mode'); _ipump(10)
         frame(G.EVT_VIRTUAL_ENTER); _ipump(10)
         render('etx_iparams_lookup_%s.png' % tag, 6)
-        # EZ TUNE: response 100 -> 105 by name, then MSP2_PID makes INAV apply it to the hover PIDs
+        # EZ TUNE on a VTOL in fixed-wing mode (mixer profile 1 = AIRPLANE, linking ON): shown, locked
         frame(G.EVT_VIRTUAL_EXIT)
         _igoto('ez_response'); _iwait('ez_response'); _ipump(10)
+        assert PRi.inav.vlink is True and PRi.inav.plat == 'AIRPLANE', ('VTOL seen', PRi.inav.vlink, PRi.inav.plat)
+        frame(G.EVT_VIRTUAL_ENTER); _ipump(10)
+        assert PRi.phase() == 'EZ Tune: switch the VTOL to multirotor to edit', ('EZ locked in FW mode', PRi.phase())
+        frame(G.EVT_VIRTUAL_EXIT); _ipump(10)
+        # the VTOL switched to multirotor (mixer + control profile 2): EZ TUNE editable
+        _fi.prof['mix'], _fi.prof['ctl'] = 1, 1
+        PRi.inav.plat = None; _ipump(40)
+        assert PRi.inav.plat == 'MULTIROTOR', PRi.inav.plat
+        _igoto('ez_response'); _iwait('ez_response'); _ipump(10)
+        # EZ TUNE: response 100 -> 105 by name, then MSP2_PID makes INAV apply it to the hover PIDs
         assert _v('ez_response') == 100, ('ez read', _v('ez_response'))
         render('etx_iparams_eztune_%s.png' % tag, 6)
         _r0, _st0 = getattr(_fi, 'ez_reads', 0), _fi.stores
@@ -1184,6 +1194,16 @@ if NATIVE:
         assert _fi.ez_reads == _r0 + 1 and _fi.stores == _st0 + 1, ('applied once + stored', _fi.ez_reads - _r0, _fi.stores - _st0)
         assert _fi.set['mc_p_roll']['v'][_fi.prof['ctl']] == 42, _fi.set['mc_p_roll']['v']
         assert PRi.phase() == 'Saved, verified and stored', PRi.phase()
+        # a plane (linking OFF) in fixed-wing mode: no EZ TUNE tab
+        frame(G.EVT_VIRTUAL_EXIT); frame(G.EVT_VIRTUAL_EXIT)
+        _fi.prof['mix'], _fi.prof['ctl'] = 0, 0
+        _fi.set['mixer_control_profile_linking']['v'] = 0
+        PRi.inav.plat = None; PRi.inav.vlink = None; _ipump(60)
+        _gr = list(PRi._groups().values())
+        assert PRi.inav.vlink is False and 'EZ TUNE' not in _gr and 'MC PID' in _gr, ('plane: EZ TUNE hidden', PRi.inav.vlink, _gr)
+        _fi.set['mixer_control_profile_linking']['v'] = 1
+        PRi.inav.plat = None; PRi.inav.vlink = None; _ipump(60)
+        assert 'EZ TUNE' in list(PRi._groups().values()), 'VTOL again: EZ TUNE back'
         # INAV armed while the radio's flight mode reads disarmed: "Edit in flight" Off = view only
         _fi.armed = True; st['armed'] = False
         _igoto('fw_p_roll'); _iwait('fw_p_roll'); _ipump(60)

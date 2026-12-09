@@ -237,6 +237,7 @@ INAV_SET = {
     'fw_tpa_time_constant': _s(2, 0, 5000, [2000, 2000], 0x10),
     'nav_mc_hover_thr': _s(2, 1000, 2000, 1300), 'nav_land_maxalt_vspd': _s(2, 100, 2000, 200),
     'nav_land_minalt_vspd': _s(2, 50, 500, 50),
+    'mixer_control_profile_linking': _s(0, 0, 1, 1, look=['OFF', 'ON']),   # a VTOL
     'platform_type': _s(0, 0, 5, [1, 0], 0x20, look=['MULTIROTOR', 'AIRPLANE', 'HELICOPTER', 'TRICOPTER', 'ROVER', 'BOAT']),
 }
 for _ax, _fw, _mc in (('roll', (5, 7, 0, 50), (40, 30, 23)), ('pitch', (5, 7, 0, 50), (40, 30, 23)), ('yaw', (6, 10, None, 60), (85, 45, None))):
