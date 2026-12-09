@@ -2537,7 +2537,7 @@ function P.paint(w, W, H, s, u, ctx)
     end
     local v = vals[r[2]]
     lcd.color(v == false and C.dim or C.txt)
-    lcd.drawText(lx, ry + 4, r[2])
+    lcd.drawText(lx, ry + 4, r.lab and r[3] or r[2])   -- SLIDERS / EZ TUNE: the label (the CLI name is long)
     local vc = C.txt
     if v == nil or v == false then vc = C.dim
     elseif r[10] == "bits" then vc = v == 0 and C.ok or v == -1 and C.bad or C.warn end

@@ -135,6 +135,7 @@ add(row("FILTERS", "rpm_filter_min_hz", "RPM min", "Hz", 30, 200, 5, 0, 1, { FIL
 -- >= 30 Hz), so the rows show n/a instead of a made-up 0 (seen on the SITL builds)
 for i = #rows - 5, #rows - 2 do rows[i].feat = "notch" end
 for i = #rows - 1, #rows do rows[i].feat = "rpm" end
+for _, r in ipairs(rows) do if r[1] == "SLIDERS" then r.lab = true end end   -- shown by label
 B.rows = rows
 
 local function rowOf(name) for _, r in ipairs(rows) do if r[2] == name then return r end end end
