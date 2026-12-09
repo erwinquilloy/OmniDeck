@@ -863,7 +863,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | INAV mission download | Off · On | Off by default. Ethos also has a Re-download button. |
 | **Pages** | | |
 | Page switch, Page switch action | A switch · Up previous, down next · Next page (flip up / press) · Position picks page | Changes page outside full screen too; see [Changing pages](#changing-pages). On Ethos new in 1.0.0, Up previous, down next by default. |
-| Messages page | Auto (ArduPilot only) · On · Off | |
+| Messages page | Auto · On · Off | Auto: in the cycle when messages arrive |
 | Flight stats page | Off · On | On: in the cycle, live in flight. |
 | Flight summary on disarm | On · Off | |
 | Sensor check page | Off · On | |
