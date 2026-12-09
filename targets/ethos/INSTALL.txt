@@ -369,8 +369,9 @@ Main page
   X18-size screens can show the minimap again (test 41's Lua savings leave room). A model set up
   before keeps what it showed.
 Pages (tap or ENTER)
-- ArduPilot: Main, Map, Messages. INAV / Betaflight: Main, Map (they send no messages).
-  Setting "Messages page": Auto (ArduPilot only), On, Off.
+- ArduPilot, PX4 over mLRS, INAV / Betaflight over MAVLink: Main, Map, Messages. INAV / Betaflight /
+  PX4 over CRSF, S.Port or F.Port: Main, Map (they send no messages).
+  Setting "Messages page": Auto (in the cycle when messages arrive), On, Off.
 - "Flight stats page" (Off by default): On puts the last flight's summary in the cycle. The
   summary still opens by itself on disarm ("Flight summary on disarm").
 - "Sensor check page" (Off by default): On puts the sensor check page in the cycle.

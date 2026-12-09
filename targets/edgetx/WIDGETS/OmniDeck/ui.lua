@@ -10,7 +10,7 @@ local _ENV = OD_ENV or _ENV
     1 MAIN  - avionics with a minimap
     2 MAP   - full-screen map with zoom buttons
     3 MSGS  - status messages; scroll with the wheel or by dragging. In the cycle for ArduPilot
-              (OmniDeck Setup "Messages page": Auto = ArduPilot only, On, Off)
+              (OmniDeck Setup "Messages page": Auto = when messages arrive, On, Off)
     4 SUMMARY - last flight; opens on disarm. In the cycle only with "Flight stats page" On
     5 CHECK - sensor check; in the cycle only with "Sensor check page" On
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
