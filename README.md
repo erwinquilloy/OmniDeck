@@ -683,7 +683,7 @@ VTOL and Q PID show only on a quadplane (`Q_ENABLE` 1). Choice parameters such a
 | Rover | STEER PID and SPEED PID groups |
 | PX4 | RATE PID and ATTITUDE groups |
 | INAV | FW PID and MC PID groups (including hover throttle and the two landing speeds), `fw_level_pitch_trim` ([INAV settings](#inav-settings)) |
-| Betaflight | PID group, the FF D group (all but `feedforward_averaging`), and the TUNE gains anti gravity, I-term relax cutoff, TPA rate, TPA breakpoint and throttle boost ([Betaflight settings](#betaflight-settings)) |
+| Betaflight | the PID sliders (filter sliders aside), PID group, the FF D group (all but `feedforward_averaging`), and the TUNE gains anti gravity, I-term relax cutoff, TPA rate, TPA breakpoint and throttle boost ([Betaflight settings](#betaflight-settings)) |
 
 In [your own list](#your-own-list-paramstxt-params-page--user) a built-in row keeps its own rule under any group name; a `[GROUP] flight` line, or a group named PID, Q PID, TRIM, FW PID or MC PID, makes its rows changeable in flight too.
 
@@ -766,10 +766,12 @@ With INAV 9.1 or later the page reads and changes INAV settings by their CLI nam
 | MISSION | `nav_wp_radius`, `nav_auto_speed`, `nav_max_auto_speed`, `nav_extra_arming_safety` |
 | FW PID | `fw_p_roll`, `_i`, `_d`, `_ff`, `fw_p_pitch`, `_i`, `_d`, `_ff`, `fw_p_yaw`, `_i`, `_ff`, `tpa_rate`, `tpa_breakpoint`, `fw_tpa_time_constant` |
 | MC PID | `mc_p_roll`, `_i`, `_d`, `mc_p_pitch`, `_i`, `_d`, `mc_p_yaw`, `_i`, `nav_mc_hover_thr`, `nav_land_maxalt_vspd`, `nav_land_minalt_vspd` |
+| EZ TUNE | `ez_enabled`, `ez_response`, `ez_damping`, `ez_stability`, `ez_aggressiveness`, `ez_axis_ratio`, `ez_filter_hz`, `ez_rate`, `ez_expo`, `ez_snappiness` |
 
 - **Save:** INAV sets the value, OmniDeck reads it back, then stores it in EEPROM while disarmed: **Saved, verified and stored**.
 - **In flight:** OmniDeck asks INAV itself whether it is armed. With **Params: edit in flight** = **Gains and trim**, the PID groups, level trim and hover throttle can be changed; they work at once and are stored after the disarm, on any page. The hint line shows **NOT STORED** until then. Keep the radio linked a few seconds after the disarm before unplugging the battery.
 - **VTOL** (`mixer_control_profile_linking` ON): INAV reads and writes the active profile only, shown on the hint line (for example "profile 2 MULTIROTOR"). Hover PIDs (MC PID) can be changed only in multirotor mode and plane PIDs (FW PID) only in fixed-wing mode; flip the VTOL switch on the bench, disarmed, to edit the other set.
+- **EZ TUNE** (multirotor): the Configurator's EZ Tune tab. With `ez_enabled` ON, INAV works out the multirotor PIDs, rates and filters from these sliders; OmniDeck makes INAV apply a change at once, and the MC PID rows are read again. n/a on a build without EZ Tune.
 - The INAV mission download pauses while the page talks to INAV.
 
 ### Betaflight settings
@@ -778,10 +780,11 @@ With INAV 9.1 or later the page reads and changes INAV settings by their CLI nam
 
 Betaflight 2026.6, the TUNE group; the hint line shows the version, the PID and rate profile and the rates type.
 
-With Betaflight 4.5, 2025.12 or 2026.6 the page reads and changes 58 settings of the **active** PID and rate profile, named as in the Betaflight CLI. Choice settings show by name (TPA mode PD / D, throttle limit OFF / SCALE / CLIP).
+With Betaflight 4.5, 2025.12 or 2026.6 the page reads and changes 71 settings of the **active** PID and rate profile, named as in the Betaflight CLI. Choice settings show by name (TPA mode PD / D, throttle limit OFF / SCALE / CLIP).
 
 | Group | Settings |
 |---|---|
+| SLIDERS | the Configurator's tuning sliders: `simplified_pids_mode` (OFF / RP / RPY), `simplified_master_multiplier`, `_pi_gain`, `_d_gain`, `_feedforward_gain`, `_d_max_gain` (4.5: `_dmax_gain`), `_i_gain`, `_pitch_d_gain`, `_pitch_pi_gain`; gyro and D-term filter sliders (on / off, multiplier) |
 | PID | `p_`, `i_`, `d_` for roll, pitch and yaw |
 | FF D | `f_roll`, `f_pitch`, `f_yaw`; `d_max_roll`, `_pitch`, `_yaw`, `d_max_gain` (4.5: `d_min_...`); `feedforward_transition`, `_averaging`, `_smooth_factor`, `_jitter_factor`, `_boost`, `_max_rate_limit` |
 | TUNE | `anti_gravity_gain`, `iterm_relax_cutoff`, `tpa_mode`, `tpa_rate`, `tpa_breakpoint`, `throttle_boost`, `dyn_idle_min_rpm` (in rpm), `motor_output_limit`, `vbat_sag_compensation`, `thrust_linear`, `angle_limit` |
@@ -790,8 +793,9 @@ With Betaflight 4.5, 2025.12 or 2026.6 the page reads and changes 58 settings of
 
 - **Save:** the block is read fresh, only that setting changed, sent back up to the end of its group, read back, then stored in EEPROM while disarmed: **Saved, verified and stored**. Everything else in the block is left as it was.
 - The hint line shows the version, the PID and rate profile and the rates type. Switch profiles in Betaflight; the page follows.
+- **SLIDERS:** shown as in Configurator (1.00 = the default). A save sends all sliders back and Betaflight works out the PIDs, feedforward and filters again; the PID, FF D, TUNE and FILTERS rows are read again. The PID sliders act only while `simplified_pids_mode` is RP or RPY; a PID changed by hand is overwritten at the next slider save.
 - A build without the dynamic notch or RPM filter shows those rows as n/a.
-- **In flight:** the same rules as INAV. With **Gains and trim** these can be changed while armed: PID, FF D (FF averaging aside) and the TUNE gains: anti gravity, I-term relax cutoff, TPA rate and breakpoint, throttle boost. Rates, filters, TPA mode and the motor, idle and angle settings are view only while armed.
+- **In flight:** the same rules as INAV. With **Gains and trim** these can be changed while armed: the PID sliders, PID, FF D (FF averaging aside) and the TUNE gains: anti gravity, I-term relax cutoff, TPA rate and breakpoint, throttle boost. Rates, filters, TPA mode and the motor, idle and angle settings are view only while armed.
 
 ## On EdgeTX
 
