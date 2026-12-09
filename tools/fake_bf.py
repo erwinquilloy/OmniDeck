@@ -15,6 +15,7 @@ would read past the request), so a client bug shows up as a failed save.
 from fake_inav_settings import FakeInav
 
 PID, ADV, RC, FIL = 112, 94, 111, 92
+SIM = 140   # MSP_SIMPLIFIED_TUNING / SET 141: 53 bytes, SET takes the whole block and applies it
 SET = {202: PID, 95: ADV, 204: RC, 93: FIL}
 # SET groups after the unconditional part: (start offset, length), each applied only if the bytes
 # remaining are at least its length (msp.c "if (sbufBytesRemaining(src) >= N)")
@@ -61,7 +62,9 @@ class FakeBF(FakeInav):
         put(a, 21, 80, 2)                                     # anti gravity
         a[51:55] = [25, 15, 100, 7]                           # FF smoothing, boost, max rate limit, jitter
         a[57], a[58] = 0, 65; put(a, 59, 1350, 2)             # TPA mode PD, rate 65 %, breakpoint 1350
-        return {PID: p, ADV: a}
+        # sliders: RPY, all 1.00; D-term and gyro filter sliders ON at 1.00 (as Betaflight's defaults)
+        s = [2, 100, 100, 100, 100, 100, 100, 100, 100] + [0] * 8 + [1, 100] + [0] * 16 + [1, 100] + [0] * 16
+        return {PID: p, ADV: a, SIM: s, 'base': list(p)}
 
     def _rates(self, i):
         r = [0] * (24 if self.api >= 47 else 23)
@@ -85,7 +88,7 @@ class FakeBF(FakeInav):
         return f
 
     def block(self, cmd):
-        if cmd in (PID, ADV): return self.prof[self.pid_prof][cmd]
+        if cmd in (PID, ADV, SIM): return self.prof[self.pid_prof][cmd]
         if cmd == RC: return self.rates[self.rate_prof]
         return self.fil[self.pid_prof]
 
@@ -107,7 +110,18 @@ class FakeBF(FakeInav):
             if self.armed: return [], True
             self.stores += 1
             return [], False
-        if cmd in (PID, ADV, RC, FIL): return list(self.block(cmd)), False
+        if cmd in (PID, ADV, RC, FIL, SIM): return list(self.block(cmd)), False
+        if cmd == 141:
+            # MSP_SET_SIMPLIFIED_TUNING reads all 53 bytes with no length check, then
+            # applySimplifiedTuning: here roll / pitch P = base x master x P&I (the real formula is longer)
+            if len(p) < 53: return [], True
+            pr = self.prof[self.pid_prof]
+            pr[SIM][:] = p[:53]
+            if p[0] > 0:
+                for ax in (0, 1):
+                    pr[PID][ax * 3] = round(pr['base'][ax * 3] * p[1] * p[5] / 10000)
+            self.sets.append((cmd, len(p)))
+            return [], False
         # TOOLS page: calibrations refused while armed; MSP_SELECT_SETTING bit 7 = rate profile, a PID
         # profile change is ignored while armed (no error), out of range -> 0; nothing here saves
         if cmd in (205, 206, 68, 210, 239):

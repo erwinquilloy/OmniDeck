@@ -115,7 +115,7 @@ local function configure(w)
   end
   -- the pages a tap cycles through (test42); the flight summary still opens on disarm
   line = form.addLine("Messages page")
-  form.addChoiceField(line, nil, { { "Auto (ArduPilot only)", 0 }, { "On", 1 }, { "Off", 2 } },
+  form.addChoiceField(line, nil, { { "Auto", 0 }, { "On", 1 }, { "Off", 2 } },
     function() return w.msgPage end, function(v) w.msgPage = v end)
   line = form.addLine("Flight stats page")
   form.addChoiceField(line, nil, { { "Off", 0 }, { "On", 1 } },

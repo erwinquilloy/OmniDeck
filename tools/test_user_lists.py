@@ -344,11 +344,11 @@ check('User, a plane with only an @copter part: the built-in plane list (%d rows
 # the shipped starter params.txt (rows off): every vehicle keeps its built-in list
 ST = open(os.path.join(DIR, 'params.txt') if tgt == 'edgetx' else os.path.join(DIR, '..', 'params.txt'), encoding='utf-8').read()
 _n = {}
-for nm, fc, frame, want in (('plane', 'ap', 1, 77), ('copter', 'ap', 2, 51), ('rover', 'ap', 10, 35), ('inav', 'inav', 1, 62)):
+for nm, fc, frame, want in (('plane', 'ap', 1, 77), ('copter', 'ap', 2, 51), ('rover', 'ap', 10, 35), ('inav', 'inav', 1, 72)):
     E = env(fc, {}, frame=frame, ptxt=ST); E.run(8 if frame != 1 else 4)
     _n[nm] = (len(E.names()), E.P._list().user is None)
 check('the starter params.txt (rows off) in User: the built-in lists (%s)' % _n,
-      _n == {'plane': (77, True), 'copter': (51, True), 'rover': (35, True), 'inav': (62, True)})
+      _n == {'plane': (77, True), 'copter': (51, True), 'rover': (35, True), 'inav': (72, True)})
 
 # 10 PX4's code is loaded only for a PX4 (Ethos: px4.lua; Lua memory on X18 and smaller radios)
 _l = []

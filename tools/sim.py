@@ -859,6 +859,20 @@ msgs = [(S.msgs[i].text, S.msgs[i].sev) for i in range(1, len(S.msgs) + 1)]
 print('  msgs', msgs)
 print('  zoom level', widget.level)
 
+_PX4_SHOT = []
+if NATIVE and not SPORT and not INAV:
+    # PX4 over ELRS / Crossfire (tester 2026-12-07): PX4's own CRSF mode names, no disarmed mark
+    # -> PX4, arming unknown (never ARMED), modes as sent; an INAV / BF text ends it
+    for _fm, _want in (('Position', 'Position'), ('Auto', 'Auto'), ('(unknown)', 'Unknown'), ('Manual', 'Manual')):
+        st['fm'] = _fm
+        for _ in range(6): step()
+        assert S.px4 and S.px4crsf and S.mode == _want and S.armed is None, ('PX4 CRSF', _fm, S.mode, S.armed, S.px4)
+    _PX4_SHOT.append(True)
+    st['fm'] = None
+    for _ in range(6): step()
+    assert not S.px4 and not S.px4crsf and S.armed is True and S.mode == 'ANGL', ('INAV text ends PX4', S.mode, S.armed, S.px4)
+    print('PX4 over ELRS CRSF: own mode names, arming unknown OK')
+
 def render(name, page, **kw):
     global cv
     for k, v in kw.items(): widget[k] = v
@@ -870,6 +884,12 @@ def render(name, page, **kw):
     print('wrote', path, 'ops', cv.ops)
 
 tag = ('native' if NATIVE else ('sport' if SPORT else 'crsf')) + '_' + RES
+if _PX4_SHOT:
+    st['fm'] = 'Auto'
+    for _ in range(6): step()
+    render('px4_crsf_main_%s.png' % RES, 1)
+    st['fm'] = None
+    for _ in range(6): step()
 if INAV:
     getU = L.execute('''return function(W, name) for i = 1, 300 do local n, v = debug.getupvalue(W.wakeup0 or W.wakeup, i)
         if n == nil then break end if n == name then return v end end end''')
@@ -1848,7 +1868,7 @@ if not NATIVE:
         assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (Tm.s.px4, Tm.s.mode)
         st['mode'] = 0; st['cfm'] = 'POSI'
         hear(15)
-        assert Tm.s.px4 and Tm.s.mode == ('Cruise' if Tm.s.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (Tm.s.px4, Tm.s.mode, Tm.s.frame)
+        assert Tm.s.px4 and Tm.s.mode == 'Position', 'PX4 position (QGC name, every vehicle type) %s %s %s' % (Tm.s.px4, Tm.s.mode, Tm.s.frame)
         st['cfm'] = 'MISS'; hear(3)
         assert Tm.s.mode == 'Mission', 'PX4 mission %s' % Tm.s.mode
         st['cfm'] = 'RTL '; hear(3)
@@ -2275,7 +2295,11 @@ if NATIVE:
             assert PRi.inav.variant == 'BTFL' and PRi.inav.state == 'ready', ('Betaflight detected', PRi.inav.state)
             assert PRi.inav.ver == {46: '4.5.5', 47: '2025.12.5', 48: '2026.6.2'}[_api], PRi.inav.ver
             _w = 'max' if _api >= 47 else 'min'
-            BF_TABS = [('PID', ['p_roll', 'i_roll', 'd_roll', 'p_pitch', 'i_pitch', 'd_pitch', 'p_yaw', 'i_yaw', 'd_yaw']),
+            BF_TABS = [('SLIDERS', ['simplified_pids_mode', 'simplified_master_multiplier', 'simplified_pi_gain', 'simplified_d_gain',
+                                    'simplified_feedforward_gain', 'simplified_d%s_gain' % ('_max' if _api >= 47 else 'max'), 'simplified_i_gain',
+                                    'simplified_pitch_d_gain', 'simplified_pitch_pi_gain', 'simplified_gyro_filter',
+                                    'simplified_gyro_filter_multiplier', 'simplified_dterm_filter', 'simplified_dterm_filter_multiplier']),
+                       ('PID', ['p_roll', 'i_roll', 'd_roll', 'p_pitch', 'i_pitch', 'd_pitch', 'p_yaw', 'i_yaw', 'd_yaw']),
                        ('FF D', ['f_roll', 'f_pitch', 'f_yaw'] + ['d_%s_%s' % (_w, a) for a in ('roll', 'pitch', 'yaw')] + ['d_max_gain', 'feedforward_transition', 'feedforward_averaging', 'feedforward_smooth_factor',
                                 'feedforward_jitter_factor', 'feedforward_boost', 'feedforward_max_rate_limit']),
                        ('TUNE', ['anti_gravity_gain', 'iterm_relax_cutoff', 'tpa_mode', 'tpa_rate', 'tpa_breakpoint',
@@ -2315,8 +2339,9 @@ if NATIVE:
                 assert _pr().phase() == 'Saved, verified and stored', (name, _pr().phase())
                 assert _FBF.stores == s0 + 1, (name, 'EEPROM once', _FBF.stores - s0)
                 return _FBF.sets[n0:]
-            from fake_bf import PID, ADV, RC, FIL, get as _get
-            _bwait('p_roll')
+            from fake_bf import PID, ADV, RC, FIL, SIM, get as _get
+            _bwait('simplified_master_multiplier')   # the page opens on SLIDERS
+            _bgoto('p_roll')
             assert [_bv(n) for n in ('p_roll', 'i_roll', 'd_roll', 'd_yaw')] == [45, 80, 40, 0], [_bv(n) for n in ('p_roll', 'i_roll', 'd_roll')]
             render('bfparams_pid_%s.png' % tag, 6)
             s = _bsave('p_roll', 2)
@@ -2361,6 +2386,15 @@ if NATIVE:
             f = _FBF.block(FIL)
             assert _get(f, 45, 2) == 610 and s == [(93, 47)] and _get(f, 20, 2) == 250 and f[:45] == fil0[:45] and f[47:] == fil0[47:], ('filters', s)
             render('bfparams_filters_%s.png' % tag, 6)
+            # SLIDERS: master multiplier 1.00 -> 1.10, the whole 53-byte block back (MSP 141), and the
+            # PIDs Betaflight works out from it are read again (fake: P = base x master x P&I)
+            _bwait('simplified_master_multiplier')
+            assert _bv('simplified_master_multiplier') == 1.0 and _bv('simplified_pids_mode') == 2, ('sliders read', _bv('simplified_master_multiplier'))
+            _bgoto('simplified_dterm_filter_multiplier'); render('bfparams_sliders_%s.png' % tag, 6)
+            s = _bsave('simplified_master_multiplier', 2)
+            assert _FBF.value(SIM, 1) == 110 and s == [(141, 53)], ('master slider', _FBF.value(SIM, 1), s)
+            _bgoto('p_roll'); _bwait('p_roll')
+            assert _bv('p_roll') == 50 and _bv('p_pitch') == 52, ('PIDs read again after the slider', _bv('p_roll'), _bv('p_pitch'))
             _FBF.armed = True; st['armed'] = False
             _bgoto('i_pitch')
             for _ in range(20): step(0.2)

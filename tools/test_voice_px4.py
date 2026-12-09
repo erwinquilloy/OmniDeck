@@ -56,6 +56,12 @@ c = mode('Return', True); check('PX4 Return -> return (%s)' % c, c == ['return']
 c = mode('Ready', True); check('PX4 Ready: silent (%s)' % c, c == [])
 c = mode('Stabilized', True); check('PX4 Stabilized -> stabilized (%s)' % c, c == ['stabilized'])
 c = mode('Manual', True); check('PX4 Manual -> manual (%s)' % c, c == ['manual'])
+# PX4 over ELRS / Crossfire: its own CRSF names
+c = mode('Auto', True); check('PX4 CRSF Auto -> auto (%s)' % c, c == ['auto'])
+c = mode('Unknown', True); check('PX4 CRSF Unknown: silent (%s)' % c, c == [])
+c = mode('Terminate', True); check('PX4 CRSF Terminate -> termination (%s)' % c, c == ['termination'])
+c = mode('Manual Parking', True); check('PX4 CRSF Manual Parking -> parking (%s)' % c, c == ['parking'])
+c = mode('Altitude Cruise', True); check('PX4 CRSF Altitude Cruise -> altcruise (%s)' % c, c == ['altcruise'])
 c = mode('HOLD', None); check('INAV HOLD still -> poshold (%s)' % c, c == ['poshold'])
 c = mode('RTL', None); check('ArduPilot RTL still -> rtl (%s)' % c, c == ['rtl'])
 S.fc = 'ArduPilot'
@@ -64,7 +70,10 @@ S.fc = None
 
 def msg(text, sev=2):
     n = len(S.msgs) + 1
-    S.msgs[n] = L.table_from({'text': text, 'sev': sev})
+    # as telem.lua's pushMsg since 1.0.1 (message grouping): each line carries its seq and count,
+    # and audio.lua follows msgSeq
+    S.msgSeq = (S.msgSeq or 0) + 1
+    S.msgs[n] = L.table_from({'text': text, 'sev': sev, 'seq': S.msgSeq, 'n': 1})
     S.msgTotal = (S.msgTotal or 0) + 1
     run(2)
     return clips()

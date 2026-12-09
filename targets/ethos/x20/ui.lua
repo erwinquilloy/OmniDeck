@@ -10,13 +10,13 @@ local _ENV = OD_ENV or _ENV
     1 MAIN  - avionics with a minimap
     2 MAP   - full-screen map with zoom buttons
     3 MSGS  - status messages; scroll with the wheel or by dragging. In the cycle for ArduPilot
-              (setting "Messages page": Auto = ArduPilot only, On, Off)
+              (setting "Messages page": Auto = when messages arrive, On, Off)
     4 SUMMARY - last flight; opens on disarm. In the cycle only with "Flight stats page" On
     5 CHECK - sensor check; in the cycle only with "Sensor check page" On
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.0.1"
+local VERSION = "1.1.0b"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -1514,7 +1514,7 @@ local function wakeup(w)
   -- INAV mission download: only on a native (non-passthrough) link, after the
   -- link has been up for a few seconds; the client stops by itself if the FC is not INAV
   -- (not while the PARAMS page talks to INAV: one MSP request at a time on the link)
-  if not OD_OTX and w.inavWp == 1 and s.fc == "INAV/BF" and T.alive() and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS then   -- OpenTX: no missions
+  if not OD_OTX and w.inavWp == 1 and s.fc == "INAV/BF" and not s.px4crsf and T.alive() and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS then   -- OpenTX: no missions
     w.linkUpAt = w.linkUpAt or os.clock()
     if os.clock() - w.linkUpAt > 3 then
       MSPC.wakeup(s.link, s.armed)

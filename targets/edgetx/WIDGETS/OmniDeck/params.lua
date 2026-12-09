@@ -932,6 +932,7 @@ local MSP_FC_VARIANT, MSP_FC_VERSION, MSP_EEPROM_WRITE = 2, 3, 250
 -- ELRS + INAV 9.1, 2026-11-24: the change was gone after the reboot)
 local MSP2_INAV_STATUS, STATUS_EVERY = 0x2000, 2
 local M_SETTING, M_SET_SETTING, M_SETTING_INFO = 0x1003, 0x1004, 0x1007
+local MSP2_PID = 0x2030   -- read only to make INAV apply EZ Tune
 local IN = { state = "off", variant = nil, ver = nil, meta = {}, profile = nil, plat = nil,
              dirty = false, storeReq = false, stored = nil, armed = nil, armedAt = nil, statusAt = -10 }
 P.inav = IN
@@ -1056,6 +1057,12 @@ function BFX.reply(cmd, b, err)
     if cmd ~= pend.bfset then return end
     if err then phase, phaseCol = "Not saved: Betaflight refused the value", "bad" pend = nil return end
     IN.dirty = true   -- set in RAM: stored by the EEPROM write (disarmed)
+    if BFX.mod.RECALC and get == BFX.mod.SIM then
+      -- a slider moved: Betaflight has worked out new PIDs, feedforward and filters; read them again
+      for _, x in ipairs(LIST) do
+        if x.bf and BFX.mod.RECALC[x.bf[1]] then vals[x[2]] = nil BFX.blk[x.bf[1]] = nil end
+      end
+    end
     pend = { name = name, check = pend.set, checkRaw = pend.setRaw, tries = 0, bfget = get }
     mspSend(get)
     return
@@ -1215,6 +1222,13 @@ local function mspReply(cmd, b, err)
     if edit then phase, phaseCol = "Saved, verified and stored", "ok" end
     return
   end
+  if m == "ezapply" then
+    -- INAV works the EZ Tune values into the multirotor PIDs after answering MSP2_PID (fc_msp.c)
+    if cmd ~= MSP2_PID then return end
+    pend = nil
+    forgetPids()
+    return
+  end
   if IN.variant == "BTFL" then BFX.reply(cmd, b, err) return end
   local name = pend.name
   if not name then return end
@@ -1241,6 +1255,12 @@ local function mspReply(cmd, b, err)
     local raw = decode(mt.t, b, 1)
     local same = (mt.t == 5) and sameBytes(f2b(raw), f2b(pend.checkRaw)) or raw == pend.checkRaw
     gotValue(name, raw * ((r and r.k) or 1), f2b(raw), same)
+    -- EZ Tune: a setting changed by name is applied to the PIDs only at INAV's next MSP2_PID
+    -- answer (or a reboot / profile change); ask for it now
+    if same and string.sub(name, 1, 3) == "ez_" then
+      pend = { m = "ezapply", tries = 0 }
+      mspSend(MSP2_PID)
+    end
     return
   end
   if cmd ~= M_SETTING_INFO then return end
@@ -1508,6 +1528,9 @@ end
 local function blocked(s)
   if P.UL.job then return "Loading your parameter list", P.UL.job.X.file end
   if P.UL.mode == 2 and P.UL.S and not P.UL.S.done then return "Loading your parameter list", "params.txt" end
+  if s.px4crsf then   -- (PX4's own CRSF telemetry, telem.lua: no MAVLink on this link)
+    return "PX4 parameters need mLRS cbridge", "Set Tx Ser Port = cbridge in mLRS (MAVLink to the radio).\nELRS, Crossfire and S.Port can't carry PX4 parameters."
+  end
   if s.fc == "INAV/BF" and ILIST then
     if s.link ~= "S.Port" and s.link ~= "CRSF" then
       return "Parameters need S.Port, F.Port, ELRS or Crossfire", "This link: " .. tostring(s.link or "none")
@@ -1812,7 +1835,7 @@ function P.UL.line(J, line, n)
   local step, mn, mx = tonumber(f[3] or ""), tonumber(f[4] or ""), tonumber(f[5] or "")
   local b = J.by[name]
   local okName = J.up and (string.match(name, "^[A-Z][A-Z0-9_]*$") and #name <= 16)
-                 or (not J.up and string.match(name, "^[a-z][a-z0-9_]*$") and #name <= 32)
+                 or (not J.up and string.match(name, "^[a-z][a-z0-9_]*$") and #name <= 40)   -- BF: simplified_dterm_filter_multiplier = 34
   if not okName or (f[3] and f[3] ~= "" and not (step and step > 0)) or (f[4] and f[4] ~= "" and not mn)
      or (f[5] and f[5] ~= "" and not mx) or (mn and mx and mn > mx) or X.rows >= MAX_EXTRA
      or (not b and J.key == "bf") then
@@ -2111,6 +2134,8 @@ local function service(s, pageOpen)
         elseif m == "store" then
           IN.stored, IN.storeHold = "fail", now + 10
           if edit then phase, phaseCol = "Saved, NOT stored yet (no answer): trying again", "warn" end
+        elseif m == "ezapply" then
+          forgetPids()   -- INAV applies it at its next MSP2_PID answer anyway (Configurator, reboot)
         else
           silent = silent + 1
           if silent >= 2 then quietAt = now end
@@ -2229,7 +2254,10 @@ local function service(s, pageOpen)
         -- nothing ever came back on this link: say so, keep the values unread, retry later
         silent = silent + 1
         pend = nil
-        if silent >= 2 then quietAt = now end
+        -- CRSF: an mLRS bridge sends nothing until the radio's wake-up HEARTBEATs reach it, so the first
+        -- reads go out as MAVlite and a PX4 never answers them: "doesn't answer" flashed before the
+        -- bridge took over (PX4 + mLRS, MomoBrut 2026-12-07). Give the bridge 8 s on CRSF first
+        if silent >= 2 and (link ~= "CRSF" or now - (MV.waitAt or 0) >= 8) then quietAt = now end
         return
       end
       vals[name], pend, naAt[name] = false, nil, os.clock()
@@ -2583,7 +2611,7 @@ function P.paint(w, W, H, s, u, ctx)
     end
     local v = vals[r[2]]
     lcd.color(v == false and C.dim or C.txt)
-    lcd.drawText(lx, ry + 4, r[2])
+    lcd.drawText(lx, ry + 4, r.lab and r[3] or r[2])   -- SLIDERS / EZ TUNE: the label (the CLI name is long)
     local vc = C.txt
     if v == nil or v == false then vc = C.dim
     elseif r[10] == "bits" then vc = v == 0 and C.ok or v == -1 and C.bad or C.warn end

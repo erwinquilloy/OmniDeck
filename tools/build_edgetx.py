@@ -10,7 +10,15 @@ EdgeTX and OpenTX are separate copies of OmniDeck: a change to one can't affect 
 other (see tools/compare_targets.py). Copy WIDGETS and SCRIPTS to the radio's SD card.
 --zip: the tester package instead: WIDGETS/ and SCRIPTS/ plus the target's INSTALL.txt, voice
 packs taken from an older package (--audio-from; they are not in the repository), paths with
-forward slashes.
+forward slashes. Releases leave the voice packs out of it (no --audio / --audio-from): they are
+their own download, built with --voice-zip.
+
+    python tools/build_edgetx.py --voice-zip <out.zip> (--audio <folder> | --audio-from <older zip>)
+                                 [--packs Aria,Guy]
+
+--voice-zip: the voice pack download (user 2026-12-09: the script zip ~0.3 MB instead of ~23 MB,
+quicker to update). WIDGETS/OmniDeck/audio/<pack>/*.wav plus README.txt, to extract at the ROOT
+of the SD card. Default packs: every one with a name EdgeTX can use (4 letters at most).
 """
 import os
 import shutil
@@ -96,8 +104,75 @@ def build_zip(out_zip, otx=False, audio_from=None, audio=None):
     return out_zip
 
 
+VOICE_README = '''OmniDeck voice packs for EdgeTX: %s
+
+Extract this zip at the ROOT of the radio's SD card. You should end up with
+    WIDGETS/OmniDeck/audio/<pack>/*.wav
+next to the OmniDeck widget (install the widget zip first, or after: the order doesn't matter).
+Then pick the voice in SYS > Tools > OmniDeck Setup > Voice.
+
+The widget zip carries no sounds, so updating OmniDeck never touches this folder: you need this
+zip again only when a release says the voice pack changed.
+'''
+
+
+def wav_entries(prefix, audio=None, audio_from=None, keep=None):
+    """(zip path, bytes) of every voice clip: from a folder of packs or an older package. prefix is
+    where packs live in a package (WIDGETS/OmniDeck/audio/); keep(pack) picks the packs"""
+    import zipfile
+    out = []
+    if audio:
+        for pack in sorted(os.listdir(audio)):
+            p = os.path.join(audio, pack)
+            if not os.path.isdir(p) or (keep and not keep(pack)):
+                continue
+            for root, _, files in os.walk(p):
+                for f in sorted(files):
+                    if f.lower().endswith('.wav'):
+                        rel = os.path.relpath(os.path.join(root, f), audio).replace(os.sep, '/')
+                        out.append((prefix + rel, open(os.path.join(root, f), 'rb').read()))
+    if audio_from:
+        with zipfile.ZipFile(audio_from) as old:
+            for n in old.namelist():
+                if n.startswith(prefix) and n.lower().endswith('.wav') and n.count('/') > prefix.count('/'):
+                    pack = n[len(prefix):].split('/')[0]
+                    if not keep or keep(pack):
+                        out.append((n, old.read(n)))
+    return out
+
+
+def build_voice_zip(out_zip, audio=None, audio_from=None, packs=None):
+    import zipfile
+    prefix = 'WIDGETS/OmniDeck/audio/'
+    # EdgeTX's 45-character sound path limit: pack names of 4 letters at most
+    keep = (lambda p: p in packs) if packs else (lambda p: len(p) <= 4)
+    entries = wav_entries(prefix, audio, audio_from, keep)
+    if not entries:
+        sys.exit('no voice clips found (give --audio <folder> or --audio-from <older zip>)')
+    blank = [n for n, d in entries if d[:4] != b'RIFF']
+    if blank:
+        sys.exit('not WAV files (%d): %s' % (len(blank), ', '.join(blank[:8])))
+    found = sorted({n[len(prefix):].split('/')[0] for n, _ in entries})
+    with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('README.txt', VOICE_README % ', '.join(found))
+        for n, d in entries:
+            z.writestr(n, d)
+    with zipfile.ZipFile(out_zip) as z:
+        assert z.testzip() is None
+        assert all(chr(92) not in n for n in z.namelist())
+    print('%s: EdgeTX voice packs %s, %d clips' % (out_zip, ', '.join(found), len(entries)))
+    return out_zip
+
+
 if __name__ == '__main__':
     args = [a for a in sys.argv[1:]]
+    if '--voice-zip' in args:
+        out = args[args.index('--voice-zip') + 1]
+        old = args[args.index('--audio-from') + 1] if '--audio-from' in args else None
+        folder = args[args.index('--audio') + 1] if '--audio' in args else None
+        packs = args[args.index('--packs') + 1].split(',') if '--packs' in args else None
+        build_voice_zip(out, folder, old, packs)
+        sys.exit(0)
     if '--zip' in args:
         i = args.index('--zip')
         out = args[i + 1]
