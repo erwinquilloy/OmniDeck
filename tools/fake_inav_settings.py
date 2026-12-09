@@ -40,6 +40,10 @@ def settings():
         'fw_tpa_time_constant': _s(2, 0, 5000, [2000, 2000], 0x10),
         'nav_mc_hover_thr': _s(2, 1000, 2000, 1300), 'nav_land_maxalt_vspd': _s(2, 100, 2000, 200),
         'nav_land_minalt_vspd': _s(2, 50, 500, 50),
+        'ez_enabled': _s(0, 0, 1, 1, look=['OFF', 'ON']), 'ez_filter_hz': _s(2, 20, 300, 110),
+        'ez_axis_ratio': _s(0, 25, 175, 110), 'ez_response': _s(0, 0, 200, 100), 'ez_damping': _s(0, 0, 200, 100),
+        'ez_stability': _s(0, 0, 200, 100), 'ez_aggressiveness': _s(0, 0, 200, 100), 'ez_rate': _s(0, 0, 200, 100),
+        'ez_expo': _s(0, 0, 200, 100), 'ez_snappiness': _s(0, 0, 100, 0),
         'platform_type': _s(0, 0, 5, [1, 0], 0x20, look=['MULTIROTOR', 'AIRPLANE', 'HELICOPTER', 'TRICOPTER', 'ROVER', 'BOAT']),
     }
     for ax, fw, mc in (('roll', (5, 7, 0, 50), (40, 30, 23)), ('pitch', (5, 7, 0, 50), (40, 30, 23)), ('yaw', (6, 10, None, 60), (85, 45, None))):
@@ -97,6 +101,15 @@ class FakeInav:
             if cmd == 206: self.cal.mag_start()
             return [], False
         if cmd == 14: return self.cal.reply14(), False   # MSP_CALIBRATION_DATA
+        if cmd == 0x2030:
+            # MSP2_PID: answered first, then ezTuneUpdate (fc_msp.c): with EZ Tune on, the multirotor
+            # roll P follows ez_response here (the real formula sets every MC gain)
+            out = [0] * 40
+            self.ez_reads = getattr(self, 'ez_reads', 0) + 1
+            if self.set['ez_enabled']['v']:
+                v = self.set['mc_p_roll']['v']
+                v[self.prof['ctl']] = round(40 * self.set['ez_response']['v'] / 100)
+            return out, False
         if cmd == 250:
             if self.armed: return [], True
             self.stores += 1

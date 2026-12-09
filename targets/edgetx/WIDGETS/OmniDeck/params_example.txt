@@ -453,9 +453,36 @@ nav_mc_hover_thr | Hover throttle | 10
 nav_land_maxalt_vspd | Land speed high | 0.1
 nav_land_minalt_vspd | Land speed low | 0.1
 
+[EZ TUNE]
+ez_enabled | EZ Tune | 1
+ez_response | Response | 1
+ez_damping | Damping | 1
+ez_stability | Stability | 1
+ez_aggressiveness | Aggressiveness | 1
+ez_axis_ratio | Axis ratio | 1
+ez_filter_hz | Filter | 5
+ez_rate | Rate | 1
+ez_expo | Expo | 1
+ez_snappiness | Snappiness | 1
+
 # ==============================================================================================
 # Betaflight: only these: Betaflight has no settings by name over the radio link (4.5 calls the D_MAX rows d_min_*)
 @bf
+
+[SLIDERS]
+simplified_pids_mode | PID sliders | 1
+simplified_master_multiplier | Master multiplier | 0.05
+simplified_pi_gain | P & I gain | 0.05
+simplified_d_gain | D gain (damping) | 0.05
+simplified_feedforward_gain | FF gain | 0.05
+simplified_d_max_gain | Dynamic damping | 0.05
+simplified_i_gain | I gain | 0.05
+simplified_pitch_d_gain | Pitch:roll D | 0.05
+simplified_pitch_pi_gain | Pitch:roll P, I, FF | 0.05
+simplified_gyro_filter | Gyro filter sliders | 1
+simplified_gyro_filter_multiplier | Gyro filter mult | 0.05
+simplified_dterm_filter | D-term filter sliders | 1
+simplified_dterm_filter_multiplier | D-term filter mult | 0.05
 
 [PID]
 p_roll | Roll P | 1

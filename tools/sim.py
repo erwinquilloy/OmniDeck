@@ -2295,7 +2295,11 @@ if NATIVE:
             assert PRi.inav.variant == 'BTFL' and PRi.inav.state == 'ready', ('Betaflight detected', PRi.inav.state)
             assert PRi.inav.ver == {46: '4.5.5', 47: '2025.12.5', 48: '2026.6.2'}[_api], PRi.inav.ver
             _w = 'max' if _api >= 47 else 'min'
-            BF_TABS = [('PID', ['p_roll', 'i_roll', 'd_roll', 'p_pitch', 'i_pitch', 'd_pitch', 'p_yaw', 'i_yaw', 'd_yaw']),
+            BF_TABS = [('SLIDERS', ['simplified_pids_mode', 'simplified_master_multiplier', 'simplified_pi_gain', 'simplified_d_gain',
+                                    'simplified_feedforward_gain', 'simplified_d%s_gain' % ('_max' if _api >= 47 else 'max'), 'simplified_i_gain',
+                                    'simplified_pitch_d_gain', 'simplified_pitch_pi_gain', 'simplified_gyro_filter',
+                                    'simplified_gyro_filter_multiplier', 'simplified_dterm_filter', 'simplified_dterm_filter_multiplier']),
+                       ('PID', ['p_roll', 'i_roll', 'd_roll', 'p_pitch', 'i_pitch', 'd_pitch', 'p_yaw', 'i_yaw', 'd_yaw']),
                        ('FF D', ['f_roll', 'f_pitch', 'f_yaw'] + ['d_%s_%s' % (_w, a) for a in ('roll', 'pitch', 'yaw')] + ['d_max_gain', 'feedforward_transition', 'feedforward_averaging', 'feedforward_smooth_factor',
                                 'feedforward_jitter_factor', 'feedforward_boost', 'feedforward_max_rate_limit']),
                        ('TUNE', ['anti_gravity_gain', 'iterm_relax_cutoff', 'tpa_mode', 'tpa_rate', 'tpa_breakpoint',
@@ -2335,8 +2339,9 @@ if NATIVE:
                 assert _pr().phase() == 'Saved, verified and stored', (name, _pr().phase())
                 assert _FBF.stores == s0 + 1, (name, 'EEPROM once', _FBF.stores - s0)
                 return _FBF.sets[n0:]
-            from fake_bf import PID, ADV, RC, FIL, get as _get
-            _bwait('p_roll')
+            from fake_bf import PID, ADV, RC, FIL, SIM, get as _get
+            _bwait('simplified_master_multiplier')   # the page opens on SLIDERS
+            _bgoto('p_roll')
             assert [_bv(n) for n in ('p_roll', 'i_roll', 'd_roll', 'd_yaw')] == [45, 80, 40, 0], [_bv(n) for n in ('p_roll', 'i_roll', 'd_roll')]
             render('bfparams_pid_%s.png' % tag, 6)
             s = _bsave('p_roll', 2)
@@ -2381,6 +2386,15 @@ if NATIVE:
             f = _FBF.block(FIL)
             assert _get(f, 45, 2) == 610 and s == [(93, 47)] and _get(f, 20, 2) == 250 and f[:45] == fil0[:45] and f[47:] == fil0[47:], ('filters', s)
             render('bfparams_filters_%s.png' % tag, 6)
+            # SLIDERS: master multiplier 1.00 -> 1.10, the whole 53-byte block back (MSP 141), and the
+            # PIDs Betaflight works out from it are read again (fake: P = base x master x P&I)
+            _bwait('simplified_master_multiplier')
+            assert _bv('simplified_master_multiplier') == 1.0 and _bv('simplified_pids_mode') == 2, ('sliders read', _bv('simplified_master_multiplier'))
+            _bgoto('simplified_dterm_filter_multiplier'); render('bfparams_sliders_%s.png' % tag, 6)
+            s = _bsave('simplified_master_multiplier', 2)
+            assert _FBF.value(SIM, 1) == 110 and s == [(141, 53)], ('master slider', _FBF.value(SIM, 1), s)
+            _bgoto('p_roll'); _bwait('p_roll')
+            assert _bv('p_roll') == 50 and _bv('p_pitch') == 52, ('PIDs read again after the slider', _bv('p_roll'), _bv('p_pitch'))
             _FBF.armed = True; st['armed'] = False
             _bgoto('i_pitch')
             for _ in range(20): step(0.2)

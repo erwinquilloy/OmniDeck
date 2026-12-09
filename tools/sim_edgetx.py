@@ -988,7 +988,11 @@ if NATIVE:
                 for _ in range(n):
                     if _v(name) is not None: return
                     _ipump(1)
-            BF_TABS = [('PID', ['p_roll', 'i_roll', 'd_roll', 'p_pitch', 'i_pitch', 'd_pitch', 'p_yaw', 'i_yaw', 'd_yaw']),
+            BF_TABS = [('SLIDERS', ['simplified_pids_mode', 'simplified_master_multiplier', 'simplified_pi_gain', 'simplified_d_gain',
+                                    'simplified_feedforward_gain', 'simplified_d%s_gain' % ('_max' if _api >= 47 else 'max'), 'simplified_i_gain',
+                                    'simplified_pitch_d_gain', 'simplified_pitch_pi_gain', 'simplified_gyro_filter',
+                                    'simplified_gyro_filter_multiplier', 'simplified_dterm_filter', 'simplified_dterm_filter_multiplier']),
+                       ('PID', ['p_roll', 'i_roll', 'd_roll', 'p_pitch', 'i_pitch', 'd_pitch', 'p_yaw', 'i_yaw', 'd_yaw']),
                        ('FF D', ['f_roll', 'f_pitch', 'f_yaw'] + ['d_%s_%s' % ('max' if _api >= 47 else 'min', a) for a in ('roll', 'pitch', 'yaw')] + ['d_max_gain', 'feedforward_transition', 'feedforward_averaging', 'feedforward_smooth_factor',
                                 'feedforward_jitter_factor', 'feedforward_boost', 'feedforward_max_rate_limit']),
                        ('TUNE', ['anti_gravity_gain', 'iterm_relax_cutoff', 'tpa_mode', 'tpa_rate', 'tpa_breakpoint',
@@ -1019,9 +1023,10 @@ if NATIVE:
                 assert PRi.phase() == 'Saved, verified and stored', (name, PRi.phase())
                 assert _fi.stores == s0 + 1, (name, 'EEPROM written once', _fi.stores - s0)
                 return _fi.sets[n0:]
-            from fake_bf import PID, ADV, RC, FIL, get as _get
+            from fake_bf import PID, ADV, RC, FIL, SIM, get as _get
             # reads, scaled
-            _bwait('p_roll')
+            _bwait('simplified_master_multiplier')   # the page opens on SLIDERS
+            _bgoto('p_roll')
             assert [_v(n) for n in ('p_roll', 'i_roll', 'd_roll', 'd_yaw')] == [45, 80, 40, 0], [_v(n) for n in ('p_roll', 'i_roll', 'd_roll')]
             render('etx_bfparams_pid_%s.png' % tag, 6)
             # 1 PID: the whole 15-byte block goes back, P roll +2
@@ -1090,6 +1095,15 @@ if NATIVE:
             assert _get(f, 45, 2) == 610 and s == [(93, 47)], ('notch max', _get(f, 45, 2), s)
             assert _get(f, 20, 2) == 250 and f[:45] == fil0[:45] and f[47:] == fil0[47:], 'only the notch max changed'
             render('etx_bfparams_filters_%s.png' % tag, 6)
+            # SLIDERS: master 1.00 -> 1.10, whole 53-byte block (MSP 141); PIDs read again afterwards
+            _bwait('simplified_master_multiplier')
+            assert _v('simplified_master_multiplier') == 1.0 and _v('simplified_pids_mode') == 2, ('sliders read', _v('simplified_master_multiplier'))
+            _bgoto('simplified_master_multiplier'); render('etx_bfparams_sliders_%s.png' % tag, 6)
+            _bgoto('simplified_dterm_filter_multiplier'); render('etx_bfparams_sliders2_%s.png' % tag, 6)
+            s = _bsave('simplified_master_multiplier', 2)
+            assert _fi.value(SIM, 1) == 110 and s == [(141, 53)], ('master slider', _fi.value(SIM, 1), s)
+            _bgoto('p_roll'); _bwait('p_roll')
+            assert _v('p_roll') == 50 and _v('p_pitch') == 52, ('PIDs read again after the slider', _v('p_roll'), _v('p_pitch'))
             # armed (Betaflight's own flag), "Edit in flight" Off: view only
             _fi.armed = True; st['armed'] = False
             _bgoto('i_pitch'); _ipump(60)
@@ -1157,6 +1171,19 @@ if NATIVE:
         _igoto('nav_rth_alt_mode'); _iwait('nav_rth_alt_mode'); _ipump(10)
         frame(G.EVT_VIRTUAL_ENTER); _ipump(10)
         render('etx_iparams_lookup_%s.png' % tag, 6)
+        # EZ TUNE: response 100 -> 105 by name, then MSP2_PID makes INAV apply it to the hover PIDs
+        frame(G.EVT_VIRTUAL_EXIT)
+        _igoto('ez_response'); _iwait('ez_response'); _ipump(10)
+        assert _v('ez_response') == 100, ('ez read', _v('ez_response'))
+        render('etx_iparams_eztune_%s.png' % tag, 6)
+        _r0, _st0 = getattr(_fi, 'ez_reads', 0), _fi.stores
+        frame(G.EVT_VIRTUAL_ENTER); _ipump(10)
+        for _ in range(5): frame(G.EVT_VIRTUAL_NEXT)
+        frame(G.EVT_VIRTUAL_ENTER); _ipump(300)
+        assert _fi.set['ez_response']['v'] == 105, ('ez set', _fi.set['ez_response']['v'])
+        assert _fi.ez_reads == _r0 + 1 and _fi.stores == _st0 + 1, ('applied once + stored', _fi.ez_reads - _r0, _fi.stores - _st0)
+        assert _fi.set['mc_p_roll']['v'][_fi.prof['ctl']] == 42, _fi.set['mc_p_roll']['v']
+        assert PRi.phase() == 'Saved, verified and stored', PRi.phase()
         # INAV armed while the radio's flight mode reads disarmed: "Edit in flight" Off = view only
         _fi.armed = True; st['armed'] = False
         _igoto('fw_p_roll'); _iwait('fw_p_roll'); _ipump(60)

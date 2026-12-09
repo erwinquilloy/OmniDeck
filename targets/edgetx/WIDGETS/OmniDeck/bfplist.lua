@@ -20,16 +20,45 @@ local _ENV = OD_ENV or _ENV
 ]]
 local B = {}
 local PID, ADV, RC, FIL = 112, 94, 111, 92        -- MSP_PID, MSP_PID_ADVANCED, MSP_RC_TUNING, MSP_FILTER_CONFIG
-B.SET = { [PID] = 202, [ADV] = 95, [RC] = 204, [FIL] = 93 }
+local SIM = 140                                    -- MSP_SIMPLIFIED_TUNING (set: 141)
+B.SET = { [PID] = 202, [ADV] = 95, [RC] = 204, [FIL] = 93, [SIM] = 141 }
 -- the shortest reply taken for each block (a shorter one is not a 4.5 / 2025.12 layout)
-B.MINLEN = { [PID] = 15, [ADV] = 61, [RC] = 23, [FIL] = 49 }   -- ADV: 61 bytes on 4.5 / 2025.12 / 2026.6
-B.CMDS = { PID, ADV, RC, FIL }
+B.MINLEN = { [PID] = 15, [ADV] = 61, [RC] = 23, [FIL] = 49, [SIM] = 53 }   -- ADV: 61 bytes on 4.5 / 2025.12 / 2026.6
+B.CMDS = { SIM, PID, ADV, RC, FIL }
+B.SIM = SIM
+-- a slider save makes Betaflight work out the PIDs, feedforward and filters again
+-- (applySimplifiedTuning): those blocks are read again afterwards
+B.RECALC = { [PID] = true, [ADV] = true, [FIL] = true }
 
 local function row(g, name, label, unit, mn, mx, step, dec, k, bf, fl, rt, opts)
   return { g, name, label, unit, mn * k, mx * k, step, dec, opts, nil, k = k, fl = fl, bf = bf, rt = rt, rmin = mn, rmax = mx }
 end
 local rows = {}
 local function add(r) rows[#rows + 1] = r end
+-- SLIDERS (MomoBrut 2026-12-07: Betaflight pilots tune with the Configurator's sliders, not single
+-- PIDs): MSP_SIMPLIFIED_TUNING, as the Betaflight Lua script's Simplified Tuning page. 53 bytes, the
+-- same on 4.5.2 and 2026.6 (msp.c writeSimplifiedPids / DtermFilters / GyroFilters): PID sliders
+-- 0-8 (9-16 reserved), D-term filter 17-18 (19-34 its Hz and reserved), gyro filter 35-36. SET
+-- (141) reads the whole block without length checks: it goes back whole, and Betaflight applies
+-- it at once. Sliders are 0-200 (filters 10-200), shown as Configurator does: 100 = 1.00.
+-- The PID sliders act only while PID sliders is RP or RPY. Ranges: cli/settings.c.
+local S = { SIM, 0, 1, 53 }
+local function sl(name, label, o, mn, fl)
+  return row("SLIDERS", name, label, "", mn, 200, 0.05, 2, 0.01, { SIM, o, 1, 53 }, fl)
+end
+add(row("SLIDERS", "simplified_pids_mode", "PID sliders", "", 0, 2, 1, 0, 1, S, true, nil, "OFF|RP|RPY"))
+add(sl("simplified_master_multiplier", "Master multiplier", 1, 0, true))
+add(sl("simplified_pi_gain", "P & I gain", 5, 0, true))
+add(sl("simplified_d_gain", "D gain (damping)", 4, 0, true))
+add(sl("simplified_feedforward_gain", "FF gain", 7, 0, true))
+add(sl("simplified_d_max_gain", "Dynamic damping", 6, 0, true))
+add(sl("simplified_i_gain", "I gain", 3, 0, true))
+add(sl("simplified_pitch_d_gain", "Pitch:roll D", 2, 0, true))
+add(sl("simplified_pitch_pi_gain", "Pitch:roll P, I, FF", 8, 0, true))
+add(row("SLIDERS", "simplified_gyro_filter", "Gyro filter sliders", "", 0, 1, 1, 0, 1, { SIM, 35, 1, 53 }, false, nil, "OFF|ON"))
+add(sl("simplified_gyro_filter_multiplier", "Gyro filter mult", 36, 10, false))
+add(row("SLIDERS", "simplified_dterm_filter", "D-term filter sliders", "", 0, 1, 1, 0, 1, { SIM, 17, 1, 53 }, false, nil, "OFF|ON"))
+add(sl("simplified_dterm_filter_multiplier", "D-term filter mult", 18, 10, false))
 -- PIDs: MSP_PID, 3 bytes per axis (P, I, D), roll / pitch / yaw / level / mag = 15 bytes, all
 -- read by SET without a length check: the whole block goes back
 for i, ax in ipairs({ "roll", "pitch", "yaw" }) do
@@ -125,6 +154,8 @@ function B.forVersion(api)
     r[3] = string.upper(string.sub(ax, 1, 1)) .. string.sub(ax, 2) .. " D " .. w
   end
   rowOf("d_max_gain")[3] = old and "D min gain" or "D max gain"
+  local dd = rowOf("simplified_dmax_gain") or rowOf("simplified_d_max_gain")
+  dd[2] = old and "simplified_dmax_gain" or "simplified_d_max_gain"
   setRange(rowOf("dyn_notch_count"), 0, old and 5 or 7)
   setRange(rowOf("angle_limit"), 10, old and 85 or 80)   -- 4.5: 10-85, 2025.12 and later: 10-80
 end

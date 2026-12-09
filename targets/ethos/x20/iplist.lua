@@ -83,4 +83,18 @@ return {
   { "MC PID", "nav_mc_hover_thr", "Hover throttle", "us", 1000, 2000, 10, 0, fl = true },
   { "MC PID", "nav_land_maxalt_vspd", "Land speed high", "m/s", 1, 20, 0.1, 1, k = 0.01 },
   { "MC PID", "nav_land_minalt_vspd", "Land speed low", "m/s", 0.5, 5, 0.1, 1, k = 0.01 },
+
+  -- EZ TUNE (INAV 7+ multirotor, the Configurator's EZ Tune tab): while ez_enabled is ON INAV works
+  -- out the multirotor PIDs, rates and filters from these (flight/ez_tune.c); a change is applied
+  -- through an MSP2_PID read (params.lua). n/a on a build without USE_EZ_TUNE.
+  { "EZ TUNE", "ez_enabled", "EZ Tune", "", 0, 1, 1, 0 },
+  { "EZ TUNE", "ez_response", "Response", "", 0, 200, 1, 0 },
+  { "EZ TUNE", "ez_damping", "Damping", "", 0, 200, 1, 0 },
+  { "EZ TUNE", "ez_stability", "Stability", "", 0, 200, 1, 0 },
+  { "EZ TUNE", "ez_aggressiveness", "Aggressiveness", "", 0, 200, 1, 0 },
+  { "EZ TUNE", "ez_axis_ratio", "Axis ratio", "", 25, 175, 1, 0 },
+  { "EZ TUNE", "ez_filter_hz", "Filter", "Hz", 20, 300, 5, 0 },
+  { "EZ TUNE", "ez_rate", "Rate", "", 0, 200, 1, 0 },
+  { "EZ TUNE", "ez_expo", "Expo", "", 0, 200, 1, 0 },
+  { "EZ TUNE", "ez_snappiness", "Snappiness", "", 0, 100, 1, 0 },
 }
