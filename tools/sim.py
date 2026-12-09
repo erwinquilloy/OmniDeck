@@ -859,6 +859,20 @@ msgs = [(S.msgs[i].text, S.msgs[i].sev) for i in range(1, len(S.msgs) + 1)]
 print('  msgs', msgs)
 print('  zoom level', widget.level)
 
+_PX4_SHOT = []
+if NATIVE and not SPORT and not INAV:
+    # PX4 over ELRS / Crossfire (tester 2026-12-07): PX4's own CRSF mode names, no disarmed mark
+    # -> PX4, arming unknown (never ARMED), modes as sent; an INAV / BF text ends it
+    for _fm, _want in (('Position', 'Position'), ('Auto', 'Auto'), ('(unknown)', 'Unknown'), ('Manual', 'Manual')):
+        st['fm'] = _fm
+        for _ in range(6): step()
+        assert S.px4 and S.px4crsf and S.mode == _want and S.armed is None, ('PX4 CRSF', _fm, S.mode, S.armed, S.px4)
+    _PX4_SHOT.append(True)
+    st['fm'] = None
+    for _ in range(6): step()
+    assert not S.px4 and not S.px4crsf and S.armed is True and S.mode == 'ANGL', ('INAV text ends PX4', S.mode, S.armed, S.px4)
+    print('PX4 over ELRS CRSF: own mode names, arming unknown OK')
+
 def render(name, page, **kw):
     global cv
     for k, v in kw.items(): widget[k] = v
@@ -870,6 +884,12 @@ def render(name, page, **kw):
     print('wrote', path, 'ops', cv.ops)
 
 tag = ('native' if NATIVE else ('sport' if SPORT else 'crsf')) + '_' + RES
+if _PX4_SHOT:
+    st['fm'] = 'Auto'
+    for _ in range(6): step()
+    render('px4_crsf_main_%s.png' % RES, 1)
+    st['fm'] = None
+    for _ in range(6): step()
 if INAV:
     getU = L.execute('''return function(W, name) for i = 1, 300 do local n, v = debug.getupvalue(W.wakeup0 or W.wakeup, i)
         if n == nil then break end if n == name then return v end end end''')
@@ -1848,7 +1868,7 @@ if not NATIVE:
         assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (Tm.s.px4, Tm.s.mode)
         st['mode'] = 0; st['cfm'] = 'POSI'
         hear(15)
-        assert Tm.s.px4 and Tm.s.mode == ('Cruise' if Tm.s.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (Tm.s.px4, Tm.s.mode, Tm.s.frame)
+        assert Tm.s.px4 and Tm.s.mode == 'Position', 'PX4 position (QGC name, every vehicle type) %s %s %s' % (Tm.s.px4, Tm.s.mode, Tm.s.frame)
         st['cfm'] = 'MISS'; hear(3)
         assert Tm.s.mode == 'Mission', 'PX4 mission %s' % Tm.s.mode
         st['cfm'] = 'RTL '; hear(3)

@@ -190,6 +190,7 @@ end
 
 -- what is connected: "INAV", "BTFL", "AP", "PX4" or nil (not known yet), plus the rows
 local function current(P, s)
+  if s.px4crsf then return "PX4", nil end   -- (PX4 over ELRS / Crossfire, telem.lua)
   if s.fc == "INAV/BF" then
     local v = P.inav.variant
     if v == "INAV" then return "INAV", inavRows(P.inav) end

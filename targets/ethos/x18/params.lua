@@ -1390,6 +1390,9 @@ end
 local function blocked(s)
   if P.UL.job then return "Loading your parameter list", P.UL.job.X.file end
   if P.UL.mode == 2 and P.UL.S and not P.UL.S.done then return "Loading your parameter list", "params.txt" end
+  if s.px4crsf then   -- (PX4's own CRSF telemetry, telem.lua: no MAVLink on this link)
+    return "PX4 parameters need mLRS cbridge", "Set Tx Ser Port = cbridge in mLRS (MAVLink to the radio).\nELRS, Crossfire and S.Port can't carry PX4 parameters."
+  end
   if s.fc == "INAV/BF" and ILIST then
     if s.link ~= "S.Port" and s.link ~= "CRSF" then
       return "Parameters need S.Port, F.Port, ELRS or Crossfire", "This link: " .. tostring(s.link or "none")
@@ -2168,7 +2171,10 @@ local function service(s, pageOpen)
         -- nothing ever came back on this link: say so, keep the values unread, retry later
         silent = silent + 1
         pend = nil
-        if silent >= 2 then quietAt = now end
+        -- CRSF: an mLRS bridge sends nothing until the radio's wake-up HEARTBEATs reach it, so the first
+        -- reads go out as MAVlite and a PX4 never answers them: "doesn't answer" flashed before the
+        -- bridge took over (PX4 + mLRS, MomoBrut 2026-12-07). Give the bridge 8 s on CRSF first
+        if silent >= 2 and (link ~= "CRSF" or now - (MV.waitAt or 0) >= 8) then quietAt = now end
         return
       end
       -- ELRS / Crossfire only (mLRS: one round of 4 tries as before; S.Port / F.Port unchanged)

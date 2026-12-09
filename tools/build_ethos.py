@@ -5,6 +5,7 @@
                                           [--audio-from <older OmniDeck Ethos zip>]
                                           [--install <INSTALL.txt>]
                                           [--suite <out-suite.zip> [--suite-version x.y.z]]
+                                          [--suite-audio]   (voices in the Suite zip only)
 
 The zip holds scripts/omnideck/ as it goes on the radio's SD card:
     main.lua      the loader: picks x18/ (screens 480 px wide or less) or x20/
@@ -28,6 +29,16 @@ Two kinds of Suite are out there:
 The manifest lists only OmniDeck's own files (not logs/ or missions/): on an update the Suite deletes
 the files the previous manifest listed. Its version must be numeric x.y.z: --suite-version gives it
 when ui.lua's VERSION is not (e.g. "1.0.0f").
+
+Voice packs (user 2026-12-09): from the release after 1.0.1 the SD-card zip carries none (~0.4 MB
+instead of ~23 MB); they are their own download, built with
+
+    python tools/build_ethos.py --voice-zip <out.zip> (--audio <folder> | --audio-from <older zip>)
+                                [--packs Aria,Guy]
+
+scripts/omnideck/audio/<pack>/*.wav plus README.txt, to extract at the ROOT of the SD card. The
+Suite zip still carries them (user: Suite users get one package): give --audio / --audio-from
+with --suite-audio, and the SD-card zip is built without them. The manifest keeps audio/**.
 """
 import json
 import os
@@ -89,7 +100,7 @@ SUITE_KEY = 'com.github.erwinquilloy.omnideck'   # stable across releases (the S
 SUITE_FILES = ['main.lua', 'params_example.txt', 'x18/**', 'x20/**', 'tones/**', 'logos/**', 'audio/**']
 
 
-def build_suite(sd_zip, out_zip, suite_version=None):
+def build_suite(sd_zip, out_zip, suite_version=None, audio=None, audio_from=None):
     """the Ethos Suite package, from the SD-card zip just built: scripts/omnideck/... becomes
     omnideck/..., plus ethos_lua_manifest.json at the root"""
     ver = suite_version or version('x20')
@@ -112,6 +123,12 @@ def build_suite(sd_zip, out_zip, suite_version=None):
                 assert covered.match(rel), 'not listed in the Suite manifest: ' + rel
             z.writestr(SUITE_TOP + rel, b'' if name.endswith('/') else src.read(name))
             n += 0 if name.endswith('/') else 1
+        # the voice packs, when the SD-card zip was built without them (releases since 1.0.1)
+        have = set(src.namelist())
+        for name, data in audio_files(audio, audio_from):
+            if name not in have:
+                z.writestr(SUITE_TOP + name[len(DST):], data)
+                n += 1
     with zipfile.ZipFile(out_zip) as z:
         assert z.testzip() is None
         names = z.namelist()
@@ -151,8 +168,46 @@ def build(out_zip, audio=None, audio_from=None, install=None):
     return out_zip
 
 
+VOICE_README = '''OmniDeck voice packs for Ethos: %s
+
+Extract this zip at the ROOT of the radio's SD card (X18, X20 Pro/R/RS without a card: the
+internal drive that holds the scripts folder). You should end up with
+    scripts/omnideck/audio/<pack>/*.wav
+next to OmniDeck (install OmniDeck first, or after: the order doesn't matter). Then pick the
+voice in the widget settings (Voice).
+
+The OmniDeck SD-card zip carries no sounds, so updating OmniDeck never touches this folder.
+(The Ethos Suite package has the voices built in: Suite users don't need this zip.)
+'''
+
+
+def build_voice_zip(out_zip, audio=None, audio_from=None, packs=None):
+    entries = [(n, d) for n, d in audio_files(audio, audio_from)
+               if not packs or n[len(DST + 'audio/'):].split('/')[0] in packs]
+    if not entries:
+        sys.exit('no voice clips found (give --audio <folder> or --audio-from <older zip>)')
+    blank = [n for n, d in entries if d[:4] != b'RIFF']
+    if blank:
+        sys.exit('not WAV files (%d): %s' % (len(blank), ', '.join(blank[:8])))
+    found = sorted({n[len(DST + 'audio/'):].split('/')[0] for n, _ in entries})
+    with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('README.txt', VOICE_README % ', '.join(found))
+        for n, d in entries:
+            z.writestr(n, d)
+    with zipfile.ZipFile(out_zip) as z:
+        assert z.testzip() is None
+        assert all('\\' not in n for n in z.namelist())
+    print('%s: Ethos voice packs %s, %d clips' % (out_zip, ', '.join(found), len(entries)))
+    return out_zip
+
+
 if __name__ == '__main__':
     a = sys.argv[1:]
+    if '--voice-zip' in a:
+        def opt(k): return a[a.index(k) + 1] if k in a else None
+        packs = opt('--packs')
+        build_voice_zip(opt('--voice-zip'), opt('--audio'), opt('--audio-from'), packs.split(',') if packs else None)
+        sys.exit(0)
     if not a or a[0].startswith('--'):
         sys.exit(__doc__)
     opts = {}
@@ -161,6 +216,11 @@ if __name__ == '__main__':
             i = a.index(k)
             opts[k] = a[i + 1]
             del a[i:i + 2]
-    build(a[0], opts.get('--audio'), opts.get('--audio-from'), opts.get('--install'))
+    # --suite-audio: the voices go into the Suite zip only, the SD-card zip has none (releases)
+    suite_only = '--suite-audio' in a
+    a = [x for x in a if x != '--suite-audio']
+    sd_audio = (None, None) if suite_only else (opts.get('--audio'), opts.get('--audio-from'))
+    build(a[0], sd_audio[0], sd_audio[1], opts.get('--install'))
     if opts.get('--suite'):
-        build_suite(a[0], opts['--suite'], opts.get('--suite-version'))
+        build_suite(a[0], opts['--suite'], opts.get('--suite-version'),
+                    *((opts.get('--audio'), opts.get('--audio-from')) if suite_only else (None, None)))

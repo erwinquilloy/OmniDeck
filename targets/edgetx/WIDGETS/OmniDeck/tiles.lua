@@ -182,6 +182,7 @@ local needGC = false
 -- (both zooms in one table took the MK3 map page from 85 to 101 % of the Lua limit)
 local cz = nil             -- current zoom
 local keep, kz0, kn = nil, nil, 0   -- the kept zoom's cache (same keys), its zoom, its tile count
+local kfull = false        -- the kept zoom had finished loading when it was kept
 local backs = nil          -- { bitmap, x, y, scale } of the kept zoom's tiles, in current-zoom pixels
 -- the window view() saw last, and whether get() queued anything since: when neither changed, view()
 -- has nothing to drop or re-sort (most frames). The MK3 map page with a screen full of tiles was at
@@ -200,7 +201,7 @@ function TL.clear()
   -- nil each entry so the GC sees the dropped references before new loads
   for k in pairs(cache) do cache[k] = nil end
   cache, count, queue, queued, fmtExt = {}, 0, {}, {}, nil
-  cz, keep, kz0, kn, backs = nil, nil, nil, 0, nil
+  cz, keep, kz0, kn, backs, kfull = nil, nil, nil, 0, nil, false
   w0, qNew = nil, false
   needGC = true
 end
@@ -269,19 +270,27 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
     -- a zoom step: the zoom left becomes the kept one (the one kept before is dropped, unless it is
     -- the zoom now shown: then it is the cache again, no SD reads), and is drawn stretched until
     -- the new zoom has loaded
-    local old, oldN = cache, count
+    local old, oldN, full = cache, count, #queue == 0
     local back = kz0 == z
     if back then cache, count = keep, kn
     else
       cache, count = {}, 0
       if keep then needGC = true end
     end
-    keep, kz0, kn = old, cz, oldN
+    -- a second step before the zoom left had loaded (a zoom knob turned on, the auto zoom-out of
+    -- several steps): that half-loaded zoom under the new one left holes, the map still blinked
+    -- (EdgeTX tester 2026-12-07). The last complete zoom stays the one drawn under it instead
+    if not back and not full and keep and kfull and math.abs(z - kz0) <= 3 then
+      needGC = true
+    else
+      keep, kz0, kn, kfull = old, cz, oldN, full
+    end
     queue, queued = {}, {}
     -- stretched: only the old tiles over the new view (each one drawn costs Lua on every frame
-    -- until the new zoom has loaded); none when going back to the kept zoom, already in memory
+    -- until the new zoom has loaded); none when going back to the kept zoom, already in memory.
+    -- Up to 3 zoom steps either way (800 % .. 12.5 %): the auto zoom-out can drop several at once
     local f, b = 2 ^ (z - kz0), {}
-    if not back and (f == 2 or f == 0.5 or f == 4 or f == 0.25) then
+    if not back and f ~= 1 and f <= 8 and f >= 0.125 then
       local sc = floor(100 * f)
       local tf = TILE * f
       local px0, px1, py0, py1 = (x0 - 1) * TILE, (x1 + 2) * TILE, (y0 - 1) * TILE, (y1 + 2) * TILE

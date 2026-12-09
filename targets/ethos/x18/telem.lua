@@ -180,9 +180,8 @@ local function px4FromText(raw)
   local name = string.gsub(raw, "[%*!%?]+$", "")      -- mLRS adds "*" while disarmed
   name = string.match(name, "^%s*(.-)%s*$")            -- "RTL " / "RDY " are padded to 4
   local m = PX4_MODES[name]
-  -- a fixed wing (MAV_TYPE 1): Position is "Cruise" and Hold "Orbit", as PX4 and QGroundControl
-  -- name them for a plane (PX4 standard modes CRUISE / ORBIT); a VTOL's state isn't known here
-  if m and s.frame == 1 then m = (name == "POSI" and "Cruise") or (name == "LOIT" and "Orbit") or m end
+  -- the names QGroundControl shows, for every vehicle type: a plane's Position stays "Position" and
+  -- its Hold "Hold" (Orbit and Altitude Cruise are modes of their own; user 2026-12-07)
   if s.px4 then
     if m then s.mode = m end
     return
@@ -710,7 +709,7 @@ function RT.hbTick()
 end
 -- each update (CRSF): ask when a PX4 is first seen and when Return starts
 function RT.tick()
-  if not s.px4 then
+  if not s.px4 or s.px4crsf then   -- (PX4 over ELRS / Crossfire: no MAVLink to ask)
     if RT.seen then RT.seen, RT.want, RT.mode, s.rtlType = false, false, nil, nil end
     return
   end
@@ -1167,9 +1166,23 @@ local homeAltAt, altRelative = nil, false
 -- CRSF flight mode text. Disarmed is shown by a mark after the name: "*" on ArduPilot and
 -- Betaflight, and on Betaflight also "!" (arming disabled) or "?" (GPS rescue disabled).
 -- INAV sends OK, WAIT or !ERR instead. !FS! says nothing about arming, so keep the last state.
+-- PX4's own CRSF telemetry (drivers/rc/crsf_rc/CrsfRc.cpp, rc_input/crsf_telemetry.cpp) sends
+-- these title-case names, which no INAV / Betaflight / ArduPilot text looks like, so they say PX4.
+-- PX4 sends no disarmed mark and nothing else about arming over CRSF: the state is unknown (nil),
+-- never ARMED (the top bar said ARMED from boot, PX4 + ELRS 2026-12-07). Hold, Takeoff, Land,
+-- Follow Me, Precision Land and Descend all come as "Auto"; Position Slow, Orbit and VTOL Takeoff
+-- as "Unknown": PX4's own table, so shown as sent (the real names need mLRS or MAVLink).
+local PX4_CRSF = { Manual = true, Altitude = true, ["Altitude Cruise"] = true, ["Manual Parking"] = true,
+  Position = true, Cruise = true, Return = true, Mission = true, Auto = true, Acro = true,
+  Terminate = true, Offboard = true, Stabilized = true, Unknown = true, ["(unknown)"] = true }
 local function crsfMode(raw)
   if raw == "" then return s.mode, s.armed end
   if raw == "!FS!" then return "FAILSAFE", s.armed end
+  if PX4_CRSF[raw] then
+    s.px4, s.px4crsf = true, true
+    return raw == "(unknown)" and "Unknown" or raw, nil
+  end
+  if s.px4crsf then s.px4, s.px4crsf = nil, nil end   -- another flight controller's text now
   if raw == "OK" or raw == "WAIT" or raw == "!ERR" then return raw, false end
   local name, mark = string.match(raw, "^(.-)([%*!%?]?)$")
   -- "AIR" (acro with airmode active, as INAV 6.x-8.0.x and Betaflight send it, also with airmode

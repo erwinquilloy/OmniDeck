@@ -6,6 +6,19 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.1a (test build, after 1.0.1)
+- PX4 over ExpressLRS / Crossfire: OmniDeck now knows a PX4 from its own CRSF mode names. The top
+  bar no longer says ARMED from the start: PX4 sends no armed state over CRSF, so none is shown
+  (and no flight summary, armed / battery call-outs). PX4 itself sends "Auto" for Hold, Takeoff,
+  Land, Follow Me, Precision Land and Descend, and "Unknown" for Position Slow, Orbit and VTOL
+  Takeoff: shown and spoken as sent. PARAMS says it needs mLRS cbridge; TOOLS: no tools for PX4.
+- PARAMS with PX4 over mLRS: the page no longer flashes "The flight controller doesn't answer"
+  while the mLRS bridge is still waking up.
+- PX4 plane: Position and Hold keep those names (as QGroundControl shows them).
+- Voice packs are a separate download now (OmniDeck_Voice_Ethos.zip). Extract it at the ROOT of the card once:
+  OmniDeck updates leave the audio folder alone. The voices you have keep working. The Ethos Suite
+  package still has the voices built in.
+
 WHAT'S NEW IN 1.0.1 (after 1.0.0)
 - Messages: a repeating set of messages now groups too. ArduPilot repeats its
   PreArm checks in a cycle (compass, GPS, battery ...): each one stays one line with a count, e.g.
@@ -602,9 +615,12 @@ B. By hand
 2. Copy the "scripts" folder from this package to the ROOT of the card. You should end up with:
        scripts/omnideck/main.lua
        scripts/omnideck/x18/   scripts/omnideck/x20/   (the OmniDeck code, one copy per screen size)
-       scripts/omnideck/audio/   scripts/omnideck/tones/   scripts/omnideck/logos/
+       scripts/omnideck/tones/   scripts/omnideck/logos/
        scripts/omnideck/missions/   scripts/omnideck/logs/
    The radio picks x18/ (screens 480 px wide or less) or x20/ by itself; nothing to set.
+   VOICE: the voices are a separate download (OmniDeck_Voice_Ethos.zip). Extract it at the ROOT
+   of the card too: it adds scripts/omnideck/audio/Aria and audio/Guy. Once is enough: OmniDeck
+   updates leave that folder alone. (The Suite package in A has the voices built in.)
 3. Eject the card and restart the radio.
 4. Add OmniDeck to a screen with a FULL-SCREEN layout. In a smaller slot it only shows the minimap.
 5. Tap the screen or press ENTER to change page: Main, Map, Messages, and the flight summary
@@ -614,7 +630,8 @@ MAP TILES are not in either package. Put them on the same drive as scripts/omnid
        bitmaps/ethosmaps/maps/<PROVIDER>/<Type>/<z>/<x>/<y>.jpg
    Guide: https://erwinquilloy.github.io/ardupilot-tools/omnideck.html#tiles
 
-UPDATING: install the newer Suite zip, or copy the new scripts folder over the old one. Either
+UPDATING: install the newer Suite zip, or copy the new scripts folder over the old one (your
+voices in scripts/omnideck/audio/ stay: the SD-card zip has none to replace them). Either
 way, then delete any .luac files in scripts/omnideck/, x18/ and x20/ (old compiled copies).
 Copying the scripts folder replaces your params.txt: keep a copy and put it back (the Suite
 zip leaves params.txt alone).

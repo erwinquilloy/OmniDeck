@@ -1,10 +1,24 @@
-OmniDeck 1.0.1 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1a for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
+
+WHAT'S NEW IN 1.1a (test build, after 1.0.1)
+- PX4 over ExpressLRS / Crossfire: OmniDeck now knows a PX4 from its own CRSF mode names. The top
+  bar no longer says ARMED from the start: PX4 sends no armed state over CRSF, so none is shown
+  (and no flight summary, armed / battery call-outs). PX4 itself sends "Auto" for Hold, Takeoff,
+  Land, Follow Me, Precision Land and Descend, and "Unknown" for Position Slow, Orbit and VTOL
+  Takeoff: shown and spoken as sent. PARAMS says it needs mLRS cbridge; TOOLS: no tools for PX4.
+- PARAMS with PX4 over mLRS: the page no longer flashes "The flight controller doesn't answer"
+  while the mLRS bridge is still waking up.
+- PX4 plane: Position and Hold keep those names (as QGroundControl shows them).
+- Map tiles: zooming no longer blinks when the zoom changes again before the tiles have
+  loaded, or jumps several steps at once (the auto zoom-out).
+- Voice packs are a separate download now (OmniDeck_Voice_EdgeTX.zip). Extract it at the ROOT of the card once:
+  OmniDeck updates leave the audio folder alone. The voices you have keep working.
 
 WHAT'S NEW IN 1.0.1 (after 1.0.0)
 - Messages: a repeating set of messages now groups too. ArduPilot repeats its
@@ -589,8 +603,11 @@ INSTALL
 1. Connect the radio to the PC by USB (SD card mode) or use a card reader.
 2. Copy the WIDGETS and SCRIPTS folders from this folder to the ROOT of the SD card. You should end up with:
        WIDGETS/OmniDeck/main.lua (and the other .lua files)
-       WIDGETS/OmniDeck/audio/   WIDGETS/OmniDeck/tones/   WIDGETS/OmniDeck/missions/
+       WIDGETS/OmniDeck/tones/   WIDGETS/OmniDeck/missions/
        SCRIPTS/TOOLS/OmniDeck Setup.lua   SCRIPTS/TOOLS/OmniDeck Check.lua
+   VOICE: the voices are a separate download (OmniDeck_Voice_EdgeTX.zip). Extract it at the ROOT
+   of the SD card too: it adds WIDGETS/OmniDeck/audio/Aria and audio/Guy. Once is enough:
+   OmniDeck updates leave that folder alone.
    Updating an earlier test build: delete any .luac files in WIDGETS/OmniDeck/ first (the radio's
    compiled copies of the old version). If you installed the build called AvMap, delete WIDGETS/AvMap.
 3. Eject the card and restart the radio.

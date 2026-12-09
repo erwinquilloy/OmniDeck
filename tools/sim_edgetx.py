@@ -589,6 +589,17 @@ print('decoded: fc %s link %s mode %s armed %s alt %s gspd %s aspd %s volt %s sa
 if NATIVE:
     assert S.fc == 'INAV/BF' and S.armed is True and abs(S.gspd - st['gs']) < 0.1, 'native decode'
     assert S.mode == ('ANGLE' if SPORT else 'ANGL'), S.mode
+    if not SPORT:
+        # PX4 over ELRS / Crossfire (tester 2026-12-07): PX4's own CRSF mode names, no disarmed
+        # mark -> PX4, arming unknown (never ARMED), modes as sent; an INAV / BF text ends it
+        for _fm, _want in (('Position', 'Position'), ('Auto', 'Auto'), ('(unknown)', 'Unknown'), ('Manual', 'Manual')):
+            st['fm'] = _fm
+            step(0.2, 6)
+            assert S.px4 and S.px4crsf and S.mode == _want and S.armed is None, ('PX4 CRSF', _fm, S.mode, S.armed, S.px4)
+        st['fm'] = None
+        step(0.2, 6)
+        assert not S.px4 and not S.px4crsf and S.armed is True and S.mode == 'ANGL', ('INAV text ends PX4', S.mode, S.armed, S.px4)
+        print('PX4 over ELRS CRSF (EdgeTX): own mode names, arming unknown OK')
 else:
     assert S.fc == 'ArduPilot' and S.mode == 'FBWA' and S.armed is True, 'passthrough decode'
     assert abs(S.aspd - st['as']) < 0.6 and abs(S.gspd - st['gs']) < 0.6 and S.cap == 5000, 'speeds and capacity'
@@ -1687,7 +1698,7 @@ if not NATIVE and not SPORT:
     st['mode'] = 5; step(0.2, 5)
     assert not S.px4 and S.mode == 'FBWA', 'AP mode change is not PX4: %s %s' % (S.px4, S.mode)
     st['mode'] = 0; native['FM'] = 'POSI'; step(0.2, 15)
-    assert S.px4 and S.mode == ('Cruise' if S.frame == 1 else 'Position'), 'PX4 position (QGC name; Cruise on a fixed wing) %s %s %s' % (S.px4, S.mode, S.frame)
+    assert S.px4 and S.mode == 'Position', 'PX4 position (QGC name, every vehicle type) %s %s %s' % (S.px4, S.mode, S.frame)
     native['FM'] = 'MISS'; step(0.2, 3)
     assert S.mode == 'Mission', 'PX4 mission %s' % S.mode
     native['FM'] = 'RTL '; step(0.2, 3)
@@ -1775,15 +1786,15 @@ if _PX4 and not NATIVE and not SPORT:
     assert _PR is not None, 'params module'
     _first = {'copter': 'MPC_XY_VEL_MAX', 'plane': 'FW_AIRSPD_STALL', 'vtol': 'FW_AIRSPD_STALL'}[_PX4]
     assert _PR.mav.ap == 12 and _PR._list()[1][2] == _first, ('PX4 list loaded', _PR.mav.ap, _PR._list()[1][2], _PR._blocked(UIm.T.s))
-    # fixed wing: Position reads "Cruise" (PX4 / QGroundControl's name for a plane)
-    _wantpos = 'Cruise' if _PX4 == 'plane' else 'Position'
+    # every vehicle type: Position reads "Position" (QGroundControl's name)
+    _wantpos = 'Position'
     assert UIm.T.s.mode == _wantpos, ('PX4 position mode name', _PX4, UIm.T.s.mode)
     # Return: RTL_TYPE read through the bridge (telem.lua, PARAMS page or not): the top bar's name
     _rt = int(_px.px['RTL_TYPE'][1])
     native['FM'] = 'RTL *'
     for _ in range(60):
         step(0.1)
-        if UIm.T.s.rtlType is not None: break
+        if UIm.T.s.rtlType is not None and UIm.T.s.mode == 'Return': break
     assert UIm.T.s.mode == 'Return' and UIm.T.s.rtlType == _rt, ('PX4 return type', UIm.T.s.mode, UIm.T.s.rtlType, _rt)
     _short = UIm.T.RTL_SHORT[_rt]
     render('etx_px4_%s_return.png' % _PX4, 1)
@@ -2561,6 +2572,37 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     G.OD_COUNT_OPENS = lambda: _opens[0]
     reads, bs_out, loaded, gone = zr3()
     if not os.environ.get('OD_ZOOM_BASE'): assert reads == 0 and bs_out == 0 and loaded and gone, ('zoom back out: no card reads, all there at once (nothing stretched)', reads, bs_out, loaded, gone)
+    # (1.0.1 tester 2026-12-07: still blinked) a second step before the first zoom had loaded keeps
+    # the last complete zoom underneath; a jump of 3 steps is drawn stretched too (800 %)
+    zr4 = L.eval('''function()
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      local set
+      for _, s in ipairs(TL.scan()) do if s.label == "GOOGLE Hybrid" then set = s end end
+      TL.setSet(set)
+      local function show(z, x0, y0, x1, y1)
+        TL.view(z, x0, y0, x1, y1, math.floor((x0 + x1) / 2), math.floor((y0 + y1) / 2))
+        for y = y0, y1 do for x = x0, x1 do TL.get(z, x, y) end end
+      end
+      local r = {}
+      show(15, 15199, 27469, 15201, 27471)
+      for _ = 1, 20 do TL.process(2) end
+      show(16, 30398, 54938, 30403, 54943)
+      TL.process(2)                                        -- z16 only partly loaded
+      show(17, 60798, 109878, 60805, 109885)               -- next step: z15 stays underneath at 400 %
+      local b = TL.backs and TL.backs()
+      r.n2, r.s2 = b and #b or 0, b and b[1][4] or 0
+      TL.clear() TL.setSet(set)
+      show(15, 15199, 27469, 15201, 27471)
+      for _ = 1, 20 do TL.process(2) end
+      show(18, 121596, 219756, 121611, 219771)             -- 3 steps at once
+      b = TL.backs and TL.backs()
+      r.n3, r.s3 = b and #b or 0, b and b[1][4] or 0
+      return r
+    end''')()
+    if not os.environ.get('OD_ZOOM_BASE'):
+        assert zr4.n2 == 9 and zr4.s2 == 400 and zr4.n3 > 0 and zr4.s3 == 800, ('zoom before load / 3-step jump', dict(zr4))
+    print('map zoom: second step before load keeps the complete zoom (z15 at 400 %%, %d tiles), 3-step jump stretched (%d tiles at 800 %%) OK' % (zr4.n2, zr4.n3))
     G.Bitmap['open'] = _bo
     G.OD_COUNT_OPENS = None
     # the same on the widget's map page: zoom in one step; the frame right after shows the stretched
