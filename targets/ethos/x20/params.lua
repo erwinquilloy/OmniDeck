@@ -257,18 +257,21 @@ local qOn = nil      -- Q_ENABLE read: nil not yet, true / false
 
 -- rows tab by tab (tabs in first-seen order), so the wheel walks one tab after the other even
 -- when params.txt adds rows to a built-in tab
+-- INAV EZ TUNE (rows .mconly): P.ezHide on a plane that is no VTOL (set in nextRead)
 local function rebuild()
   vis, groups = {}, {}
-  local by = {}
+  -- lean loop: it runs over every row in the update that loads a list (Ethos per-call limit)
+  local by, q, hide, ng, n = {}, qOn == true, P.ezHide, 0, 0
   for _, r in ipairs(LIST) do
-    if r[10] ~= "q" or qOn == true then
-      if not by[r[1]] then by[r[1]] = {} groups[#groups + 1] = r[1] end
-      local t = by[r[1]]
+    if (q or r[10] ~= "q") and not (hide and r.mconly) then
+      local g = r[1]
+      local t = by[g]
+      if not t then t = {} by[g] = t ng = ng + 1 groups[ng] = g end
       t[#t + 1] = r
     end
   end
-  for _, g in ipairs(groups) do
-    for _, r in ipairs(by[g]) do vis[#vis + 1] = r end
+  for k = 1, ng do
+    for _, r in ipairs(by[groups[k]]) do n = n + 1 vis[n] = r end
   end
 end
 
@@ -1141,6 +1144,7 @@ local function mspReply(cmd, b, err)
   if err then
     pend = nil
     if name == "platform_type" then IN.plat = "?" return end
+    if name == "mixer_control_profile_linking" then IN.vlink = false return end
     vals[name], naAt[name] = false, os.clock()
     return
   end
@@ -1170,6 +1174,7 @@ local function mspReply(cmd, b, err)
     P.stats.bad = P.stats.bad + 1
     pend = nil
     if name == "platform_type" then IN.plat = "?" return end
+    if name == "mixer_control_profile_linking" then IN.vlink = false return end
     vals[name], naAt[name] = false, os.clock()
     return
   end
@@ -1183,6 +1188,12 @@ local function mspReply(cmd, b, err)
     local p = look and look[(raw or 0) - mn + 1] or tostring(raw)
     if IN.plat ~= nil and IN.plat ~= "?" and IN.plat ~= p then forgetPids() end
     IN.plat = p
+    return
+  end
+  if name == "mixer_control_profile_linking" then
+    -- ON = a VTOL (the VTOL switch picks a mixer profile and its control profile)
+    pend = nil
+    IN.vlink = (raw or 0) ~= 0
     return
   end
   IN.meta[name] = { t = t, min = mn, max = mx, look = look }
@@ -1338,7 +1349,7 @@ end
 local function pidLock(r)
   if link ~= "MSP" or not r or not r.pid or not IN.plat or IN.plat == "?" then return nil end
   local mc = MC_PLAT[IN.plat] == true
-  if r.pid == "mc" and not mc then return "Hover PIDs: switch the VTOL to multirotor to edit" end
+  if r.pid == "mc" and not mc then return (r.mconly and "EZ Tune" or "Hover PIDs") .. ": switch the VTOL to multirotor to edit" end
   if r.pid == "fw" and mc then return "Plane PIDs: switch the VTOL to fixed wing to edit" end
   return nil
 end
@@ -1383,7 +1394,8 @@ function P.reset()
   sel, top, grp, link, prev, rxSt = 0, 0, nil, nil, nil, nil
   focus, tabCur, lastSel = "tabs", nil, nil
   mvSt, mvSkip = 0, 0
-  IN.state, IN.variant, IN.ver, IN.meta, IN.profile, IN.plat = "off", nil, nil, {}, nil, nil
+  IN.state, IN.variant, IN.ver, IN.meta, IN.profile, IN.plat, IN.vlink = "off", nil, nil, {}, nil, nil, nil
+  if P.ezHide then P.ezHide = false rebuild() end
   IN.dirty, IN.storeReq, IN.stored, mspViaNow, mLast, BR.path = false, false, nil, nil, nil, nil
   IN.bfapi, IN.rprof, IN.rtype, BFX.blk, IN.bfErr = nil, nil, nil, {}, nil
   IN.armed, IN.armedAt, IN.statusAt = nil, nil, -10
@@ -1482,6 +1494,17 @@ local function curGroup() return vis[sel] and vis[sel][1] or grp or groups[1] en
 local function nextRead(rowsShown)
   if link == "MSP" then
     if IN.plat == nil and IN.variant ~= "BTFL" then return "platform_type" end   -- INAV VTOL only
+    if IN.variant ~= "BTFL" and IN.plat and IN.plat ~= "?" then
+      local mc = MC_PLAT[IN.plat] == true
+      -- a plane: VTOL or not decides whether EZ TUNE (multirotor only) is shown
+      if not mc and IN.vlink == nil then return "mixer_control_profile_linking" end
+      local h = not mc and IN.vlink == false
+      if h ~= (P.ezHide == true) then
+        P.ezHide = h
+        rebuild()
+        if sel > #vis then sel, top, focus = 0, 0, "tabs" end
+      end
+    end
   elseif qOn == nil then return "Q_ENABLE" end
   if edit then return nil end
   local g = curGroup()
@@ -1969,7 +1992,7 @@ local function service(s, pageOpen)
     end
     if want == "MSP" then
       mspViaNow, mOn, mPrev, BR.path, BR.st = s.link, false, nil, nil, 0
-      IN.state, IN.meta, IN.profile, IN.plat = "variant", {}, nil, nil
+      IN.state, IN.meta, IN.profile, IN.plat, IN.vlink = "variant", {}, nil, nil, nil
     end
     link = want
     mvSt, mvSkip, MV.found, MV.ap, MV.vtype, MV.waitAt, MV.idleAt = 0, 0, false, nil, nil, os.clock(), nil
@@ -2787,6 +2810,7 @@ function P._blocked(s) return blocked(s) end   -- test harness
 function P._draft() return draft, editBase, edit and edit[2] end
 function P._tab() return curGroup() end   -- test harness
 function P._list() return LIST end   -- test harness
+function P._groups() return groups end   -- test harness
 function P._focus() return focus end   -- test harness
 function P._hi() return focus == "tabs" and (tabCur or curGroup()) or nil end   -- test harness
 function P._row() return vis[sel] and vis[sel][2] or nil end   -- test harness

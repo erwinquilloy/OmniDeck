@@ -138,7 +138,11 @@ for i = #rows - 1, #rows do rows[i].feat = "rpm" end
 for _, r in ipairs(rows) do if r[1] == "SLIDERS" then r.lab = true end end   -- shown by label
 B.rows = rows
 
-local function rowOf(name) for _, r in ipairs(rows) do if r[2] == name then return r end end end
+-- by name, built once (forVersion looks up ten rows: a scan each cost ~2,000 instructions in the
+-- one update that loads the list, X18 sim 2026-12-10)
+local byName = {}
+for _, r in ipairs(rows) do byName[r[2]] = r end
+local function rowOf(name) return byName[name] end
 local function setRange(r, mn, mx) r.rmin, r.rmax, r[5], r[6] = mn, mx, mn * r.k, mx * r.k end
 
 -- version differences: 4.5 calls the extra D term "D min" (2025.12: "D max"); the dynamic notch
@@ -151,12 +155,16 @@ function B.forVersion(api)
   local w = old and "min" or "max"
   for _, ax in ipairs({ "roll", "pitch", "yaw" }) do
     local r = rowOf("d_min_" .. ax) or rowOf("d_max_" .. ax)
+    byName[r[2]] = nil
     r[2] = "d_" .. w .. "_" .. ax
+    byName[r[2]] = r
     r[3] = string.upper(string.sub(ax, 1, 1)) .. string.sub(ax, 2) .. " D " .. w
   end
   rowOf("d_max_gain")[3] = old and "D min gain" or "D max gain"
   local dd = rowOf("simplified_dmax_gain") or rowOf("simplified_d_max_gain")
+  byName[dd[2]] = nil
   dd[2] = old and "simplified_dmax_gain" or "simplified_d_max_gain"
+  byName[dd[2]] = dd
   setRange(rowOf("dyn_notch_count"), 0, old and 5 or 7)
   setRange(rowOf("angle_limit"), 10, old and 85 or 80)   -- 4.5: 10-85, 2025.12 and later: 10-80
 end
