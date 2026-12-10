@@ -2586,12 +2586,18 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
       r.bn, r.bs = b and #b or 0, b and b[1][4] or 0
       TL.process(2)
       r.still = (TL.backs and TL.backs()) ~= nil                          -- not all 36 loaded yet: still drawn
+      r.swap = TL.swapping() and TL.pending() > 0                         -- (1.1.0e) new zoom held back
       for _ = 1, 40 do TL.process(2) end
       r.done = (TL.backs and TL.backs()) == nil
+      r.swapEnd = not TL.swapping()                                       -- all loaded: shown at once
+      show(15, 15199, 27469, 15201, 27471)                                -- back to the kept zoom
+      r.backNoHide = TL.pending() == 0                                    -- nothing to wait for
+      TL.process(2)
+      r.backEnd = not TL.swapping()
       return r
     end''')()
     assert not isinstance(zr, str), zr
-    if not os.environ.get('OD_ZOOM_BASE'): assert zr.b15 and zr.bn == 9 and zr.bs == 200 and zr.still and zr.done, ('zoom in keeps z15 under z16', dict(zr))
+    if not os.environ.get('OD_ZOOM_BASE'): assert zr.b15 and zr.bn == 9 and zr.bs == 200 and zr.still and zr.done and zr.swap and zr.swapEnd and zr.backNoHide and zr.backEnd, ('zoom in keeps z15 under z16', dict(zr))
     n_in = _opens[0]
     zr3 = L.eval('''function()
       local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()

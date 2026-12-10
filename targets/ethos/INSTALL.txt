@@ -6,6 +6,10 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.1.0e (test build, after 1.0.1)
+- Ethos map tiles: after a zoom change the map shows "ZOOM n" for a moment and then the
+  whole map at once, instead of filling in a few tiles at a time.
+
 WHAT'S NEW IN 1.1.0d (test build, after 1.0.1)
 - ELRS MAVLink mode is recognised: the ELRS module converts the telemetry, and parameters
   and tools can't pass that way. PARAMS and TOOLS say so at once (use ELRS normal mode or
