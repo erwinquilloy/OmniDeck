@@ -348,11 +348,27 @@ function M.draw(x, y, w, h, s, o)
         lcd.drawBitmap(I(cx + e[2] - gx), I(cy + e[3] - gy), e[1], sz, sz, sz)
       end
     end
-    for ty = y0, y1 do
-      for tx = x0, x1 do
-        local bmp = TL.get(z, tx, ty)
-        if bmp then lcd.drawBitmap(I(cx + tx * T - gx), I(cy + ty * T - gy), bmp) end
+    -- zoom swap (tiles.lua): the new zoom shows in one frame once all of it on screen has loaded.
+    -- The gets queue what is missing; only then is it known whether anything is
+    local hide = false
+    if TL.swapping and TL.swapping() then
+      for ty = y0, y1 do
+        for tx = x0, x1 do TL.get(z, tx, ty) end
       end
+      hide = TL.pending() > 0
+    end
+    if not hide then
+      for ty = y0, y1 do
+        for tx = x0, x1 do
+          local bmp = TL.get(z, tx, ty)
+          if bmp then lcd.drawBitmap(I(cx + tx * T - gx), I(cy + ty * T - gy), bmp) end
+        end
+      end
+    end
+    if hide and not bk and not o.mini then
+      lcd.color(C.text)
+      lcd.font(h >= 350 and FONT_XL or FONT_L)
+      lcd.drawText(I(cx), I(cy - h / 4), "ZOOM " .. z, CENTERED)
     end
   else
     -- range rings at 1/2 and full range

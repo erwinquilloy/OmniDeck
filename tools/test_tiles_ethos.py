@@ -147,6 +147,33 @@ def check(path):
     print('  %s one tile east: new column in %d wakeup(s)' % (name, n))
     shutil.rmtree(sd)
 
+    # 5b. zoom swap: a zoom change loads every tile on screen in one wakeup, the swap stays on until
+    # map.lua has decoded them all (or SWAP_MAX_S), and the first view swaps nothing
+    z2, X0, Y0, X1, Y1 = z + 1, 2 * x0, 2 * y0, 2 * x0 + 8, 2 * y0 + 4
+    sd, L, TL = fresh(lambda sd: (make_tiles(sd, 'GOOGLE/Satellite', z, rx, ry, '.jpg'),
+                                  make_tiles(sd, 'GOOGLE/Satellite', z2, range(X0 - 1, X1 + 2), range(Y0 - 1, Y1 + 2), '.jpg')))
+    TL.setSet(L.table_from({'provider': 'GOOGLE', 'type': 'Satellite', 'minZ': 14, 'maxZ': 18}))
+    clock = L.eval('function(t) os.clock = function() return t end end')
+    clock(10.0)
+    fill(L, TL, z, x0, y0, x1, y1)
+    assert not TL.swapping(), 'first view: no swap'
+    TL.want(z2, X0, Y0, X1, Y1, X0 + 4, Y0 + 2)
+    assert TL.swapping(), 'zoom change: swap on'
+    TL.process()
+    vis = shown(TL, z2, X0, Y0, X1, Y1)
+    assert all(isinstance(v, str) for v in vis.values()), 'all %d tiles on screen in one wakeup: %d' % (
+        len(vis), sum(isinstance(v, str) for v in vis.values()))
+    for (tx, ty) in vis: TL.setDecoded(tx, ty)
+    assert all(TL.decoded(tx, ty) for (tx, ty) in vis)
+    TL.swapDone()
+    assert not TL.swapping(), 'swap ends when map.lua is done'
+    TL.want(z, x0, y0, x1, y1, 1004, 2002)
+    assert TL.swapping() and not TL.decoded(x0, y0), 'zoom back: swap on, nothing decoded yet'
+    clock(13.5)
+    assert not TL.swapping(), 'swap ends after SWAP_MAX_S whatever is left'
+    print('  %s zoom swap: %d tiles in one wakeup, ends when decoded or after 3 s' % (name, len(vis)))
+    shutil.rmtree(sd)
+
     # 6. Lua cost per paint (want + get of every visible tile) and per filling wakeup
     sd, L, TL = fresh(lambda sd: make_tiles(sd, 'GOOGLE/Satellite', z, rx, ry, '.jpg'))
     TL.setSet(L.table_from({'provider': 'GOOGLE', 'type': 'Satellite', 'minZ': 14, 'maxZ': 18}))

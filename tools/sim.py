@@ -965,6 +965,19 @@ if TILES:
     for _ in range(40): step(0.2)
     render('map_zoomed_%s.png' % tag, 2)
     print('  manual zoom ->', widget.tz, 'view', widget.zoomMode)
+    # zoom swap (Ethos tiles.lua): one zoom out shows "ZOOM n" over an empty map until the new
+    # zoom's tiles on screen are loaded and decoded, then the whole map at once (no partial map)
+    tz1 = widget.tz
+    wt['event'](widget, consts['EVT_KEY'], consts['KEY_ROTARY_LEFT'], 0, 0)
+    assert widget.tz == tz1 - 1, 'zoom out: %s -> %s' % (tz1, widget.tz)
+    render('map_zoomswap_%s.png' % tag, 2)
+    assert TLm.swapping(), 'zoom swap on right after the zoom change'
+    for n in range(1, 30):
+        step(0.2)
+        if not TLm.swapping(): break
+    assert not TLm.swapping(), 'zoom swap still on after %d steps' % n
+    render('map_zoomout_%s.png' % tag, 2)
+    print('  zoom swap %d -> %d: whole map after %d step(s)' % (tz1, widget.tz, n))
     sys.exit(0)
 render('main_%s.png' % tag, 1)
 render('map_north_%s.png' % tag, 2)

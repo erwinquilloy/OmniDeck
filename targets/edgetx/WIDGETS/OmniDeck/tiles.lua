@@ -190,6 +190,12 @@ local backs = nil          -- { bitmap, x, y, scale } of the kept zoom's tiles, 
 local w0, w1, w2, w3, w4 = nil, nil, nil, nil, nil
 local qNew = false
 local fmtExt = nil         -- extension that worked last; tried first
+-- zoom swap (as Yaapu's map, 1.1.0e): the new zoom's tiles are not drawn one by one over the
+-- stretched old ones; map.lua keeps the old zoom (or "ZOOM n" when there is none to stretch) until
+-- every tile on screen has loaded, then shows the new zoom in one frame. Loading stays 2 per
+-- wakeup (EdgeTX decodes at the load). SWAP_MAX_S ends it whatever is left.
+local swapZ, swapAt = nil, 0
+local SWAP_MAX_S = 5
 
 function TL.setSet(s)
   if s ~= set then TL.clear() end
@@ -203,6 +209,7 @@ function TL.clear()
   cache, count, queue, queued, fmtExt = {}, 0, {}, {}, nil
   cz, keep, kz0, kn, backs, kfull = nil, nil, nil, 0, nil, false
   w0, qNew = nil, false
+  swapZ = nil
   needGC = true
 end
 
@@ -303,6 +310,7 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
       end
     end
     backs = #b > 0 and b or nil
+    swapZ, swapAt = z, os.clock()
   end
   cz = z
   local same = w0 == z and w1 == x0 and w2 == y0 and w3 == x1 and w4 == y1
@@ -329,7 +337,7 @@ end
 
 -- wakeup(): load at most n tiles (2-3 per wakeup measured best on the X20S)
 function TL.process(n)
-  if set == nil or #queue == 0 then backs = nil return 0 end
+  if set == nil or #queue == 0 then backs, swapZ = nil, nil return 0 end
   if needGC then
     collectgarbage()
     collectgarbage()   -- second pass frees userdata with finalisers
@@ -345,12 +353,18 @@ function TL.process(n)
       done = done + 1
     end
   end
-  if #queue == 0 then backs = nil end   -- the new zoom is complete: the stretched tiles go
+  if #queue == 0 then backs, swapZ = nil, nil end   -- the new zoom is complete: the stretched tiles go
   return done
 end
 
 -- the kept zoom's tiles to draw under the current one while it loads (nil: none)
 function TL.backs() return backs end
+-- the zoom swap (see SWAP_MAX_S): on while the new zoom's tiles on screen are still loading
+function TL.swapping()
+  if swapZ == nil then return false end
+  if swapZ ~= cz or os.clock() - swapAt > SWAP_MAX_S then swapZ, backs = nil, nil return false end
+  return true
+end
 
 function TL.pending() return #queue end
 function TL.cached() return count end

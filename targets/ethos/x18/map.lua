@@ -97,6 +97,7 @@ M.fmtDist = fmtDist
 -- the main page's Lua time on an X18; bad telemetry is now checked once per update where it comes
 -- in (H.draw), and coordinates floor straight away as EdgeTX's always did (at most 1 px apart)
 local I = math.floor
+local SWAP_DRAW_S = 0.08   -- zoom swap: decode time per frame (tiles.lua)
 -- Lighter drawing on every radio (EdgeTX / OpenTX since test17, Ethos since test36): numbers on
 -- every other tape tick, 15 deg heading ticks, 10 deg pitch rungs numbered on one side, no 45 deg
 -- roll ticks, one-pixel text shadows. The full set put a tester's X18 over Ethos's per-call Lua
@@ -250,10 +251,45 @@ function M.draw(x, y, w, h, s, o)
     local x0, x1 = math.floor((gx - w / 2) / T), math.floor((gx + w / 2) / T)
     local y0, y1 = math.floor((gy - h / 2) / T), math.floor((gy + h / 2) / T)
     TL.want(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T))   -- wakeup loads them
-    for ty = y0, y1 do
-      for tx = x0, x1 do
-        local bmp = TL.get(z, tx, ty)
-        if bmp then lcd.drawBitmap(I(cx + tx * T - gx), I(cy + ty * T - gy), bmp) end
+    local function grid()
+      for ty = y0, y1 do
+        for tx = x0, x1 do
+          local bmp = TL.get(z, tx, ty)
+          if bmp then lcd.drawBitmap(I(cx + tx * T - gx), I(cy + ty * T - gy), bmp) end
+        end
+      end
+    end
+    if not TL.swapping() then
+      grid()
+    else
+      -- zoom swap (tiles.lua): decode the new zoom's tiles a few per frame, out of sight, and
+      -- show the map once all of them on screen are done
+      local t0, all = os.clock(), true
+      for ty = y0, y1 do
+        for tx = x0, x1 do
+          local bmp = TL.get(z, tx, ty)
+          if bmp == nil then all = false
+          elseif bmp and not TL.decoded(tx, ty) then
+            if os.clock() - t0 < SWAP_DRAW_S then
+              lcd.drawBitmap(I(cx + tx * T - gx), I(cy + ty * T - gy), bmp)
+              TL.setDecoded(tx, ty)
+            else
+              all = false
+            end
+          end
+        end
+      end
+      if all then
+        TL.swapDone()
+        grid()
+      else
+        lcd.color(C.bg)
+        lcd.drawFilledRectangle(I(x), I(y), I(w), I(h))
+        if not o.mini then
+          lcd.color(C.text)
+          lcd.font(h >= 350 and FONT_XL or FONT_L)
+          lcd.drawText(I(cx), I(cy - h / 4), "ZOOM " .. z, CENTERED)
+        end
       end
     end
   else
