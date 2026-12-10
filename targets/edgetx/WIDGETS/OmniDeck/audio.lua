@@ -88,7 +88,9 @@ local MESSAGES = {
   -- 1.1.0c: ArduPilot warnings (4.7 texts). "Battery N is low" stays with the battery failsafe
   -- flag's call-out, so it isn't said twice.
   { "potential vtol thrust loss", "thrustloss" }, { "potential thrust loss", "thrustloss" },
-  { "vtol motor ", "vtolabort" },       -- ArduPlane Stratos Q_MOT_CHK_RPM: "VTOL motor 2 (SERVO3) no RPM: VTOL aborted"
+  -- ArduPlane Stratos Q_MOT_CHK_RPM: "VTOL motor 2 (SERVO3) no RPM: VTOL aborted". The fixed-wing
+  -- warning "VTOL motor 2 (SERVO3) no RPM" (nothing aborted) stays silent.
+  { "*no rpm: vtol aborted", "vtolabort" },
   { "crash detected", "crash" }, { "crash: disarming", "crash" },
   { "battery 1 is critical", "critbat" }, { "battery 2 is critical", "critbat" },
   { "vibration compensation on", "vibecomp" }, { "land complete", "landcomplete" },
