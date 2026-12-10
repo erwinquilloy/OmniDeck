@@ -148,3 +148,19 @@ pilotover|Il pilota ha preso il controllo
 landhere|Atterraggio nella posizione attuale
 nomission|Nessuna missione valida
 terrainstop|Rischio di collisione con il terreno, discesa fermata
+
+# modes added 2026-12-10 (INAV launch, Betaflight passthrough modes, Rover)
+launch|Modalità lancio
+autopilot|Modalità pilota automatico
+rescue|GPS rescue
+dock|Modalità attracco
+steering|Modalità sterzo
+
+# ArduPilot warnings added in 1.1.0c
+thrustloss|Perdita di spinta VTOL
+vtolabort|Motore VTOL guasto. Ritorno al volo ad ala fissa
+crash|Schianto rilevato
+vibecomp|Compensazione vibrazioni attiva
+landcomplete|Atterraggio completato
+fencebreach|Geofence violato
+fenceok|Violazione geofence terminata

@@ -6,7 +6,15 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
-WHAT'S NEW IN 1.1.0b (test build, after 1.0.1)
+WHAT'S NEW IN 1.1.0c (test build, after 1.0.1)
+- Voice: ArduPilot warnings are spoken: VTOL thrust loss, crash detected, critical battery,
+  vibration compensation on, landing complete, fence breached and fence breach cleared, and
+  ArduPlane Stratos's VTOL motor check ("VTOL motor failed. Back to fixed wing").
+- Voice: more flight modes: INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and
+  Steering.
+- New voice packs: Ava (US), Liam (Canada), Ryan (UK). The new call-outs need the voice packs
+  from 2026-12-10 or later (download the voice zip again); an older pack stays silent for them.
+(and everything in 1.1.0b:)
 - PARAMS, Betaflight: a SLIDERS tab (first), the Configurator's tuning sliders: PID sliders
   on / off, master multiplier, P & I, D, FF, dynamic damping, I, pitch:roll, gyro and D-term filter
   sliders. A save sends all sliders and Betaflight works out the PIDs and filters again; the other

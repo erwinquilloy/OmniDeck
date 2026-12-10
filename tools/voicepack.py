@@ -33,6 +33,10 @@ VOICES = {
     'Guy': 'en-US-GuyNeural',
     # Italian (Elsa; there is no Italian Aria). 4 letters for EdgeTX.
     'ArIt': ('it-IT-ElsaNeural', 'phrases_it.psv'),
+    # more English voices whose own names fit the 4-letter EdgeTX limit (2026-12-10)
+    'Ava': 'en-US-AvaNeural',
+    'Liam': 'en-CA-LiamNeural',
+    'Ryan': 'en-GB-RyanNeural',
 }
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 PARALLEL = 4
