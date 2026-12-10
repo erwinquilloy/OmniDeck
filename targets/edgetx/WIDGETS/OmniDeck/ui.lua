@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0c"
+local VERSION = "1.1.0d"
 
 local function need(name) return assert(loadfile(name))() end
 local T = need("telem.lua")
@@ -1585,7 +1585,7 @@ local function wakeup(w)
   elseif inavDirty then
     -- INAV values changed in flight: stored (EEPROM) after the disarm, whatever page is open
     paramsFor(w).missionWakeup(s)
-  elseif w.apMission == 1 and s.fc == "ArduPilot" and T.alive() then
+  elseif w.apMission == 1 and s.fc == "ArduPilot" and not s.elrsMav and T.alive() then
     -- ArduPilot mission download (Stratos firmware, MAVlite) on every other page
     paramsFor(w).missionWakeup(s)
     w.apMissionUsed = true

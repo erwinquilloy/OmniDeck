@@ -434,6 +434,18 @@ local function pt(appId, lo, hi)
   elseif appId == 0x5007 then
     local id, val = ext(lo, hi, 24, 8), ext(lo, hi, 0, 24)
     if id == 1 then s.frame = val elseif id == 4 then s.cap = val end
+    -- ELRS MAVLink mode: the ELRS TX module turns the flight controller's MAVLink into passthrough
+    -- itself (ExpressLRS src/lib/MAVLink/MAVLink.cpp) and sends 0x5007 for the frame type only
+    -- (id 1, with each HEARTBEAT). ArduPilot's own passthrough cycles ids 1, 4, (5), 6 (calc_param)
+    -- and mLRS four ids, so id 1 never comes 4 times in a row. That module takes MAVLink from its
+    -- USB / backpack only, never from the radio: no parameters or tools, and PX4 looks like
+    -- ArduPilot (its mode is lost). params.lua blocks; the sensor check says so.
+    if id == 1 then
+      s.pid1 = (s.pid1 or 0) + 1
+      if s.pid1 >= 4 then s.elrsMav = true end
+    else
+      s.pid1, s.elrsMav = 0, nil
+    end
   elseif appId == 0x500C then
     s.windDir = ext(lo, hi, 0, 7) * 3
     s.windSpd = ext(lo, hi, 8, 7) * (10 ^ ext(lo, hi, 7, 1)) / 10
@@ -1401,7 +1413,7 @@ function T.sensorCheck(kind)
   for i = 0, 1 do mod[#mod + 1] = moduleOn(i) and "on" or "off" end
   local ta = telemActive()
   rows.header = string.format("link %s  int %s ext %s  pt %s  fc %s  tlm %s", tostring(kind), mod[1], mod[2],
-    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.mavFc and (s.mavFc .. " (MAVLink)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
+    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.mavFc and (s.mavFc .. " (MAVLink)") or (s.elrsMav and "AP/PX4 (ELRS MAVLink mode)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
   if not kind then return rows end
   for _, key in ipairs(CHECK_KEYS) do
     local src = findSource(key, kind)
