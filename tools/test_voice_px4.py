@@ -67,6 +67,12 @@ c = mode('RTL', None); check('ArduPilot RTL still -> rtl (%s)' % c, c == ['rtl']
 S.fc = 'ArduPilot'
 c = mode('HOLD', None); check('ArduPilot (rover) HOLD -> hold, not position hold (%s)' % c, c == ['hold'])
 S.fc = None
+# 1.1.0c: modes that had no clip before
+c = mode('LAUNCH', None); check('INAV LAUNCH -> launch (%s)' % c, c == ['launch'])
+c = mode('AUTOPILOT', None); check('Betaflight AUTOPILOT -> autopilot (%s)' % c, c == ['autopilot'])
+c = mode('RESCUE', None); check('Betaflight RESCUE -> rescue (%s)' % c, c == ['rescue'])
+c = mode('DOCK', None); check('Rover DOCK -> dock (%s)' % c, c == ['dock'])
+c = mode('STEERING', None); check('Rover STEERING -> steering (%s)' % c, c == ['steering'])
 
 def msg(text, sev=2):
     n = len(S.msgs) + 1
@@ -92,7 +98,18 @@ for text, want in [('Takeoff detected\t', 'takeoffdet'), ('Landing detected\t', 
                    ('Mission finished, loitering\t', '6634944'),
                    ('Switching to Orbit is currently not available\t', '6908206'),
                    ('Terrain collision risk, descent is stopped\t', 'terrainstop'),
-                   ('Executing Mission\t', None)]:
+                   ('Executing Mission\t', None),
+                   # 1.1.0c: ArduPilot 4.7 warnings
+                   ('Potential VTOL Thrust Loss (2)', 'thrustloss'), ('Potential Thrust Loss (3)', 'thrustloss'),
+                   ('VTOL motor 2 (SERVO3) no RPM: VTOL aborted', 'vtolabort'),
+                   ('Crash detected', 'crash'), ('Crash: Disarming: AngErr=40>30, Accel=0.2<0.3', 'crash'),
+                   ('Battery 1 is critical 18.10V used 8200 mAh', 'critbat'),
+                   ('Battery 1 is low 18.50V used 7000 mAh', None),
+                   ('Vibration compensation ON', 'vibecomp'), ('Vibration compensation OFF', None),
+                   ('Land complete', 'landcomplete'),
+                   ('Max Alt fence breached', 'fencebreach'), ('Circle and Polygon fences breached', 'fencebreach'),
+                   ('Fence breach cleared', 'fenceok'), ('Polygon fence active', None),
+                   ('Circle fence cleared margin breach', None)]:
     c = msg(text)
     check('"%s" -> %s (%s)' % (text.strip(), want, c), c == ([want] if want else []))
 

@@ -151,3 +151,19 @@ pilotover|Pilot took over
 landhere|Landing at current position
 nomission|No valid mission
 terrainstop|Terrain collision risk, descent stopped
+
+# modes added 2026-12-10 (INAV launch, Betaflight passthrough modes, Rover)
+launch|Launch mode
+autopilot|Autopilot flight mode
+rescue|GPS rescue
+dock|Dock mode
+steering|Steering mode
+
+# ArduPilot warnings added in 1.1.0c
+thrustloss|VTOL thrust loss
+vtolabort|VTOL motor failed. Back to fixed wing
+crash|Crash detected
+vibecomp|Vibration compensation on
+landcomplete|Landing complete
+fencebreach|Fence breached
+fenceok|Fence breach cleared

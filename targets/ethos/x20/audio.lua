@@ -85,6 +85,16 @@ local MESSAGES = {
   { "mission start denied", "nomission" }, { "no valid mission", "nomission" },
   { "mission finished", "6634944" }, { "switching to ", "6908206" },
   { "terrain collision risk", "terrainstop" },
+  -- 1.1.0c: ArduPilot warnings (4.7 texts). "Battery N is low" stays with the battery failsafe
+  -- flag's call-out, so it isn't said twice.
+  { "potential vtol thrust loss", "thrustloss" }, { "potential thrust loss", "thrustloss" },
+  { "vtol motor ", "vtolabort" },       -- ArduPlane Stratos Q_MOT_CHK_RPM: "VTOL motor 2 (SERVO3) no RPM: VTOL aborted"
+  { "crash detected", "crash" }, { "crash: disarming", "crash" },
+  { "battery 1 is critical", "critbat" }, { "battery 2 is critical", "critbat" },
+  { "vibration compensation on", "vibecomp" }, { "land complete", "landcomplete" },
+  { "fence breach cleared", "fenceok" },
+  -- "*" matches anywhere: the fence names come first ("Max Alt fence breached", "Circle and Polygon fences breached")
+  { "*fence breached", "fencebreach" }, { "*fences breached", "fencebreach" },
 }
 
 local voice = nil
@@ -155,7 +165,10 @@ end
 local function messageFile(text)
   local t = string.lower(text)
   for _, m in ipairs(MESSAGES) do
-    if string.find(t, m[1], 1, true) == 1 then return m[2] end
+    local p = m[1]
+    if string.sub(p, 1, 1) == "*" then
+      if string.find(t, string.sub(p, 2), 1, true) then return m[2] end
+    elseif string.find(t, p, 1, true) == 1 then return m[2] end
   end
   return nil
 end
