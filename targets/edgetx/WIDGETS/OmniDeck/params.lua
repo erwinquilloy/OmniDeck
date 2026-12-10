@@ -1571,6 +1571,12 @@ local function blocked(s)
   if s.fc ~= "ArduPilot" then return "Parameters need ArduPilot, INAV or Betaflight", "" end
   -- Betaflight / INAV over mLRS MAVLink (telem.lua reads the HEARTBEAT): no parameters that way
   if s.mavFc then return "No parameters over MAVLink", s.mavFc .. " over MAVLink: use its Configurator." end
+  -- ELRS MAVLink mode (telem.lua s.elrsMav): the TX module passes no MAVLink from the radio, so
+  -- no MAVlite and no MAVLink parameters, whatever the flight controller (ArduPilot or PX4)
+  if s.elrsMav and s.link == "CRSF" and link ~= "MAVLINK" then
+    return "Parameters need another link",
+      "ELRS MAVLink mode doesn't pass parameters to the radio.\nUse ELRS normal mode (ArduPilot: Stratos firmware) or mLRS."
+  end
   -- PX4 shows up as ArduPilot passthrough over mLRS. Its parameters only work with real MAVLink:
   -- mLRS with Tx Ser Port = cbridge (telem.lua's s.px4 is the FM-text guess without it)
   if link == "MAVLINK" and MV.ap == 12 then

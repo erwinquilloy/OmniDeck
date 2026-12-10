@@ -1492,6 +1492,20 @@ for la, lo in (() if NATIVE else ((14.1749166, 121.2435277), (-33.86, 151.21), (
 for _ in range(6): step(0.2)          # back to the simulated aircraft
 print('mLRS coordinates OK')
 
+# ELRS MAVLink mode: the TX module sends 0x5007 for the frame type only (id 1), ArduPilot cycles
+# 1, 4, (5), 6. Id 1 four times in a row = ELRS MAVLink mode (params.lua blocks); any other id ends it.
+if not NATIVE:
+    def p5007(pid, val): Tm.decodePassthrough(0x5007, (pid << 24) | val)
+    for pid in (1, 4, 6, 1, 4, 6, 1): p5007(pid, 1 if pid == 1 else 2200)
+    assert not S.elrsMav, 'ArduPilot param cycle taken for ELRS MAVLink mode'
+    for _ in range(2): p5007(1, 1)
+    assert not S.elrsMav, 'ELRS MAVLink mode after 3 frame-type frames (needs 4)'
+    p5007(1, 1)
+    assert S.elrsMav, 'ELRS MAVLink mode not detected after 4 frame-type frames in a row'
+    p5007(4, 2200)
+    assert not S.elrsMav, 'ELRS MAVLink mode kept after an ArduPilot battery-capacity frame'
+    print('ELRS MAVLink mode detection OK')
+
 # ArduPilot over CRSF (ELRS) sends no 0x0800 in passthrough, only the native CRSF GPS frame:
 # the position must follow the native sensor (X20 + ELRS, 2026-11-08: map kept the saved position).
 # X20 and X18 (both copies have the fix since test42).

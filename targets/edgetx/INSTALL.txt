@@ -6,6 +6,12 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.1.0d (test build, after 1.0.1)
+- ELRS MAVLink mode is recognised: the ELRS module converts the telemetry, and parameters
+  and tools can't pass that way. PARAMS and TOOLS say so at once (use ELRS normal mode or
+  mLRS) and the sensor check shows "AP/PX4 (ELRS MAVLink mode)". PX4 shows its mode as
+  Manual / Stabilized there: ELRS drops PX4's mode.
+
 WHAT'S NEW IN 1.1.0c (test build, after 1.0.1)
 - Voice: ArduPilot warnings are spoken: VTOL thrust loss, crash detected, critical battery,
   vibration compensation on, landing complete, fence breached and fence breach cleared, and

@@ -638,5 +638,16 @@ tab, have, none, Px, dt = _lossy_run('sport')
 check('S.Port unchanged: lost answers still end as n/a (%s)' % ', '.join(have), all(Px.valueOf(n) is False for n in have))
 check('S.Port: rows the FC lacks are n/a (%d)' % len(none), all(Px.valueOf(n) is False for n in none))
 
+# ELRS MAVLink mode (telem.lua s.elrsMav): blocked on CRSF at once, ArduPilot or PX4; not on S.Port
+def why(s):
+    r = P._blocked(s)
+    return r[0] if isinstance(r, tuple) else r
+Sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "CRSF", armed = false, msgs = {}, elrsMav = true }')
+check('ELRS MAVLink mode: parameters blocked (%s)' % why(Sm), why(Sm) == 'Parameters need another link')
+Sm.elrsMav = None
+check('ELRS normal mode: not blocked by it (%s)' % why(Sm), why(Sm) != 'Parameters need another link')
+Sm.elrsMav, Sm.link = True, 'S.Port'
+check('S.Port: not blocked by it (%s)' % why(Sm), why(Sm) != 'Parameters need another link')
+
 print('\n%s: %d failed' % (tgt + (' lua54' if '--lua54' in sys.argv else ' lua52'), len(fails)))
 sys.exit(1 if fails else 0)
