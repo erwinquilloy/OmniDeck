@@ -101,7 +101,7 @@ for text, want in [('Takeoff detected\t', 'takeoffdet'), ('Landing detected\t', 
                    ('Executing Mission\t', None),
                    # 1.1.0c: ArduPilot 4.7 warnings
                    ('Potential VTOL Thrust Loss (2)', 'thrustloss'), ('Potential Thrust Loss (3)', 'thrustloss'),
-                   ('VTOL motor 2 (SERVO3) no RPM: VTOL aborted', 'vtolabort'),
+                   ('VTOL motor 2 (SERVO3) no RPM: VTOL aborted', 'vtolabort'), ('VTOL motor 2 (SERVO3) no RPM', None),
                    ('Crash detected', 'crash'), ('Crash: Disarming: AngErr=40>30, Accel=0.2<0.3', 'crash'),
                    ('Battery 1 is critical 18.10V used 8200 mAh', 'critbat'),
                    ('Battery 1 is low 18.50V used 7000 mAh', None),
