@@ -348,7 +348,9 @@ local function pt(appId, lo, hi)
     if ext(lo, hi, 31, 1) == 1 then
       if latPending then
         -- ArduPilot sends 0,0 until its GPS has had a fix: that is no position, not a place
-        if latPending == 0 and deg == 0 then s.lat, s.lon = nil, nil
+        -- and a GPS without a 3D fix (0x5002, or INAV's satellite count) can send anything: Marcin's
+        -- X18 (1.1.0h) showed the aircraft jumping around the world and froze on the map page
+        if (latPending == 0 and deg == 0) or (s.fix ~= nil and s.fix < 3) then s.lat, s.lon = nil, nil
         else s.lat, s.lon, s.posAt = latPending, deg, now() end
         latPending = nil
       end
@@ -1331,11 +1333,16 @@ local function readNative(kind)
   s.link = kind == "crsf" and "CRSF" or "S.Port"
   s.lastRx = t
   -- a real fix only: NaN passes "~= 0", and one bad position breaks every map draw after it
+  local posIn = false
   if type(lat) == "number" and type(lon) == "number" and lat == lat and lon == lon
-     and math.abs(lat) <= 90 and math.abs(lon) <= 180 and (lat ~= 0 or lon ~= 0) then s.lat, s.lon = lat, lon end
+     and math.abs(lat) <= 90 and math.abs(lon) <= 180 and (lat ~= 0 or lon ~= 0) then posIn = true end
   local v, u
   v, u = srcVal("sats", kind)
   if v then s.sats = kind == "sport" and (math.floor(v) % 100) or math.floor(v) end
+  -- under 5 satellites is taken as no fix (INAV / Betaflight send no fix type): no position then,
+  -- as on ArduPilot (0x0800). Without a satellite sensor the position is taken as it comes.
+  if s.sats ~= nil and s.sats < 5 then s.lat, s.lon = nil, nil
+  elseif posIn then s.lat, s.lon = lat, lon end
   s.fix = (s.lat and (s.sats or 0) >= 5) and 3 or 0
   v, u = srcVal("alt", kind);   local alt = toM(v, u)
   v, u = srcVal("vspd", kind);  s.vspd = toMS(v, u)
@@ -1664,7 +1671,8 @@ function T.wakeup(linkMode)
       if kind == "crsf" and (s.posAt == nil or now() - s.posAt > 1.5) and telemActive() ~= false
          and (lq == nil or lq > 0) then
         local lat, lon = srcVal("lat", kind), srcVal("lon", kind)
-        if type(lat) == "number" and type(lon) == "number" and lat == lat and lon == lon
+        if s.fix ~= nil and s.fix < 3 then s.lat, s.lon = nil, nil   -- no 3D fix: no position (0x0800)
+        elseif type(lat) == "number" and type(lon) == "number" and lat == lat and lon == lon
            and math.abs(lat) <= 90 and math.abs(lon) <= 180 and (lat ~= 0 or lon ~= 0) then
           -- posAt is left alone so the next read still comes here; 0x5004 pairs with nativePosAt
           s.lat, s.lon, s.nativePosAt = lat, lon, now()

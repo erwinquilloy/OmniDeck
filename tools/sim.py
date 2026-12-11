@@ -1561,10 +1561,23 @@ if not NATIVE and not TILES:
     assert S.lat is None and S.lon is None, '0,0 is no position (%s, %s)' % (S.lat, S.lon)
     widget.page = 2
     cv = Canvas(); drawn.clear(); wt['paint'](widget)
-    assert 'NO GPS' in [t for t, c, x in drawn], 'map says NO GPS'
     txt = [t for t, c, x in drawn]
+    assert any(x.startswith('WAITING FOR GPS FIX') for x in txt), 'fix type 1: map says WAITING FOR GPS FIX %s' % txt[-8:]
     assert 'LAST' in txt and '%.6f' % la in txt and '%.6f' % lo in txt, 'last position on the map page %s' % txt[-8:]
     cv.img.save(os.path.join(OUT, 'map_nofix_%s.png' % tag))
+    # a GPS without a 3D fix that sends a position anyway (Marcin, X18, 1.1.0h: the aircraft
+    # jumped around the world and the radio froze): ignored, the map stays on the last good one
+    st['lat'], st['lon'], st['fix'] = -33.86, 151.21, 1
+    for _ in range(6): step(0.2)
+    assert S.lat is None and S.lon is None, 'no 3D fix: position ignored (%s, %s)' % (S.lat, S.lon)
+    cv = Canvas(); drawn.clear(); wt['paint'](widget)
+    txt = [t for t, c, x in drawn]
+    assert 'LAST' in txt and '%.6f' % la in txt, 'no-fix junk keeps the last position %s' % txt[-8:]
+    # fix type 0: no GPS detected
+    st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 0
+    for _ in range(6): step(0.2)
+    cv = Canvas(); drawn.clear(); wt['paint'](widget)
+    assert 'NO GPS' in [t for t, c, x in drawn], 'fix type 0: map says NO GPS'
     st['lat'], st['lon'], st['fix'] = keep_pos
     for _ in range(6): step(0.2)
     assert S.lat is not None

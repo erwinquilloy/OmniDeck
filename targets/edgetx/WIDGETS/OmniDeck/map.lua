@@ -123,6 +123,7 @@ end
 -- a fresh start (model switch): the trail and its origin
 function M.reset() M.resetTrail() org = nil M.resetSmooth() M.resetFixed() end
 
+local TRAIL_JUMP_M = 5000
 function M.addTrail(lat, lon, rangeM)
   if not lat then return end
   local t = os.clock()
@@ -133,6 +134,9 @@ function M.addTrail(lat, lon, rangeM)
     -- standing still adds nothing, so a parked aircraft keeps the trail it came in on
     local le, ln = trail.e[trail.head], trail.n[trail.head]
     if (e - le) ^ 2 + (n - ln) ^ 2 < 4 then return end
+    -- a jump no aircraft makes between two trail points (a bad position) starts a new trail, so
+    -- no trail segment is ever kilometres long on the screen
+    if (e - le) ^ 2 + (n - ln) ^ 2 > TRAIL_JUMP_M ^ 2 then trail.count = 0 end
   end
   trailAt = t
   trail.head = trail.head % TRAIL_MAX + 1
@@ -192,6 +196,44 @@ M.fmtDist = fmtDist
 -- the main page's Lua time on an X18; bad telemetry is now checked once per update where it comes
 -- in (H.draw), and coordinates floor straight away as EdgeTX's always did (at most 1 px apart)
 local I = math.floor
+
+-- Lines are cut to the map before they are drawn when an end is far outside it. With no GPS fix
+-- the position can jump across the world between updates (Marcin, X18, 1.1.0h: the radio froze
+-- and needed its battery out, zooming in made it worse): the trail, the mission legs and the line
+-- to the waypoint then reached 90 million px, and lcd.setClipping only hides the pixels - the radio
+-- still works its way along the whole line. Near the map (within FAR px) a line is drawn as it is.
+local LX0, LY0, LX1, LY1 = 0, 0, 0, 0   -- the map's rectangle (M.draw)
+local FAR = 2000
+local function lineC(x1, y1, x2, y2)
+  -- both ends past the same edge: nothing of it shows (most of an off-screen trail or mission)
+  if (x1 < LX0 and x2 < LX0) or (x1 > LX1 and x2 > LX1) or (y1 < LY0 and y2 < LY0) or (y1 > LY1 and y2 > LY1) then
+    return
+  end
+  if x1 > LX0 - FAR and x1 < LX1 + FAR and y1 > LY0 - FAR and y1 < LY1 + FAR
+     and x2 > LX0 - FAR and x2 < LX1 + FAR and y2 > LY0 - FAR and y2 < LY1 + FAR then
+    lcd.drawLine(x1, y1, x2, y2)   -- (EdgeTX truncates the coordinates itself)
+    return
+  end
+  -- Liang-Barsky, written out: the part of the line inside the map, if any
+  local dx, dy = x2 - x1, y2 - y1
+  if dx ~= dx or dy ~= dy or x1 ~= x1 or y1 ~= y1 then return end   -- NaN (or infinite) ends
+  local t0, t1, r = 0, 1, 0
+  if dx ~= 0 then
+    local a, b = (LX0 - x1) / dx, (LX1 - x1) / dx
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+  elseif x1 < LX0 or x1 > LX1 then return end
+  if dy ~= 0 then
+    local a, b = (LY0 - y1) / dy, (LY1 - y1) / dy
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+  elseif y1 < LY0 or y1 > LY1 then return end
+  if not (t0 <= t1) then return end
+  lcd.drawLine(I(x1 + t0 * dx), I(y1 + t0 * dy), I(x1 + t1 * dx), I(y1 + t1 * dy))
+end
+M.lineC = lineC   -- (the sims)
 -- Lighter drawing on every radio (EdgeTX / OpenTX since test17, Ethos since test36): numbers on
 -- every other tape tick, 15 deg heading ticks, 10 deg pitch rungs numbered on one side, no 45 deg
 -- roll ticks, one-pixel text shadows. The full set put a tester's X18 over Ethos's per-call Lua
@@ -433,6 +475,7 @@ function M.draw(x, y, w, h, s, o)
   end
 
   lcd.setClipping(I(x), I(y), I(w), I(h))
+  LX0, LY0, LX1, LY1 = x, y, x + w, y + h
   lcd.color(C.bg)
   lcd.drawFilledRectangle(I(x), I(y), I(w), I(h))
 
@@ -545,6 +588,7 @@ function M.draw(x, y, w, h, s, o)
       -- check to ask (its adapter never runs out early).
       local starved = (not OTX) and lcd.starved
       local a, b = cr * ppm, sr * ppm
+      -- (drawn directly: M.addTrail keeps every segment short, clipping each cost 14 points on a MK3)
       local te, tn, cnt, line = trail.e, trail.n, trail.count, lcd.drawLine
       local ox, oy = cx - se * a + sn * b, cy + se * b + sn * a   -- the screen point of (0, 0)
       while k < cnt do
@@ -566,11 +610,11 @@ function M.draw(x, y, w, h, s, o)
         idx = (idx + nk - k - 1) % TRAIL_MAX + 1
         k = nk
         local qx, qy = scr(trail.e[idx] - se, trail.n[idx] - sn)
-        lcd.drawLine(I(px), I(py), I(qx), I(qy))
+        lineC(px, py, qx, qy)
         px, py = qx, qy
       end
     end
-    if acShown then lcd.drawLine(I(px), I(py), I(acx), I(acy)) end
+    if acShown then lineC(px, py, acx, acy) end
   end
 
   -- mission (INAV download, ArduPilot mission file or learned waypoints)
@@ -609,11 +653,11 @@ function M.draw(x, y, w, h, s, o)
     lcd.color(C.wp)
     if OD_LITE then
       for i = first + 1, last do
-        if not mis[i].noLine then lcd.drawLine(PX[i - 1], PY[i - 1], PX[i], PY[i]) end
+        if not mis[i].noLine then lineC(PX[i - 1], PY[i - 1], PX[i], PY[i]) end
       end
     else
       for i = first + 1, last do
-        if not mis[i].noLine then lcd.drawLine(I(PX[i - 1]), I(PY[i - 1]), I(PX[i]), I(PY[i])) end
+        if not mis[i].noLine then lineC(PX[i - 1], PY[i - 1], PX[i], PY[i]) end
       end
     end
     local r = o.mini and 3 or 8
@@ -644,7 +688,7 @@ function M.draw(x, y, w, h, s, o)
     local wx, wy = scr(ade + math.sin(b) * s.wpDist, adn + math.cos(b) * s.wpDist)
     lcd.color(C.wp)
     if wx > x and wx < x + w and wy > y and wy < y + h then
-      lcd.drawLine(I(acx), I(acy), I(wx), I(wy))
+      lineC(acx, acy, wx, wy)
       lcd.drawFilledCircle(I(wx), I(wy), o.mini and 3 or 5)
       if not o.mini and s.wpNum then lcd.drawText(I(wx + 7), I(wy - 7), "WP" .. s.wpNum) end
     end
@@ -720,7 +764,13 @@ function M.draw(x, y, w, h, s, o)
   if s.lat == nil then
     lcd.color(C.text)
     lcd.font(o.mini and FONT_XS or FONT_S)
-    lcd.drawText(I(cx), I(cy + (o.mini and 10 or 18)), "NO GPS", CENTERED)
+    -- NO GPS: none detected (ArduPilot fix type 0, or no satellite count from INAV / Betaflight).
+    -- NO FIX: a GPS without a 3D fix yet, 0 satellites included (ArduPilot fix 1 / 2; INAV and
+    -- Betaflight send no fix type, so any satellite count)
+    local waiting = s.fix == 1 or s.fix == 2 or (s.fc ~= "ArduPilot" and s.sats ~= nil)
+    local txt = "NO GPS"
+    if waiting then txt = o.mini and "NO FIX" or ("WAITING FOR GPS FIX" .. (s.sats and ("  " .. s.sats .. " sats") or "")) end
+    lcd.drawText(I(cx), I(cy + (o.mini and 10 or 18)), txt, CENTERED)
   end
 
   -- zoom controls (full map): + and - only, square and big enough for a thumb (test43; the PLANE /
