@@ -2,6 +2,7 @@
 
 OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-and-white EdgeTX radios. Newest first. Each entry lists what changed since the previous public release, as it behaves in that version. The parameter tool for black-and-white radios, the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor), has its own releases.
 
+- [OmniDeck 1.1.0](#omnideck-110)
 - [OmniDeck 1.0.1](#omnideck-101--2026-12-07)
 - [OmniDeck Mono 0.1.3](#omnideck-mono-013--2026-12-07)
 - [OmniDeck 1.0.0](#omnideck-100--2026-11-27)
@@ -10,6 +11,51 @@ OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-
 - [OmniDeck Mono 0.1.1](#omnideck-mono-011--2026-11-23)
 - [OmniDeck Mono 0.1.0](#omnideck-mono-010--2026-11-20)
 - [OmniDeck 0.3.0](#omnideck-030--2026-11-12)
+
+## OmniDeck 1.1.0
+
+Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and EdgeTX colour radios.
+
+### Stock ArduPilot over ExpressLRS / Crossfire (new)
+
+- **The OmniDeck script** for ArduPilot 4.7 or later without Stratos: [`omnideck_params.lua`](https://github.com/erwinquilloy/OmniDeck/blob/main/ardupilot/omnideck_params.lua), also as `OmniDeck_ArduPilot_script.zip`. Copy it to `APM/scripts` on the flight controller's SD card, set `SCR_ENABLE` = 1 and reboot; the messages show "OmniDeck params: CRSF mailbox NN". Needs 2 MB flash (H7 / F7). ExpressLRS in Link Mode Normal.
+- It adds an entry to ArduPilot's CRSF menu; OmniDeck writes its requests into it and the script answers in ArduPilot's own CRSF reply. OmniDeck finds it by itself once a request goes unanswered, and never reads the OSD parameter slots of ArduPilot's menu (reading one with no parameter behind it crashes ArduPilot 4.7.x). Stratos keeps its own MAVlite and never uses the script.
+- **PARAMS:** every list, read and save, about 0.2 s a parameter.
+- **TOOLS:** Baro / airspeed zero, Compass (nose north) and Reboot, disarmed. Level, Accel and Gyro answer "not in this firmware": ArduPilot can't run them from a script. Use Stratos or mLRS cbridge for those.
+- **Missions:** download onto the map (checked every 60 s while disarmed through the script) and the mission editor's Send (disarmed).
+- ArduPilot stops its telemetry for 5 s after each parameter answer while disarmed: the screen's values may stand still that long, and the edges no longer flash red for it, on any page.
+- Bench-tested on stock ArduPlane 4.7.3 over ELRS.
+
+### PARAMS page
+
+- **Betaflight SLIDERS** (new first group): the Configurator's tuning sliders over MSP simplified tuning: PID sliders off / RP / RPY, master multiplier, P & I, D, FF, dynamic damping, I, pitch:roll D and P / I / FF, gyro and D-term filter sliders (on / off, multiplier). Shown as in Configurator (1.00 = default). A save sends all sliders and Betaflight works out the PIDs, feedforward and filters again; the other groups are read again. While the PID sliders are on, a PID changed by hand is overwritten at the next slider save. 71 Betaflight settings in all.
+- **INAV EZ TUNE** (new group after MC PID): `ez_enabled`, response, damping, stability, aggressiveness, axis ratio, filter, rate, expo, snappiness. A change is applied at once (OmniDeck asks INAV for its PIDs, which makes it run EZ Tune) and the hover PIDs are read again. Hidden on a plane; on a VTOL it can be changed in multirotor mode only. 72 INAV settings in all.
+- Rows of the SLIDERS and EZ TUNE groups show their labels instead of the CLI names.
+- **Your `params.txt` is never replaced** by an update: the zips carry `params_starter.txt`, and the first time Params page = User finds no `params.txt`, OmniDeck makes it from the starter. Setting names in it can be up to 40 characters.
+- **PX4 over mLRS:** no "The flight controller doesn't answer" flash while the mLRS bridge is still waking up.
+
+### Voice
+
+- **ArduPilot warnings spoken:** VTOL thrust loss, crash detected, critical battery, vibration compensation on, landing complete, fence breached and fence breach cleared, and ArduPlane Stratos's VTOL motor check ("VTOL motor failed. Back to fixed wing").
+- **More flight modes:** INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and Steering.
+- **New voices:** Ava (US), Liam (Canada), Ryan (UK).
+- **Voice packs are a separate download** (`OmniDeck_Voice_Ethos.zip`, `OmniDeck_Voice_EdgeTX.zip`, one zip per extra voice). Extracted once at the card's root, they stay through OmniDeck updates. The new call-outs need the 1.1.0 packs; an older pack stays silent for them. The Ethos Suite package still has Aria and Guy built in.
+
+### Map
+
+- **Ethos:** after a zoom change the whole screen of tiles is loaded and drawn at once, with "ZOOM n" over the map for a second, as in Yaapu.
+- **EdgeTX:** after a zoom change the old zoom stays, stretched, until the new one has loaded; no blinking when the zoom changes again before that, and no several-step jump on the auto zoom-out. Tiles one past each edge load ahead.
+- **Home centred with tiles:** the auto zoom uses the whole map: it zooms out only when the aircraft nears the map's own edge, and back in sooner on the way home.
+
+### Links and flight controllers
+
+- **PX4 over ExpressLRS / Crossfire** is recognised from PX4's own CRSF mode names. No ARMED from the start (PX4 sends no armed state over CRSF, so none is shown, and no flight summary or armed / battery call-outs). PX4 sends "Auto" for Hold, Takeoff, Land, Follow Me, Precision Land and Descend, and "Unknown" for Position Slow, Orbit and VTOL Takeoff: shown and spoken as sent. PARAMS says it needs mLRS cbridge; TOOLS has no tools for PX4.
+- **PX4 plane:** Position and Hold keep those names, as QGroundControl shows them.
+- **ExpressLRS MAVLink mode** is recognised: PARAMS and TOOLS say at once that they need Link Mode Normal or mLRS, and the sensor check shows "AP/PX4 (ELRS MAVLink mode)".
+
+### Settings
+
+- **The OmniDeck version** shows on the first line of the widget settings (Ethos) and in the OmniDeck Setup title (EdgeTX).
 
 ## OmniDeck 1.0.1 — 2026-12-07
 

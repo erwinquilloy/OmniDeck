@@ -8,19 +8,19 @@
 **More than a telemetry script.** OmniDeck shows your aircraft on the radio, and lets you work on it from there too, without a laptop at the field. Free, for **ArduPilot, PX4, INAV and Betaflight**, on FrSky Ethos and EdgeTX colour radios, EdgeTX black-and-white radios ([OmniDeck Mono](#omnideck-mono-black-and-white-radios)), with OpenTX 2.3 in progress.
 
 - **Telemetry:** a full-screen horizon and tapes, a moving map with satellite tiles, status messages, voice call-outs and a flight summary, the same on every flight controller and every radio link.
-- **Parameter editor** ([PARAMS page](#params-page-parameter-editor)): read and change the flight controller's settings: ArduPlane, ArduCopter and Rover, [PX4](#px4-parameters) copters, planes and VTOLs, INAV and Betaflight, or only the rows you pick. Every save is read back.
+- **Parameter editor** ([PARAMS page](#params-page-parameter-editor)): read and change the flight controller's settings: ArduPlane, ArduCopter and Rover, [PX4](#px4-parameters) copters, planes and VTOLs, INAV (with EZ Tune) and Betaflight (with the tuning sliders), or only the rows you pick. Every save is read back.
 - **Mission editor** ([details](#mission-editor)): download the ArduPilot mission onto the map, add or change waypoints on the radio and send it back. INAV missions download onto the map too.
 - **Stick commands on buttons** ([TOOLS page](#tools-page)): calibrate the accelerometer and compass (with progress for INAV's six sides), switch PID, rate and battery profiles, trim the accelerometer, save, reboot. On ArduPilot: level, accel, gyro, baro / airspeed zero and compass, as a ground station's buttons do.
 
 ![Main page in flight](docs/screens/main.png)
 
-**Status:** 1.0.1, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.0: the **[TOOLS page](#tools-page)** (calibrations, profiles, save and reboot on buttons), **[PX4](#px4) over mLRS** (flight modes as QGroundControl names them, voice, and its parameters on the PARAMS page), PARAMS lists for **ArduCopter and Rover**, **your own parameter list** in [`params.txt`](#your-own-list-paramstxt-params-page--user) (Params page = User), and a faster, lighter PARAMS page over mLRS. Summary in [What's new in 1.0.1](#whats-new-in-101); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios (PX4 modes and voice), and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 0.3.0, a parameter tool that also runs on black-and-white radios (PX4, copter / rover lists, your own list from the same `params.txt`). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
+**Status:** 1.1.0, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.1: **stock ArduPilot 4.7+ over ExpressLRS / Crossfire** with the [OmniDeck flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) (parameters, TOOLS, mission download and Send, no Stratos needed), Betaflight's **tuning sliders** and INAV's **EZ Tune** on the PARAMS page, spoken ArduPilot warnings and three more voices (voice packs are now a separate download), Yaapu-style map tile zoom, and your `params.txt` is never replaced by an update. Summary in [What's new in 1.1.0](#whats-new-in-110); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios, and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0, a parameter tool that also runs on black-and-white radios (the same lists, sliders, EZ Tune and FC script). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
 
 **Chat:** questions, ideas and flight reports on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp).
 
 ## Contents
 
-- [What's new in 1.0.1](#whats-new-in-101)
+- [What's new in 1.1.0](#whats-new-in-110)
 - [What it does](#what-it-does)
 - [Radios and links](#radios-and-links)
 - [Parameters and missions: what you need](#parameters-and-missions-what-you-need)
@@ -46,21 +46,21 @@
 - [Development](#development)
 - [Credits](#credits)
 
-## What's new in 1.0.1
+## What's new in 1.1.0
 
-Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md).
+Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md).
 
-- **TOOLS page** ([TOOLS page](#tools-page)): one tap does what a stick command or a ground station button does. INAV and Betaflight: calibrate Acc / Mag with progress on screen, profiles, battery profiles, Betaflight's Acc trim, Save, Reboot. ArduPilot: Level, Accel, Gyro, Baro / airspeed zero, Compass with the nose north, Reboot. Off by default: Tools page = On.
-- **PX4 over mLRS** ([PX4](#px4)): the flight mode with the names QGroundControl shows (Position, Hold, Mission, Return ...; Cruise and Orbit on a plane), Return with its type ("Return Home", "Return Land" ...), voice call-outs for PX4's modes and messages, and PX4's parameters on the PARAMS page: built-in lists for copters, planes and VTOLs (PX4 1.17). Parameters need mLRS with Tx Ser Port = cbridge.
-- **ArduCopter and Rover lists** on the PARAMS page, picked from the vehicle type ArduPilot sends: 51 copter (and helicopter) parameters, 35 rover (and boat) parameters. Planes and VTOLs keep the 77-row list.
-- **Params page = Off / Auto / User** (was Off / On). Auto shows the built-in lists. **User shows only your own list** from [`params.txt`](#your-own-list-paramstxt-params-page--user), one part per flight controller or vehicle (`@plane`, `@copter`, `@rover`, `@px4_copter`, `@px4_plane`, `@inav`, `@bf`). The zips have a `params.txt` to start from and a `params_example.txt` with every built-in list.
-- **Changed from 1.0.0:** `params.txt` no longer adds rows to the built-in list. Its rows show only with Params page = User, and then they are the whole list.
-- **mLRS:** the PARAMS page reads faster at 50 Hz, asks a missing value again sooner, and the Sensor check page shows how much of the stream is lost. On Ethos it uses less Lua memory, which fixes an X20S restart (emergency mode) while reading at 19 Hz.
-- **Rover and boats:** their flight modes now show their own names (HOLD showed "ACRO").
-- **Big step buttons** (X18 -10 / +10, and the row above - + on the X20 and EdgeTX) show the real jump: ten steps of that row, for example +500 on a 50 ms step.
-- **Messages:** a repeating set (ArduPilot's PreArm checks) stays one line each, with a count; each repeat still beeps.
-- **EdgeTX map:** no blank map while zooming, and less Lua time on the TX16S MK3.
-- **MAVLink links (mLRS, ExpressLRS in MAVLink mode):** INAV and Betaflight are no longer taken for ArduPilot; their modes get their own names and the PARAMS page leaves the cycle.
+- **Stock ArduPilot 4.7+ over ExpressLRS / Crossfire** ([the OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script)): a small Lua script on the flight controller's SD card gives stock ArduPilot what Stratos has over CRSF: the PARAMS page, the TOOLS page's Baro / airspeed zero, Compass and Reboot, the mission download and the mission editor's Send. No Stratos firmware needed. H7 / F7 boards.
+- **Betaflight SLIDERS** on the PARAMS page ([Betaflight settings](#betaflight-settings)): the Configurator's PID and filter sliders. A save makes Betaflight work out the PIDs and filters again, and the other groups are read again.
+- **INAV EZ TUNE** ([INAV settings](#inav-settings)): INAV's EZ Tune for multirotors, applied at once. Hidden on a plane; on a VTOL it can be changed in multirotor mode.
+- **Voice:** ArduPilot warnings are spoken (VTOL thrust loss, crash, critical battery, vibration compensation, landing complete, fence breached and cleared, Stratos's VTOL motor check), more flight modes (INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and Steering), and three new voices: Ava (US), Liam (Canada), Ryan (UK).
+- **Voice packs are a separate download** ([Install](#install)): extract them once at the card's root; OmniDeck updates leave them alone. The new call-outs need the voice packs from this release.
+- **Your `params.txt` is never replaced** by an update: the zips carry `params_starter.txt`, and OmniDeck makes `params.txt` from it the first time Params page = User finds none.
+- **Map tiles zoom without filling in tile by tile:** on Ethos, as in Yaapu, the whole screen of tiles loads at once after a zoom change, with **ZOOM n** over the map for a second; on EdgeTX the old zoom stays until the new one has loaded, and the tiles just past the screen's edge load ahead. **Home centred:** the map zooms out only when the aircraft nears its edge, so more of the screen is used.
+- **PX4 over ExpressLRS / Crossfire** is recognised from PX4's own CRSF mode names: no false ARMED, and PARAMS and TOOLS say what they need. **ExpressLRS MAVLink mode** is recognised: PARAMS and TOOLS say to use Link Mode Normal or mLRS.
+- **No red edges** while the PARAMS page or the mission download talks to stock ArduPilot over ExpressLRS (ArduPilot pauses its telemetry for 5 s after each parameter answer).
+- **The version** shows at the top of the settings (Ethos) and in the OmniDeck Setup title (EdgeTX).
+- **Your own lists:** setting names up to 40 characters (Betaflight's slider names).
 
 ## What it does
 
@@ -70,7 +70,7 @@ Changes since 1.0.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **Status messages** from ArduPilot and PX4 with severity colours and a beep. A repeated message shows once with a count.
 - **Ready to arm** while disarmed, and voice call-outs for flight modes, arming, battery, failsafes and GPS.
 - **Flight summary** on disarm, an optional live **Flight stats** page, and a **flight log** file per flight on the SD card.
-- **PARAMS page:** read and change flight controller settings from the radio, in groups: 77 ArduPlane, 51 ArduCopter or 35 Rover parameters, PX4 (40 copter, 46 plane, both on a VTOL), 62 INAV settings (INAV 9.1 or later) or 58 Betaflight settings (4.5, 2025.12, 2026.6). Or only the rows you choose, from your own list. Every save is read back to check it.
+- **PARAMS page:** read and change flight controller settings from the radio, in groups: 77 ArduPlane, 51 ArduCopter or 35 Rover parameters, PX4 (40 copter, 46 plane, both on a VTOL), 72 INAV settings with EZ Tune (INAV 9.1 or later) or 71 Betaflight settings with the tuning sliders (4.5, 2025.12, 2026.6). Or only the rows you choose, from your own list. Every save is read back to check it.
 - **TOOLS page:** calibrations, profiles, trims, save and reboot on buttons, for INAV, Betaflight and ArduPilot.
 - **Missions:** the ArduPilot mission downloaded from the aircraft onto the map, a mission editor that makes or changes one and sends it to the aircraft, ArduPilot `.waypoints` files (Ethos) or waypoints learned from telemetry; INAV missions downloaded over the telemetry link.
 
@@ -132,15 +132,36 @@ The [PARAMS page](#params-page-parameter-editor), the [ArduPilot mission downloa
 |---|---|---|---|---|
 | **FrSky MAVlite** | FrSky S.Port or F.Port, ArduPilot passthrough | Any ArduPilot | ArduPlane Stratos v2.2.1 or later | ArduPilot answers parameter requests over FrSky passthrough (MAVlite) out of the box. The mission messages are a Stratos addition |
 | **MAVlite over CRSF** | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz | ArduPlane Stratos v2.2.1 or later | ArduPlane Stratos v2.2.1 or later | Stratos carries MAVlite over CRSF. Proposed for upstream ArduPilot as [ArduPilot#35160](https://github.com/ArduPilot/ardupilot/pull/35160) (parameters), still pending: upstream ArduPilot doesn't answer over CRSF yet |
+| **OmniDeck script** | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz | Stock ArduPilot 4.7 or later with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) | The same | A Lua script on the flight controller's SD card (H7 / F7 boards). It adds an entry to ArduPilot's CRSF menu that OmniDeck writes its requests into, and answers in ArduPilot's own CRSF reply. Not needed with Stratos |
 | **mLRS CRSF bridge** | mLRS with **Tx Ser Port = cbridge** | Any ArduPilot | Any ArduPilot | mLRS 1.4.04 (pre-release) or later. OmniDeck speaks standard MAVLink through the module, so no firmware support is needed |
 
 **Get Stratos v2.2.1:** [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) is an ArduPlane fork. Download [v2.2.1 full](https://github.com/erwinquilloy/ardupilot/releases/tag/full-v2.2.1) for 2 MB flight controllers (F7, H7) or [v2.2.1 light](https://github.com/erwinquilloy/ardupilot/releases/tag/light-v2.2.1) for 1 MB F4 boards; each release lists its boards and which file to flash.
 
-**Staying on upstream ArduPilot?** Over S.Port / F.Port the PARAMS page works as it is, and mLRS with cbridge works for everything. Parameters over CRSF need the pull request [ArduPilot#35160](https://github.com/ArduPilot/ardupilot/pull/35160) ("AP_RCTelemetry: carry MAVlite parameter messages over CRSF"), still open: follow or support it there. Missions over CRSF and FrSky are Stratos only for now.
+**Staying on upstream ArduPilot?** Over S.Port / F.Port the PARAMS page works as it is, and mLRS with cbridge works for everything. Over ExpressLRS / Crossfire, ArduPilot 4.7 or later with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) gives the PARAMS page, the mission download and Send, and part of the TOOLS page. Built in, without a script, parameters over CRSF need the pull request [ArduPilot#35160](https://github.com/ArduPilot/ardupilot/pull/35160) ("AP_RCTelemetry: carry MAVlite parameter messages over CRSF"), still open. Missions over FrSky S.Port / F.Port are Stratos only.
+
+### Stock ArduPilot over ExpressLRS / Crossfire: the OmniDeck script
+
+For ArduPilot 4.7 or later without Stratos, on a flight controller that runs Lua scripts (2 MB flash: H7, F7; 1 MB F405 boards can't).
+
+1. Get `omnideck_params.lua`: in `OmniDeck_ArduPilot_script.zip` on the [releases page](https://github.com/erwinquilloy/OmniDeck/releases), or [from the source](https://github.com/erwinquilloy/OmniDeck/blob/main/ardupilot/omnideck_params.lua).
+2. Copy it to the flight controller's SD card, folder `APM/scripts` (make the folder if there is none).
+3. Set `SCR_ENABLE` = 1 and reboot. The Messages page then shows **OmniDeck params: CRSF mailbox NN**.
+4. ExpressLRS in **Link Mode Normal** (not MAVLink); Crossfire at 150 Hz. Keep the usual telemetry setup (`RC_OPTIONS` bit 8, CRSF passthrough).
+
+OmniDeck finds the script by itself: the first PARAMS read waits a few seconds, then values come about 0.2 s each. What it carries:
+
+| Page | With the script |
+|---|---|
+| PARAMS | Every list, read and save |
+| Missions | Download onto the map (checked every 60 s while disarmed), mission editor Send (disarmed) |
+| TOOLS | Baro / airspeed zero, Compass (nose north), Reboot, all disarmed. Level, Accel and Gyro say "not in this firmware": ArduPilot can't run them from a script (use Stratos or mLRS cbridge) |
+
+While disarmed, ArduPilot stops its telemetry for 5 s after each parameter answer: the screen's values may stand still for those seconds, and OmniDeck doesn't count it as a lost link. The [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0 uses the same script.
 
 **Setting up each path**
 
 - **FrSky S.Port / F.Port:** nothing beyond the telemetry setup (`SERIALn_PROTOCOL 10` for S.Port, `23` for F.Port). For the mission download and Send, flash Stratos v2.2.1 or later ([full](https://github.com/erwinquilloy/ardupilot/releases/tag/full-v2.2.1) · [light](https://github.com/erwinquilloy/ardupilot/releases/tag/light-v2.2.1)).
+- **ExpressLRS / TBS Crossfire on stock ArduPilot 4.7+:** [the OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script), same link settings as below.
 - **ExpressLRS / TBS Crossfire:** flash Stratos v2.2.1 or later ([full](https://github.com/erwinquilloy/ardupilot/releases/tag/full-v2.2.1) · [light](https://github.com/erwinquilloy/ardupilot/releases/tag/light-v2.2.1)) and keep the telemetry setup (`RC_OPTIONS` bit 8, CRSF passthrough). ExpressLRS: **Link Mode Normal**, 150 Hz packet rate or faster. Crossfire: **150 Hz forced**; at 50 Hz the link is too slow for these requests for now.
 - **mLRS:** update the module to 1.4.04 (pre-release) or later. In the mLRS Lua script, Tx section, set **Tx Ser Port = cbridge**, then store and reboot the module. The screens keep their telemetry as before. **Tx Ser Port2** has no cbridge in mLRS 1.4 and can stay on wbridge for Mission Planner over WiFi. Checked on a RadioMaster Nomad.
 
@@ -169,19 +190,21 @@ When requests go out and no answer comes back, the PARAMS page says **"The fligh
 
 Download the package for your radio from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases) and unzip it on the PC; the Ethos Suite zip goes to Ethos Suite as it is, unopened. The other two zips each hold an `INSTALL.txt` with the same steps.
 
-**Voice packs are a separate download** (from the release after 1.0.1), so the OmniDeck zips stay small (under 0.5 MB) and quick to update. Extract the voice zip for your radio at the **root** of the SD card, once: it adds the `audio` folder next to OmniDeck, and OmniDeck updates leave that folder alone. The Ethos Suite package still has the voices built in.
+**Voice packs are a separate download** (since 1.1.0), so the OmniDeck zips stay small (under 0.5 MB) and quick to update. Extract the voice zip for your radio at the **root** of the SD card, once: it adds the `audio` folder next to OmniDeck, and OmniDeck updates leave that folder alone. The Ethos Suite package still has the voices built in.
 
 | Voice pack | For |
 |---|---|
 | `OmniDeck_Voice_Ethos.zip` | Ethos, copied by hand: `scripts/omnideck/audio/Aria`, `audio/Guy`. Not needed with the Suite package. |
 | `OmniDeck_Voice_EdgeTX.zip` | EdgeTX: `WIDGETS/OmniDeck/audio/Aria`, `audio/Guy`. |
-| `OmniDeck_Voice_ArIt_Italian.zip` | Italian voice (both systems; its README says where it goes). |
+| `OmniDeck_Voice_Ava_Ethos.zip`, `_Liam_`, `_Ryan_` (and `_EdgeTX.zip`) | More English voices: Ava (US), Liam (Canada), Ryan (UK). Pick one under **Voice**. |
+| `OmniDeck_Voice_ArIt_Ethos.zip`, `OmniDeck_Voice_ArIt_EdgeTX.zip` | Italian voice. |
 
 | Package | For |
 |---|---|
-| `OmniDeck_Ethos_Suite_1.0.1.zip` | Any Ethos colour radio, installed with **Ethos Suite**. Holds both screen sizes; the radio picks the right one. |
-| `OmniDeck_Ethos_1.0.1.zip` | The same Ethos files, to copy onto the radio by hand. |
-| `OmniDeck_EdgeTX_1.0.1.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 and Jumper T15 (480 x 320), Jumper T18 (480 x 272). |
+| `OmniDeck_Ethos_Suite_1.1.0.zip` | Any Ethos colour radio, installed with **Ethos Suite**. Holds both screen sizes; the radio picks the right one. |
+| `OmniDeck_Ethos_1.1.0.zip` | The same Ethos files, to copy onto the radio by hand. |
+| `OmniDeck_EdgeTX_1.1.0.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 and Jumper T15 (480 x 320), Jumper T18 (480 x 272). |
+| `OmniDeck_ArduPilot_script.zip` | Not for the radio: the [flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) for stock ArduPilot 4.7+ over ExpressLRS / Crossfire. |
 
 **No SD card?** On radios that keep everything on built-in storage, the same folders go on the radio's internal drive: the one that already holds `scripts` (Ethos) or `WIDGETS` (EdgeTX). Wherever this guide says "card", read that drive. Put map tiles on the same drive as OmniDeck, and check the free space first: a satellite tile set can run to hundreds of MB.
 
@@ -189,17 +212,17 @@ Download the package for your radio from the [releases page](https://github.com/
 
 Two ways in: Ethos Suite, or copying the files yourself. Both end with the same `scripts/omnideck/` folder.
 
-**With Ethos Suite** (`OmniDeck_Ethos_Suite_1.0.1.zip`)
+**With Ethos Suite** (`OmniDeck_Ethos_Suite_1.1.0.zip`)
 
 1. Connect the radio by USB and start **Ethos Suite**.
-2. Open **Lua Library › Install from local .zip** and pick `OmniDeck_Ethos_Suite_1.0.1.zip`. The Suite installs OmniDeck to `scripts/omnideck/` on the radio's SD card or internal storage, whichever the radio uses.
+2. Open **Lua Library › Install from local .zip** and pick `OmniDeck_Ethos_Suite_1.1.0.zip`. The Suite installs OmniDeck to `scripts/omnideck/` on the radio's SD card or internal storage, whichever the radio uses.
 3. Disconnect and restart the radio, then carry on from step 4 below.
 
 The Suite zip carries the `ethos_lua_manifest.json` that current Ethos Suite versions ask for ("No ethos_lua_manifest.json found at zip root" with older OmniDeck Suite zips); older Suites install it too.
 
 If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPilot `.waypoints` files; the `logs` folder appears with the first flight log. Map tiles are never in a package; copy them as in [Map tiles](#map-tiles).
 
-**By hand** (`OmniDeck_Ethos_1.0.1.zip`)
+**By hand** (`OmniDeck_Ethos_1.1.0.zip`)
 
 1. Connect the radio by USB and choose the SD card, or use a card reader.
 2. Copy the `scripts` folder from the package to the **root** of the card. You should end up with:
@@ -209,19 +232,19 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
    ├── main.lua      loader: picks x18/ or x20/ by screen width
    ├── x20/          the code for 800 x 480 screens
    ├── x18/          the code for 480 x 320 and smaller
-   ├── audio/        voice packs: Aria, Guy
+   ├── audio/        voice packs (separate download)
    ├── tones/        message beeps
    ├── logos/        panel logos; add your own PNG here
    ├── missions/     ArduPilot .waypoints files
    ├── logs/         one text file per flight
-   ├── params.txt         your own PARAMS list (Params page = User)
+   ├── params_starter.txt the start of your own PARAMS list (Params page = User)
    └── params_example.txt every built-in list, to copy rows from
    ```
 3. Eject the card and restart the radio.
 4. Add **OmniDeck** to a screen with a **full-screen** layout. In a smaller slot it shows only the minimap.
 5. Long-press the widget and choose **Configure widget** for the [settings](#settings).
 
-**Updating:** install the newer Suite zip, or copy the new `scripts` folder over the old one. Either way, then delete any `.luac` files in `scripts/omnideck/` and its `x18/`, `x20/` folders so the radio compiles the new code. **Copying the folder replaces your `params.txt`** with the starter: keep a copy and put it back (the Suite zip leaves it alone). Coming from test 41 or older: delete the old loose `.lua` files in `scripts/omnideck/` (audio, hud, map, mission, mspclient, summary, telem, tiles, ui) but keep the new `main.lua` and the folders. `lastpos.txt` is no longer used.
+**Updating:** install the newer Suite zip, or copy the new `scripts` folder over the old one. Either way, then delete any `.luac` files in `scripts/omnideck/` and its `x18/`, `x20/` folders so the radio compiles the new code. Your `params.txt` stays: the packages carry only `params_starter.txt` (since 1.1.0; don't copy an older zip over it). Coming from test 41 or older: delete the old loose `.lua` files in `scripts/omnideck/` (audio, hud, map, mission, mspclient, summary, telem, tiles, ui) but keep the new `main.lua` and the folders. `lastpos.txt` is no longer used.
 
 ### EdgeTX
 
@@ -233,11 +256,11 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
    ├── main.lua  etx.lua  ui.lua  hud.lua  map.lua ...
    ├── params.lua  plist.lua  medit.lua   PARAMS page and mission editor
    ├── cplist.lua  rplist.lua  px4clist.lua  px4plist.lua   copter, rover and PX4 lists
-   ├── audio/        voice packs: Aria, Guy
+   ├── audio/        voice packs (separate download)
    ├── fixed/        pre-drawn panel and HUD frames
    ├── tones/  logos/  missions/
    ├── logs/         one text file per flight
-   ├── params.txt         your own PARAMS list (Params page = User)
+   ├── params_starter.txt the start of your own PARAMS list (Params page = User)
    └── params_example.txt every built-in list, to copy rows from
    SCRIPTS/TOOLS/
    ├── OmniDeck Setup.lua    the settings, per model
@@ -254,17 +277,18 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 - **App mode layout**: press and hold the widget screen. The EdgeTX button in the corner goes away, and a screen tap or the scroll wheel's centre button changes pages. To get back to the EdgeTX menus, hold RTN until the EdgeTX button appears again. [Video](https://youtu.be/JLlAgr9WBSo)
 - Not in front, a one-zone screen still shows the full display (a small zone only the minimap), and a [page switch](#changing-pages) still turns the pages.
 
-**Updating:** delete the `.luac` files in `WIDGETS/OmniDeck/` first, then copy the new folders. Your settings stay in `WIDGETS/OmniDeck/<model name>.cfg`; settings new in 1.0.0 start Off. **Copying replaces your `params.txt`** with the starter: keep a copy and put it back.
+**Updating:** delete the `.luac` files in `WIDGETS/OmniDeck/` first, then copy the new folders. Your settings stay in `WIDGETS/OmniDeck/<model name>.cfg`; settings new in 1.0.0 start Off. Your `params.txt` stays (since 1.1.0 the package carries only `params_starter.txt`).
 
 **Not in the widget list?** Run **SYS › Tools › OmniDeck Check**: it loads the widget the way EdgeTX does and shows the exact error.
 
 ## Flight controller setup
 
-What reaches the radio decides what OmniDeck can show. Five ways in:
+What reaches the radio decides what OmniDeck can show. Six ways in:
 
 - **FrSky passthrough** (ArduPilot over CRSF, S.Port or F.Port, and mLRS): the telemetry Yaapu reads. Everything on the main page, map and messages.
 - **CRSF telemetry** (INAV, Betaflight and PX4 over ELRS or Crossfire): the radio's own sensors. No status messages.
 - **MAVlite over CRSF** (ArduPilot with Stratos firmware; S.Port / F.Port on any ArduPilot): parameters and the TOOLS page, carried inside the passthrough link.
+- **The OmniDeck script** (stock ArduPilot 4.7+ over ELRS or Crossfire): parameters, missions and part of TOOLS through ArduPilot's CRSF menu ([setup](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script)).
 - **MSP over CRSF** (INAV, Betaflight): PARAMS, TOOLS and INAV mission download.
 - **MAVLink through the mLRS bridge** (mLRS Tx Ser Port = **cbridge**): real MAVLink to the radio. PARAMS and missions on ArduPilot and PX4, PX4's mode names, Return type.
 
@@ -560,7 +584,7 @@ One tap does what a stick command or a ground station button does, at the field 
 | ArduPilot | Level, Accel (simple, model level), Gyro, Baro / airspeed zero, Compass with the nose pointing north (ArduPilot's "large vehicle" calibration, needs a GPS fix), Reboot |
 | PX4 | None: calibrate in QGroundControl |
 
-- **ArduPilot links:** stock ArduPilot over S.Port / F.Port: Baro and Reboot. [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) v2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS with Tx Ser Port = cbridge: all of them on any ArduPilot.
+- **ArduPilot links:** stock ArduPilot over S.Port / F.Port: Baro and Reboot. Stock ArduPilot 4.7+ over ExpressLRS / Crossfire with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script): Baro, Compass and Reboot (Level, Accel and Gyro say "not in this firmware"). [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) v2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS with Tx Ser Port = cbridge: all of them on any ArduPilot.
 - **INAV and Betaflight links:** the same as their PARAMS page, [listed here](#parameters-and-missions-what-you-need) (MSP). Not over MAVLink.
 - **A tap anywhere but a button** turns to the next page, as on the other pages. RTN works too.
 - **Locked while armed.** Reboot and Compass ask for a second tap. Once a reboot has gone out, the page closes to the main page while the flight controller restarts; a refused one stays, with the reason.
@@ -580,7 +604,7 @@ TOOLS page credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm).
 
 ![PARAMS page, FLIGHT group](docs/screens/params.png)
 
-Read and change flight controller settings from the radio at the field, without a laptop: ArduPilot (ArduPlane, ArduCopter and Rover, each with its own list), [PX4](#px4-parameters) over mLRS, [INAV](#inav-settings) 9.1 or later and [Betaflight](#betaflight-settings) 4.5, 2025.12 or 2026.6. Turn it on with **Params page**: **Auto** shows the built-in list for the flight controller and vehicle, **User** [your own list](#your-own-list-paramstxt-params-page--user) (Off by default); the page then joins the page cycle whenever the flight controller is one of them. It works on every colour radio: Ethos X20 family, X18, and EdgeTX. Check [what you need](#parameters-and-missions-what-you-need) first: over S.Port and F.Port any ArduPilot answers; over ELRS and Crossfire it needs ArduPlane Stratos v2.2.1 or later; over mLRS, the cbridge setting (and only that for PX4). On black-and-white radios use the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor).
+Read and change flight controller settings from the radio at the field, without a laptop: ArduPilot (ArduPlane, ArduCopter and Rover, each with its own list), [PX4](#px4-parameters) over mLRS, [INAV](#inav-settings) 9.1 or later and [Betaflight](#betaflight-settings) 4.5, 2025.12 or 2026.6. Turn it on with **Params page**: **Auto** shows the built-in list for the flight controller and vehicle, **User** [your own list](#your-own-list-paramstxt-params-page--user) (Off by default); the page then joins the page cycle whenever the flight controller is one of them. It works on every colour radio: Ethos X20 family, X18, and EdgeTX. Check [what you need](#parameters-and-missions-what-you-need) first: over S.Port and F.Port any ArduPilot answers; over ELRS and Crossfire it needs ArduPlane Stratos v2.2.1 or later, or stock ArduPilot 4.7+ with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script); over mLRS, the cbridge setting (and only that for PX4). On black-and-white radios use the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor).
 
 ### Groups
 
@@ -699,7 +723,7 @@ In [your own list](#your-own-list-paramstxt-params-page--user) a built-in row ke
 
 With **Params page = User** the PARAMS page shows **only the rows you put in `params.txt`**, for people who want a short list of what they change at the field. One file covers every model and every flight controller: it has one part for each, and the page uses the part for what is connected. A flight controller or vehicle with no rows in the file keeps its built-in list, and the page says so ("params.txt has no @copter part: built-in list shown"). With **Auto** the file is not read at all.
 
-**Where:** `scripts/omnideck/params.txt` on Ethos, `WIDGETS/OmniDeck/params.txt` on EdgeTX. The zips have a `params.txt` to start from, with a short list for each part, every row switched off with `#`. Next to it, `params_example.txt` has **every built-in list** in the same format, to copy rows from.
+**Where:** `scripts/omnideck/params.txt` on Ethos, `WIDGETS/OmniDeck/params.txt` on EdgeTX. The zips have a `params_starter.txt` (OmniDeck copies it to `params.txt` when there is none), with a short list for each part, every row switched off with `#`. Next to it, `params_example.txt` has **every built-in list** in the same format, to copy rows from.
 
 **Step by step**
 
@@ -738,13 +762,13 @@ WP_SPD | Mission speed
 | `@plane` | The rows below are for one flight controller or vehicle: `@plane` (ArduPlane and QuadPlane), `@copter` (ArduCopter, helicopters), `@rover` (Rover, boats), `@px4_copter`, `@px4_plane` (a PX4 VTOL reads both), `@inav`, `@bf`. Rows before any `@` line are the plane's |
 | `[GROUP]` | The rows below go to this group (a tab on the left), in the file's order. At most 14 groups of 12 characters |
 | `[GROUP] flight` | ...and these rows can be changed in flight with **Params: edit in flight** = Gains and trim |
-| `NAME \| label \| step \| min \| max \| unit \| options` | One row. Only `NAME` is needed (16 characters at most; INAV and Betaflight by their CLI name) |
+| `NAME \| label \| step \| min \| max \| unit \| options` | One row. Only `NAME` is needed (ArduPilot and PX4 16 characters; INAV and Betaflight by their CLI name, up to 40) |
 | `# ...` | A comment, also at the end of a line |
 
 - **A name from the built-in list keeps what it has:** option names, the `ARMING_SKIPCHK` check list, the quadplane (`Q_ENABLE`) rule, INAV's units, and whether it can be changed in flight. A label, step or unit on the line replaces its own; ArduPilot rows also take min / max.
-- **Other names:** ArduPilot and INAV read them as they are, and the flight controller checks the range. Without a step the wheel moves 1 for whole numbers, otherwise about 1 % of the value. PX4 checks no ranges: give a PX4 row its step, min and max, and option rows `value:name` pairs (`1:Hold,2:Return,3:Land`). **Betaflight** has only its own 58 settings over the radio link: other names are skipped.
+- **Other names:** ArduPilot and INAV read them as they are, and the flight controller checks the range. Without a step the wheel moves 1 for whole numbers, otherwise about 1 % of the value. PX4 checks no ranges: give a PX4 row its step, min and max, and option rows `value:name` pairs (`1:Hold,2:Return,3:Land`). **Betaflight** has only its own 71 settings over the radio link: other names are skipped.
 - **Limits:** 100 rows and 14 groups per part. A line that can't be read is skipped; the lower line says how many and the first one's line number ("4 lines skipped, first: line 10").
-- **Updating OmniDeck:** copying a new zip over the old files replaces your `params.txt` with the starter. Keep a copy and put it back after copying (the Ethos Suite package leaves it alone).
+- **Updating OmniDeck:** your `params.txt` stays. Since 1.1.0 the packages carry `params_starter.txt` instead, and OmniDeck makes `params.txt` from it the first time Params page = User finds none. (Don't copy a zip older than 1.1.0 over it: those still carried a `params.txt`.)
 - **Coming from 1.0.0:** a 1.0.0 `params.txt` added its rows to the built-in list. Since 1.0.1 its rows show only with User, and then they are the whole list: add the built-in rows you still want (copy them from `params_example.txt`), or keep Auto for the built-in list.
 
 ### INAV settings
@@ -753,6 +777,8 @@ WP_SPD | Mission speed
 |---|---|
 | ![INAV PARAMS page, FLIGHT group](docs/screens/params_inav.png) | ![INAV choice setting in the editor](docs/screens/params_inav_choice.png) |
 | INAV 9.1, FLIGHT group: CLI names, plain units. | A choice setting (`nav_rth_alt_mode`) by name, with the value before. |
+| ![INAV EZ TUNE group](docs/screens/params_inav_ez.png) | |
+| EZ TUNE on a VTOL in multirotor mode (profile 2). | |
 
 With INAV 9.1 or later the page reads and changes INAV settings by their CLI names, shown in plain units (degrees, m, m/s) where INAV stores decidegrees, cm and cm/s. Ranges and choice names (for example RTH alt mode AT_LEAST / MAX) come from the flight controller; a setting it doesn't have shows n/a.
 
@@ -771,14 +797,15 @@ With INAV 9.1 or later the page reads and changes INAV settings by their CLI nam
 - **Save:** INAV sets the value, OmniDeck reads it back, then stores it in EEPROM while disarmed: **Saved, verified and stored**.
 - **In flight:** OmniDeck asks INAV itself whether it is armed. With **Params: edit in flight** = **Gains and trim**, the PID groups, level trim and hover throttle can be changed; they work at once and are stored after the disarm, on any page. The hint line shows **NOT STORED** until then. Keep the radio linked a few seconds after the disarm before unplugging the battery.
 - **VTOL** (`mixer_control_profile_linking` ON): INAV reads and writes the active profile only, shown on the hint line (for example "profile 2 MULTIROTOR"). Hover PIDs (MC PID) can be changed only in multirotor mode and plane PIDs (FW PID) only in fixed-wing mode; flip the VTOL switch on the bench, disarmed, to edit the other set.
-- **EZ TUNE** (multirotor): the Configurator's EZ Tune tab. With `ez_enabled` ON, INAV works out the multirotor PIDs, rates and filters from these sliders; OmniDeck makes INAV apply a change at once, and the MC PID rows are read again. n/a on a build without EZ Tune.
+- **EZ TUNE** (multirotor): the Configurator's EZ Tune tab. With `ez_enabled` ON, INAV works out the multirotor PIDs, rates and filters from these sliders; OmniDeck makes INAV apply a change at once, and the MC PID rows are read again. Hidden on a plane; on a VTOL it can be changed in multirotor mode only. n/a on a build without EZ Tune.
 - The INAV mission download pauses while the page talks to INAV.
 
 ### Betaflight settings
 
-![Betaflight PARAMS page, TUNE group](docs/screens/params_betaflight.png)
-
-Betaflight 2026.6, the TUNE group; the hint line shows the version, the PID and rate profile and the rates type.
+| | |
+|---|---|
+| ![Betaflight PARAMS page, SLIDERS group](docs/screens/params_betaflight_sliders.png) | ![Betaflight PARAMS page, TUNE group](docs/screens/params_betaflight.png) |
+| SLIDERS, the first group: the Configurator's sliders, 1.00 = default. | TUNE. The hint line shows the version, the PID and rate profile and the rates type. |
 
 With Betaflight 4.5, 2025.12 or 2026.6 the page reads and changes 71 settings of the **active** PID and rate profile, named as in the Betaflight CLI. Choice settings show by name (TPA mode PD / D, throttle limit OFF / SCALE / CLIP).
 
@@ -840,6 +867,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 
 | Setting | Choices | Notes |
 |---|---|---|
+| OmniDeck version | | Ethos: the first line of the settings. EdgeTX: in the OmniDeck Setup title. |
 | **Link** | | |
 | Telemetry link | Auto · CRSF / ELRS / mLRS · S.Port / F.Port / FBUS | Auto picks the link whose sensors are receiving. |
 | **Units** | | |
@@ -853,7 +881,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | Battery block shows | Battery voltage · Average cell | Average cell: the gauge shows the cell voltage and a small line the pack (BATT 15.8V); otherwise the other way round (AVE CELL 3.95V). The cell count comes from **Battery cells**, or from the voltage. |
 | **Map** | | |
 | Map orientation | North up · Heading up | A tiled map is always north up. |
-| Map view | Aircraft centred · Home centred | Home centred zooms out to keep the aircraft on the map. |
+| Map view | Aircraft centred · Home centred | Home centred zooms out when the aircraft nears the map's edge, and back in on the way home. |
 | Zoom source (Ethos) · Map zoom control (EdgeTX) | A pot, slider or switch | Optional manual zoom. |
 | Map tiles | Off · the tile sets found on the card | EdgeTX also has Auto, the first set found. |
 | Flight trail | On · Off | Ethos has a button to clear the trail and learned waypoints. |
@@ -917,7 +945,8 @@ IMAGES/yaapu/maps/                 Yaapu Google tiles
 One tile: `/IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/27470/15200.jpg`. In OmniDeck Setup › **Map tiles**: Auto (first set found), Off, or a set by name.
 
 - JPG tiles load fastest; PNG works too.
-- Ethos queues a whole screen of tiles in a few updates, nearest the aircraft first. EdgeTX loads two per update.
+- **Ethos:** after a zoom change the whole screen of tiles is loaded and drawn at once (one longer frame), with **ZOOM n** over the map for a second, as in Yaapu. While flying, new tiles are queued nearest the aircraft first.
+- **EdgeTX:** after a zoom change the old zoom stays on screen, stretched, until every tile of the new one has loaded; then it switches at once. Two tiles load per update, and the tiles one past each edge load ahead so the next row is ready before it scrolls in.
 
 ## Missions
 
@@ -925,9 +954,9 @@ One tile: `/IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/27470/15200.jpg`. In OmniD
   - Waypoints show numbered, holds as H and landings as L; the active waypoint is green.
   - A mission uploaded after the radio started shows within about 10 s while the aircraft is disarmed.
   - Only the first mission on the flight controller is shown. **Save it to EEPROM** in INAV Configurator, or the flight controller won't have it after a power cycle.
-- **ArduPilot, downloaded from the aircraft:** turn on **ArduPilot mission download** (Off by default). It needs [one of these paths](#parameters-and-missions-what-you-need): ArduPlane Stratos v2.2.1 or later over S.Port, F.Port, ELRS or Crossfire at 150 Hz, or any ArduPilot over mLRS with cbridge.
+- **ArduPilot, downloaded from the aircraft:** turn on **ArduPilot mission download** (Off by default). It needs [one of these paths](#parameters-and-missions-what-you-need): ArduPlane Stratos v2.2.1 or later over S.Port, F.Port, ELRS or Crossfire at 150 Hz, stock ArduPilot 4.7+ over ELRS or Crossfire with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script), or any ArduPilot over mLRS with cbridge.
   - The whole mission draws on the map (and on the Ethos minimap), each item numbered as in Mission Planner, with T before the takeoff and L before a landing (T1, L9); the active waypoint is green. Items without a position (speed change, land start, jump, RTL) are in the mission but not on the map.
-  - While disarmed OmniDeck checks every 10 s whether the mission changed, for example after an upload from Mission Planner, and downloads it again. The first download also works armed.
+  - While disarmed OmniDeck checks every 10 s (every 60 s through the OmniDeck script) whether the mission changed, for example after an upload from Mission Planner, and downloads it again. The first download also works armed.
   - Up to 100 items. The Sensor check page shows **mission: N items**.
   - It takes over from a mission file and from learned waypoints. Turning the setting Off takes it off the map again.
   - On EdgeTX colour radios and the Ethos X20 family, the map page's **EDIT** button opens the [mission editor](#mission-editor). The X18 shows the mission but has no editor.
@@ -944,7 +973,7 @@ A downloaded mission on the X20 map page: takeoff T1, waypoints 2, 4 and 6, loit
 
 Make a mission on the radio, or change the one on the aircraft, and send it, without a laptop. On **EdgeTX colour radios** (TX16S MK2 480 x 272, MK3 and MK3 Max 800 x 480) and the **Ethos X20 family**. The X18's screen is too small for it.
 
-**Needs:** **ArduPilot mission download** On, an ArduPilot flight controller, and for Send [one of these paths](#parameters-and-missions-what-you-need): ArduPlane Stratos v2.2.1 or later over S.Port, F.Port, ELRS or Crossfire at 150 Hz, or any ArduPilot over mLRS with cbridge.
+**Needs:** **ArduPilot mission download** On, an ArduPilot flight controller, and for Send [one of these paths](#parameters-and-missions-what-you-need): ArduPlane Stratos v2.2.1 or later over S.Port, F.Port, ELRS or Crossfire at 150 Hz, stock ArduPilot 4.7+ over ELRS or Crossfire with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script), or any ArduPilot over mLRS with cbridge.
 
 ![Mission editor with the downloaded mission](docs/screens/medit.png)
 
@@ -1004,8 +1033,9 @@ Over mLRS, Send uses ArduPilot's standard mission upload, the same as Mission Pl
 ## Voice and alarms
 
 - **Call-outs:** flight modes (ArduPilot, PX4, INAV and Betaflight names), arm and disarm, battery percent (50, 40, 30, 25, 20, 15, 10 and 5 % while armed), failsafes, GPS fix changes, telemetry lost and recovered, ready and not ready to arm, and status messages worth hearing, such as "Takeoff complete".
+- **ArduPilot warnings** (since 1.1.0): VTOL thrust loss, crash detected, critical battery, vibration compensation on, landing complete, fence breached and fence breach cleared, and ArduPlane Stratos's VTOL motor check ("VTOL motor failed. Back to fixed wing").
 - **PX4:** its modes ("Position flight mode") and the PX4 messages listed under [PX4](#flight-modes), in every voice pack.
-- **Voice packs:** Aria and Guy come with both packages, in `scripts/omnideck/audio/` on Ethos and `WIDGETS/OmniDeck/audio/` on EdgeTX. A copy of Yaapu's English sound folder there also works, because the file names match.
+- **Voice packs:** Aria and Guy, plus Ava (US), Liam (Canada), Ryan (UK) and an Italian voice, each a separate download ([Install](#install)) into `scripts/omnideck/audio/` on Ethos and `WIDGETS/OmniDeck/audio/` on EdgeTX. The 1.1.0 call-outs need the packs from 1.1.0; an older pack stays silent for them. A copy of Yaapu's English sound folder also works, because the file names match.
 - **Alarms:** low and critical voltage per cell, and the low-altitude "Terrain, pull up". See [Settings](#settings).
 
 ## OmniDeck Mono (black-and-white radios)
@@ -1022,7 +1052,7 @@ OmniDeck Mono is OmniDeck for EdgeTX radios with a black-and-white screen: 128 x
 - **Pages:** Main (horizon, heading and home marker, and a labelled column: ALT, SPD, H, BAT, CUR, EF, TIM), Map (aircraft- or home-centred, wheel zoom, coordinates), Messages (ArduPilot), Flight stats (optional), Link check, Sensor check (optional). ENTER moves to the next page. The flight summary opens by itself at disarm and goes back to the start page after 15 s, and a flight log can be written to the SD card.
 - **Settings:** SYS › Tools › OmniDeck Setup, per model: voice, message beeps, units, summary, flight log, voltage and low-altitude alarms, pack capacity, start page, map view, optional pages and link.
 - **Units:** `m`, `km` above 999 m, `k` for km and km/h, `ft`, `mi`, `WH/km` and the rest as set in Setup.
-- **Parameters:** use the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) (ArduPilot, INAV 9.1+, Betaflight 4.5 / 2025.12 / 2026.6; SYS › Tools › OmniDeck Params); OmniDeck Mono has no editor of its own.
+- **Parameters:** use the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0 (ArduPilot, PX4 over mLRS, INAV 9.1+ with EZ Tune, Betaflight 4.5 / 2025.12 / 2026.6 with the sliders, stock ArduPilot 4.7+ over ELRS with the OmniDeck script; SYS › Tools › OmniDeck Params); OmniDeck Mono has no editor of its own.
 - **Memory:** about 127 KB of Lua memory on a TX12 MK2; OmniDeck Mono 0.1.0 used about 97 to 107 KB, and 0.1.1 about 15 KB less; the Link check page shows it. Pages load one at a time.
 - **Compared with the colour builds:** no map tiles, only the active waypoint on the map, no mission files or INAV mission download, no touch or tapes.
 
