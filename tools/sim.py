@@ -1845,9 +1845,15 @@ print('TX battery + model name OK')
 
 store_form = {}
 L.execute('''form = { addLine = function(n) return n end, addChoiceField = function() end, addSourceField = function() end,
+  addStaticText = function(line, r, txt) _ST[line] = txt end,
   addNumberField = function(line, r, lo, hi, get, set) _NF[line] = { lo, hi, get, set } end }''')
 G._NF = L.table_from({})
+G._ST = L.table_from({})
 wt['configure'](widget)
+import re as _re_v
+_v = _re_v.search(r'local VERSION = "([^"]+)"', open(os.path.join(SRC, 'x20' if W > 480 else 'x18', 'ui.lua'), encoding='utf-8').read()).group(1)
+assert G._ST['OmniDeck version'] == _v, ('settings show the version', G._ST['OmniDeck version'], _v)
+print('settings: OmniDeck version', _v)
 nf = G._NF['Battery mAh (INAV/BF only)']
 assert nf is not None, 'capacity field'
 nf[4](3300)

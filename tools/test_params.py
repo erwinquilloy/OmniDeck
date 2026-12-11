@@ -649,5 +649,267 @@ check('ELRS normal mode: not blocked by it (%s)' % why(Sm), why(Sm) != 'Paramete
 Sm.elrsMav, Sm.link = True, 'S.Port'
 check('S.Port: not blocked by it (%s)' % why(Sm), why(Sm) != 'Parameters need another link')
 
+
+# 11 CRSF mailbox: stock ArduPilot 4.7+ over ELRS with the OmniDeck script (ardupilot/omnideck_params.lua,
+# run here in Lua 5.4 behind stubs of ArduPilot's scripting API). The fake flight controller has
+# ArduPilot 4.7's CRSF menu: root 0 lists 1 ("Parameters", the OSD slots 2-19) and the script's
+# folder 20 "OmniDeck" with the mailbox 21; without the script the root lists the slots 2-19
+# themselves. Reading a slot is recorded as a CRASH (4.7.x null _param). Entries come in chunks.
+SCRIPT = os.path.join(HERE, '..', 'ardupilot', 'omnideck_params.lua')
+class MailboxFC:
+    CH = 6   # bytes per chunk (ArduPilot: 55), small to test the chunks
+    def __init__(self, ap, script=True, lite=False):
+        self.ap, self.script, self.lite = ap, script, lite
+        self.out, self.frames, self.crash, self.events, self.ms = [], [], [], [], 0
+        self.armed, self.cmds, self.cmd_res = False, [], 0
+        # mission: (command, frame, x, y, z, param1, param2, param3); item 0 = home
+        self.mission = [(16, 0, -353600000, 1491600000, 0.0, 0.0, 0.0, 0.0),
+                        (22, 3, -353610000, 1491610000, 40.0, 0.0, 0.0, 0.0),
+                        (16, 3, -353620000, 1491620000, 60.0, 0.0, 0.0, 0.0),
+                        (178, 3, 0, 0, 0.0, 0.0, 18.0, 0.0),
+                        (18, 3, -353630000, 1491630000, 70.0, 3.0, 0.0, 80.0)]
+        self.update = None
+        if script:
+            R = lupa.lua54.LuaRuntime(unpack_returned_tuples=True, encoding=None)
+            g = R.globals()
+            g.py_event = lambda: (self.events.pop(0) + (2,)) if self.events else (0, b'', 0)
+            g.py_resp = lambda s: self.resp(bytes(s))
+            g.py_text = lambda s: self.ap.texts.append(bytes(s).decode())
+            g.py_get = lambda n: self.ap.p.get(bytes(n).decode())
+            g.py_set = self.set
+            g.py_ms = lambda: self.ms
+            g.py_armed = lambda: bool(self.armed)
+            g.py_cmd = self.command
+            g.py_mn = lambda: len(self.mission)
+            g.py_mi = lambda i: self.mission[i] if 0 <= i < len(self.mission) else None
+            g.py_mclear = self.mclear
+            g.py_mset = self.mset
+            R.execute(b"""
+              crsf = { add_menu = function(self, name) return { add_parameter = function(self, d)
+                         return { id = function() return 21 end } end } end,
+                       get_menu_event = function(self, mask) return py_event() end,
+                       send_write_response = function(self, s) py_resp(s) return true end }
+              param = { get = function(self, n) return py_get(n) end, set_and_save = function(self, n, v) return py_set(n, v) end }
+              gcs = { send_text = function(self, sev, s) py_text(s) end,
+                      run_command_int = function(self, cmd, t)
+                        assert(math.type(t.x or 0) == "integer" and math.type(t.y or 0) == "integer")
+                        return py_cmd(cmd, t.p1, t.p2, t.p3, t.p4, t.x, t.y, t.z) end }
+              arming = { is_armed = function(self) return py_armed() end }
+              mission = { num_commands = function(self) return py_mn() end,
+                          get_item = function(self, i)
+                            local c, f, x, y, z, p1, p2, p3 = py_mi(i)   -- the tuple comes unpacked
+                            if c == nil then return nil end
+                            return { command = function() return c end, frame = function() return f end,
+                                     x = function() return x end, y = function() return y end, z = function() return z end,
+                                     param1 = function() return p1 end, param2 = function() return p2 end,
+                                     param3 = function() return p3 end, param4 = function() return 0.0 end }
+                          end,
+                          clear = function(self) return py_mclear() end,
+                          set_item = function(self, i, it)
+                            assert(math.type(it._x) == "integer" and math.type(it._y) == "integer")
+                            return py_mset(i, it._command, it._frame, it._x, it._y, it._z, it._p1, it._p2, it._p3) end }
+              -- ArduPilot's mavlink_mission_item_int_t userdata: field(v) sets, field() reads
+              function mavlink_mission_item_int_t()
+                local o = {}
+                for _, k in ipairs({ "seq", "command", "frame", "x", "y", "z", "param1", "param2", "param3", "param4" }) do
+                  local key = (k:sub(1, 5) == "param") and ("_p" .. k:sub(6)) or ("_" .. k)
+                  o[k] = function(self, v) if v == nil then return self[key] end self[key] = v end
+                end
+                return o
+              end
+              function millis() local t = py_ms() return { toint = function() return t end } end
+            """)
+            self.update = R.execute(open(SCRIPT, 'rb').read())[0]   # (update, delay)
+    def mclear(self):
+        if self.armed: return False
+        self.mission = []; return True
+    def mset(self, i, c, f, x, y, z, p1, p2, p3):
+        i = int(i); it = (int(c), int(f), int(x), int(y), float(z), float(p1), float(p2), float(p3))
+        if i > len(self.mission): return False
+        if i == 0:
+            if not self.mission: self.mission.append((16, 0, -353600000, 1491600000, 0.0, 0.0, 0.0, 0.0))
+            return True
+        if i == len(self.mission): self.mission.append(it)
+        else: self.mission[i] = it
+        return True
+    def command(self, cmd, *p):
+        self.cmds.append((int(cmd),) + tuple(p))
+        return self.cmd_res
+    def set(self, n, v):
+        n = bytes(n).decode()
+        if n not in self.ap.p: return False
+        self.ap.p[n] = struct.unpack('<f', struct.pack('<f', v))[0]; self.ap.sets += 1
+        return True
+    def resp(self, s):
+        self.out.append((0x2D, [0xEA, 0xC8, 21] + list(s)))
+    def entry(self, i):
+        def folder(parent, name, kids): return [parent, 11] + list(name.encode()) + [0] + kids + [0xFF]
+        if i == 0: return folder(0, 'root', [1, 20] if self.script else list(range(2, 20)))
+        if self.script and i == 1: return folder(0, 'Parameters', list(range(2, 20)))
+        if self.script and i == 20: return folder(0, 'OmniDeck', [21])
+        if self.script and i == 21: return [20, 10] + list(b'OD PARAMS') + [0, 0, 32]
+        return None
+    def push(self, cmd, data):
+        d = [int(data[i]) for i in range(1, len(data) + 1)]
+        cmd = int(cmd)
+        self.frames.append((cmd, d))
+        if cmd == 0x2C and d[:2] == [0xC8, 0xEA]:
+            i, chunk = d[2], d[3]
+            if 2 <= i <= 19: self.crash.append(i); return True
+            e = self.entry(i)
+            if e is None: return True
+            parts = [e[k:k + self.CH] for k in range(0, len(e), self.CH)]
+            if chunk < len(parts):
+                self.out.append((0x2B, [0xEA, 0xC8, i, len(parts) - 1 - chunk] + parts[chunk]))
+        elif cmd == 0x2D and d[:3] == [0xC8, 0xEA, 21] and self.script:
+            self.events.append((21, bytes(d[3:])))
+        elif cmd == 0x80 and d[:3] == [0xC8, 0xEA, 0xF4] and self.lite:
+            ln, mid, pl = d[3], d[4], bytes(d[5:5 + d[3]])
+            if mid == 20 and pl.decode() in self.ap.p:
+                name = pl.decode(); r = struct.pack('<f', self.ap.p[name]) + name.encode()
+                self.out.append((0x80, [0xF4, len(r), 22] + list(r)))
+        return True
+    def step(self, dt):
+        self.ms += int(dt * 1000)
+        if self.update: self.update()
+        while self.out:
+            c, d = self.out.pop(0)
+            if c == 0x80: T.onMavlite(L.table_from(d))
+            else: T.onCrsfParam(c, L.table_from(d))
+
+def mailbox_run(fc_, sec, pm=None):
+    global mfc
+    mfc = fc_
+    T.crsfPush = lambda c, d: mfc.push(c, d)
+    if pm is None:
+        pm = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
+        pm.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()), None)
+    sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "CRSF", armed = false, msgs = {} }')
+    def runm(s, dt=0.05):
+        for _ in range(int(s / dt)):
+            state['t'] += dt
+            mfc.step(dt)
+            for tx in ap.texts: L.eval('function(s, t) s.msgs[#s.msgs+1] = { text = t, sev = 4 } end')(sm, tx)
+            ap.texts.clear()
+            pm.wakeup(sm)
+    runm(sec)
+    return pm, sm, runm
+
+ap.p['Q_ENABLE'] = 0.0
+mb = MailboxFC(ap)
+Pm, Sm2, runm = mailbox_run(mb, 30)
+_mbw = [d for c, d in mb.frames if c == 0x2D]
+_lite = [d for c, d in mb.frames if c == 0x80]
+check('mailbox: found the script\'s entry 21 through the CRSF menu (chunked entries)', Pm.MB.box == 21)
+check('mailbox: no OSD parameter slot read (4.7.x crash)', not mb.crash)
+check('mailbox: requests are MAVlite in a 0x2D write C8 EA 21 len msgid ... (%d)' % len(_mbw),
+      _mbw and all(d[3] == len(d) - 5 and d[4] in (20, 23) for d in _mbw))
+check('mailbox: few MAVlite frames before it was found (%d)' % len(_lite), len(_lite) <= 3)
+check('mailbox: all rows read (idle, no bad frames)', 'idle' in Pm.debug() and Pm.stats.bad == 0)
+_tab = next(tb for tb in TAB_OF if 'AIRSPEED_CRUISE' in TAB_OF[tb]) if TAB_OF else None
+assert goto_new('AIRSPEED_CRUISE', Pm)
+runm(3)
+_have = [n for n in rows_of(_tab) if n in ap.p]
+_none = [n for n in rows_of(_tab) if n not in ap.p]
+for _ in range(40):
+    if all(Pm.valueOf(n) is not None for n in _have + _none): break
+    runm(1)
+check('mailbox: %s rows = the FC\'s values (%s)' % (_tab, ', '.join(_have)),
+      all(Pm.valueOf(n) is not None and abs(Pm.valueOf(n) - struct.unpack('<f', struct.pack('<f', ap.p[n]))[0]) < 1e-6 for n in _have))
+check('mailbox: rows the FC lacks are n/a ("Param read failed" from the script; %d)' % len(_none), all(Pm.valueOf(n) is False for n in _none))
+Pm.key(Sm2, 'enter'); runm(2)
+b0 = ap.p['AIRSPEED_CRUISE']; s0 = ap.sets
+Pm.key(Sm2, 'right'); Pm.key(Sm2, 'enter'); runm(3)
+check('mailbox: save AIRSPEED_CRUISE +0.5 through the script, "Saved and verified"',
+      abs(ap.p['AIRSPEED_CRUISE'] - (b0 + 0.5)) < 1e-6 and ap.sets == s0 + 1 and Pm.phase() == 'Saved and verified')
+Pm.key(Sm2, 'back'); Pm.key(Sm2, 'back')
+
+# TOOLS through the mailbox: COMMAND_LONG -> gcs:run_command_int, COMMAND_ACK back
+_lvl = { 'label': 'Baro', 'name': 'Baro', 'ap': True, 'cmd': 241, 'p': L.table_from([0, 0, 1]), 'wait': 8, 'ok': 'Level set' }
+mb.cmds.clear()
+check('mailbox TOOLS: Baro accepted to run', Pm.TL.run(L.table_from(_lvl)))
+runm(3)
+check('mailbox TOOLS: Baro ran as PREFLIGHT_CALIBRATION p3=1 (%s)' % (mb.cmds,),
+      len(mb.cmds) == 1 and mb.cmds[0][0] == 241 and mb.cmds[0][3] == 1.0 and Pm.TL.res == 'Level set')
+mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, label='Level', p=L.table_from([0, 0, 0, 0, 2])))); runm(3)
+check('mailbox TOOLS: Level / accel / gyro not run by the script (main-loop lock), "not in this firmware" (%s)' % Pm.TL.res,
+      not mb.cmds and 'not in this firmware' in str(Pm.TL.res))
+mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, label='Compass N', cmd=42006, p=L.table_from([0, 0, 0, 0])))); runm(3)
+check('mailbox TOOLS: Compass N run as FIXED_MAG_CAL_YAW', len(mb.cmds) == 1 and mb.cmds[0][0] == 42006)
+mb.cmd_res = 4; mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, fail='failed (see messages)'))); runm(3)
+check('mailbox TOOLS: a failed baro zero says so (%s)' % Pm.TL.res, len(mb.cmds) == 1 and 'failed' in str(Pm.TL.res))
+mb.cmd_res = 0; mb.armed = True; mb.cmds.clear()
+Pm.TL.run(L.table_from(_lvl)); runm(3)
+check('mailbox TOOLS: refused while armed, nothing run (%s)' % Pm.TL.res, not mb.cmds and 'refused' in str(Pm.TL.res))
+mb.armed = False; mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, cmd=400, name='Arm', label='Arm'))); runm(3)
+check('mailbox TOOLS: a command not on the TOOLS list is not run (%s)' % Pm.TL.res, not mb.cmds and 'not in this firmware' in str(Pm.TL.res))
+mb.cmds.clear()
+Pm.TL.run(L.table_from({ 'label': 'Reboot', 'name': 'Reboot', 'ap': True, 'cmd': 246, 'p': L.table_from([1, 0]), 'wait': 3, 'k': 'reboot', 'ok': 'Rebooting...' })); runm(2)
+check('mailbox TOOLS: Reboot sent as PREFLIGHT_REBOOT_SHUTDOWN 1', len(mb.cmds) == 1 and mb.cmds[0][:2] == (246, 1.0))
+
+# mission download through the mailbox
+_got = []
+Pm.onMission = lambda lst: _got.append(None if lst is None else [dict(lst[i]) for i in range(1, len(lst) + 1)])
+Pm.missionOn = True
+runm(6)
+_l = _got[-1] if _got else None
+check('mailbox mission: downloaded 4 items after home (%s)' % (None if _l is None else [x['cmd'] for x in _l]),
+      _l is not None and [x['cmd'] for x in _l] == [22, 16, 178, 18])
+check('mailbox mission: positions, altitude, loiter radius, speed', _l is not None and abs(_l[1]['lat'] + 35.362) < 1e-7
+      and abs(_l[1]['lon'] - 149.162) < 1e-7 and _l[1]['alt'] == 60.0 and _l[3]['p3'] == 80.0 and _l[3]['p1'] == 3.0
+      and _l[2]['p2'] == 18.0)
+_n0 = len(_got); runm(25)
+check('mailbox mission: unchanged -> not downloaded again', len(_got) == _n0)
+mb.mission[2] = (16, 3, -353620000, 1491620000, 65.0, 0.0, 0.0, 0.0)   # same count, one altitude changed
+runm(65)
+check('mailbox mission: an item changed (same count) -> downloaded again within 60 s (stamp = checksum)',
+      len(_got) > _n0 and _got[-1] and _got[-1][1]['alt'] == 65.0)
+_snd = [{'cmd': 22, 'frame': 3, 'lat': -35.371, 'lon': 149.171, 'alt': 45}, {'cmd': 16, 'frame': 3, 'lat': -35.372, 'lon': 149.172, 'alt': 55},
+        {'cmd': 18, 'frame': 3, 'lat': -35.373, 'lon': 149.173, 'alt': 65, 'p1': 2, 'p3': 90}, {'cmd': 178, 'frame': 3, 'lat': 0, 'lon': 0, 'alt': 0, 'p1': 1, 'p2': 17}]
+Pm.missionSend(L.table_from([L.table_from(d) for d in _snd]))
+for _ in range(30):
+    runm(1)
+    if Pm.sendState.state in ('done', 'failed'): break
+check('mailbox mission: Send through the script, "Sent and verified" (%s)' % Pm.sendState.msg, Pm.sendState.msg == 'Sent and verified')
+check('mailbox mission: the FC holds home + the 4 sent items', len(mb.mission) == 5 and [m[0] for m in mb.mission[1:]] == [22, 16, 18, 178]
+      and mb.mission[3][4] == 65.0 and mb.mission[3][7] == 90.0 and mb.mission[4][6] == 17.0)
+mb.armed = True
+Pm.missionSend(L.table_from([L.table_from(d) for d in _snd]))
+for _ in range(10):
+    runm(1)
+    if Pm.sendState.state in ('done', 'failed'): break
+check('mailbox mission: Send refused while armed, mission kept (%s)' % Pm.sendState.msg, 'armed' in Pm.sendState.msg and len(mb.mission) == 5)
+mb.armed = False
+check('mailbox: still no OSD parameter slot read', not mb.crash)
+Pm.missionOn = False
+
+# TOOLS first, before the mailbox is known (TOOLS comes before PARAMS): found, then sent there
+mb4 = MailboxFC(ap)
+Pt, St, runt = mailbox_run(mb4, 0.1)
+Pt.TL.run(L.table_from(_lvl)); runt(12)
+check('mailbox TOOLS as the first request: mailbox found and Baro run once (%s, %s)' % (mb4.cmds, Pt.TL.res),
+      Pt.MB.box == 21 and len(mb4.cmds) == 1 and Pt.TL.res == 'Level set')
+
+# no script on the flight controller (stock ArduPilot): the root lists the OSD slots, none is read
+mb2 = MailboxFC(ap, script=False)
+Pn, Sn, runn = mailbox_run(mb2, 20)
+check('no script: no OSD parameter slot read (4.7.x crash)', not mb2.crash)
+check('no script: mailbox not found, NO ANSWER', Pn.MB.box is None and 'NO ANSWER' in Pn.debug())
+_why = Pn._blocked(Sn)
+check('no script: the message names the OmniDeck script', isinstance(_why, tuple) and 'OmniDeck script' in str(_why[1]))
+runn(25)
+check('no script: still no slot read after its retries', not mb2.crash)
+
+# Stratos with the script too: MAVlite answers, so the mailbox is never used
+mb3 = MailboxFC(ap, script=True, lite=True)
+Ps, Ss, runs = mailbox_run(mb3, 30)
+check('Stratos + script: MAVlite answers, no mailbox writes (%d)' % len([1 for c, d in mb3.frames if c == 0x2D]),
+      Ps.MB.lite and not any(c == 0x2D for c, d in mb3.frames) and Ps.stats.rx > 0)
+check('Stratos + script: no OSD parameter slot read', not mb3.crash)
+
 print('\n%s: %d failed' % (tgt + (' lua54' if '--lua54' in sys.argv else ' lua52'), len(fails)))
 sys.exit(1 if fails else 0)

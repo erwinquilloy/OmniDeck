@@ -82,6 +82,11 @@ def build_zip(out_zip, otx=False, audio_from=None, audio=None):
                     z.writestr(zipfile.ZipInfo(rel + '/'), b'')     # the empty missions / logs folders
                 for f in sorted(files):
                     arc = (rel + '/' if rel != '.' else '') + f
+                    # the pilot's own list is never shipped (params_starter.txt is: the widget makes
+                    # params.txt from it once), so extracting an update can't replace it. Here, not in
+                    # build(): build() also writes straight onto a radio's card, where params.txt stays
+                    if not otx and arc == 'WIDGETS/OmniDeck/params.txt':
+                        continue
                     z.write(os.path.join(root, f), arc)
             if audio_from:
                 with zipfile.ZipFile(audio_from) as old:
@@ -97,6 +102,9 @@ def build_zip(out_zip, otx=False, audio_from=None, audio=None):
         os.remove(out_zip)
         sys.exit('not WAV files (%d), package removed: %s' % (len(blank), ', '.join(blank[:8])))
     assert all(chr(92) not in n for n in names)   # no backslashes
+    if not otx:
+        assert 'WIDGETS/OmniDeck/params.txt' not in names, 'params.txt must never be in a package'
+        assert 'WIDGETS/OmniDeck/params_starter.txt' in names, 'params_starter.txt missing'
     ui = open(os.path.join(target_dir(otx), 'WIDGETS', 'OmniDeck', 'ui.lua'), encoding='utf-8').read()
     ver = re.search(r'local VERSION = "([^"]+)"', ui).group(1)
     packs = sorted({n.split('/')[3] for n in names if n.startswith('WIDGETS/OmniDeck/audio/') and n.count('/') >= 4})

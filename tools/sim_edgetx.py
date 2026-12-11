@@ -2428,6 +2428,8 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Check.lua')):
 else:
     print('check tool not on the fake SD card')
 # SYS > Tools > OmniDeck Setup: change settings by name, saved per model, read by the widget
+import re as _re0
+_re_ver = _re0.compile(r'local VERSION = "([^"]+)"')
 if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     L.execute('''
     if model.getInfo == nil then model.getInfo = function() return { name = "Sim Plane" } end end
@@ -2441,8 +2443,11 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     L.globals()._NOLIMIT = True
     st_t.init()
     G_ = L.globals()
+    del TEXTS[:]
     st_t.run(0)
     cv.img.save(os.path.join(OUT, 'etx_setup_%s.png' % tag))   # the tool draws the whole screen
+    _ver = _re_ver.search(open(os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck', 'ui.lua'), encoding='utf-8').read()).group(1)
+    assert ('OmniDeck Setup ' + _ver) in TEXTS, 'setup title shows the version %s: %s' % (_ver, TEXTS[:3])
     # row 1 = Telemetry link: ENTER, NEXT (Auto -> CRSF), ENTER
     for e in ('EVT_VIRTUAL_ENTER', 'EVT_VIRTUAL_NEXT', 'EVT_VIRTUAL_ENTER'): st_t.run(G_[e])
     # down to Speed units (its row in cfg.lua's list, which is grouped and may move), ENTER,

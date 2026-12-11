@@ -15,7 +15,10 @@ local T, MAP, TL, MI, MSPC, AU = UI.T, UI.MAP, UI.TL, UI.MI, UI.MSPC, UI.AU
 -- ---------------------------------------------------------------- settings
 local function configure(w)
   -- form order only (grouped 0.4.0e); what is saved and in which order is SETTINGS below
-  local line = form.addLine("Telemetry link")
+  -- the version first (user 2026-12-11), as text only
+  local line = form.addLine("OmniDeck version")
+  pcall(form.addStaticText, line, nil, VERSION)
+  line = form.addLine("Telemetry link")
   form.addChoiceField(line, nil, { { "Auto", T.LINK_AUTO }, { "CRSF / ELRS / mLRS", T.LINK_CRSF }, { "S.Port / F.Port / FBUS", T.LINK_SPORT } },
     function() return w.linkMode end, function(v) w.linkMode = v end)
   -- units

@@ -587,6 +587,10 @@ local function crsfFill(want)
     elseif cmd == 0xAA or (cmd == 0x82 and data and data[1] == 0x66) then   -- (0x82 0x66: not mLRS's own Lua replies)
       if #crsfEnv >= 16 then table.remove(crsfEnv, 1) ST.envDrop = (ST.envDrop or 0) + 1 end
       crsfEnv[#crsfEnv + 1] = { cmd, data }
+    elseif (cmd == 0x2B or cmd == 0x2D) and not OTX and data and data[1] == 0xEA then
+      -- CRSF parameter answers for the radio (the OmniDeck script's mailbox): telem.lua passes them on
+      if #crsfPass >= PASS_MAX then table.remove(crsfPass, 1) ST.drop = ST.drop + 1 end
+      crsfPass[#crsfPass + 1] = { cmd, data }
     elseif cmd == 0x80 or cmd == 0x7F then
       ST.pass = ST.pass + 1
       got = true

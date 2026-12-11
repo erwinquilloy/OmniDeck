@@ -753,6 +753,14 @@ local function crsfPop()
   -- only the passthrough frame types; MSP replies (0x7B) are left for mspclient.lua
   local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0x7F, 0x80)   -- no closure per pop
   if not ok or cmd == nil or data == nil then return false end
+  if cmd == 0x2B or cmd == 0x2D then
+    -- CRSF parameter frames (the OmniDeck script's mailbox, params.lua): etx.lua queues them here
+    -- ArduPilot 4.7 stops its telemetry for 5 s after each CRSF parameter answer while disarmed
+    -- (AP_CRSF_Telem params mode): T.alive() counts that pause as a live link (no red edges)
+    if s.fc == "ArduPilot" and data[1] == 0xEA then s.mbAt = now() end
+    if T.onCrsfParam then T.onCrsfParam(cmd, data) end
+    return true
+  end
   if (cmd == 0x80 or cmd == 0x7F) and data[1] == 0xF4 then
     -- MAVlite reply (ArduPlane Stratos over ELRS / Crossfire) for the PARAMS page (params.lua)
     if T.onMavlite then T.onMavlite(data) end
@@ -1700,6 +1708,8 @@ end
 -- does not report link quality 0, up to the wider window
 function T.alive()
   if telemActive() == false then return false end
+  -- the 5 s telemetry pause after an answer of the OmniDeck script's mailbox (see crsfPop)
+  if s.mbAt and now() - s.mbAt < 6.5 then return true end
   local age = now() - s.lastRx
   if age < 3 then return true end
   return slowPt() and age < SLOW_PT_S and not (s.lq ~= nil and s.lq <= 0)
