@@ -6,6 +6,12 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.1.0h (test build, after 1.0.1)
+- Home-centred map with tiles: the auto zoom uses the whole map. It zooms out only when the
+  aircraft nears the map's own edge (left/right against the map's width, up/down against its
+  height; before, a circle the size of the map's height), and zooms back in sooner on the
+  way home. The aircraft now sits much nearer the edge instead of close to home.
+
 WHAT'S NEW IN 1.1.0g (test build, after 1.0.1)
 - Map tiles: once the screen has loaded, the tiles one beyond each edge load too, so flying
   aircraft-centred the next row or column is ready before it scrolls in (no blank strip).

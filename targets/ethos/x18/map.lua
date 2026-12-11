@@ -80,6 +80,23 @@ function M.tileZFor(dist, lat, radiusPx, minZ, maxZ, TL)
   end
   return minZ
 end
+-- 1.1.0h: the tile map tests the map's own rectangle instead (tiles are always north up):
+-- east-west against half its width, north-south against half its height, so on a wide
+-- screen the aircraft uses the whole map before it zooms out (the ring circle is the
+-- shorter side only). Out at TILE_EDGE of the edge; back in one zoom when the aircraft
+-- would sit at TILE_IN_AT of that at the closer zoom (about 32 % of the edge now).
+M.TILE_EDGE = 0.9
+M.TILE_IN_AT = 0.7
+-- metres per pixel that keeps an aircraft at (de, dn) metres from home inside TILE_EDGE
+function M.mppNeeded(de, dn, hw, hh)
+  return math.max(math.abs(de) / hw, math.abs(dn) / hh) / M.TILE_EDGE
+end
+function M.tileZForMpp(need, lat, minZ, maxZ, TL)
+  for z = maxZ, minZ, -1 do
+    if TL.mpp(lat, z) >= need then return z end
+  end
+  return minZ
+end
 
 local function fmtDist(m)
   if m >= 1000 then
@@ -207,6 +224,7 @@ function M.draw(x, y, w, h, s, o)
   local cx, cy = x + w / 2, y + h / 2
   local radiusPx = math.min(w, h) / 2 - (o.mini and 4 or 8)
   M.lastRadiusPx = radiusPx
+  M.lastHalfW, M.lastHalfH = w / 2 - (o.mini and 4 or 8), h / 2 - (o.mini and 4 or 8)
   -- with tiles the scale is the tile zoom's; otherwise the vector range step
   local TL = o.tiles
   local useTiles = TL ~= nil and o.tz ~= nil and lat ~= nil
