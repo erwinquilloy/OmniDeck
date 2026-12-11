@@ -42,8 +42,77 @@ local function toEN(lat, lon)
   return (lon - org.lon) * org.mlon, (lat - org.lat) * 111320
 end
 function M.resetTrail() trail = { e = {}, n = {}, count = 0, head = 0 } trailAt = nil end
+-- ---------------------------------------------------------------- smoothed position
+-- (fixed view) the aircraft drawn between fixes: the telemetry brings a new position a few times a
+-- second at best. Between fixes the aircraft moves on at the speed the last fixes showed (wind
+-- included), for at most PRED_MAX s; a new fix's difference from where it was drawn fades out over
+-- about BLEND_S. Standing still (ground speed or the fixes under MOVE_MS) nothing moves.
+local PRED_MAX, BLEND_S, MOVE_MS, SNAP_M, GAP_S = 1.5, 0.3, 2, 300, 3
+local sm = { t = nil }   -- fLat, fLon, t (fix time), ve, vn (m/s), eE, eN (fading offset, m), de, dn, at
+function M.resetSmooth() sm = { t = nil } end
+function M.smoothPos(s, now)
+  local la, lo = s.lat, s.lon
+  if la == nil then sm.t = nil return nil, nil end
+  now = now or os.clock()
+  local mlon = 111320 * math.cos(math.rad(la))
+  if sm.t == nil then
+    sm.fLat, sm.fLon, sm.t, sm.at = la, lo, now, now
+    sm.ve, sm.vn, sm.eE, sm.eN, sm.de, sm.dn = 0, 0, 0, 0, 0, 0
+    return la, lo
+  end
+  if la ~= sm.fLat or lo ~= sm.fLon then   -- a new fix
+    local dt = now - sm.t
+    local de, dn = (lo - sm.fLon) * mlon, (la - sm.fLat) * 111320
+    if dt > GAP_S or de * de + dn * dn > SNAP_M * SNAP_M then
+      sm.ve, sm.vn, sm.eE, sm.eN = 0, 0, 0, 0
+    else
+      if dt >= 0.05 then
+        sm.ve = sm.ve + 0.6 * (de / dt - sm.ve)
+        sm.vn = sm.vn + 0.6 * (dn / dt - sm.vn)
+      end
+      sm.eE, sm.eN = sm.de - de, sm.dn - dn
+    end
+    sm.fLat, sm.fLon, sm.t = la, lo, now
+  end
+  local k = math.exp(-math.max(0, now - sm.at) / BLEND_S)
+  sm.eE, sm.eN, sm.at = sm.eE * k, sm.eN * k, now
+  local ve, vn = sm.ve, sm.vn
+  if (s.gspd ~= nil and s.gspd < MOVE_MS) or ve * ve + vn * vn < MOVE_MS * MOVE_MS then ve, vn = 0, 0 end
+  local p = math.min(now - sm.t, PRED_MAX)
+  sm.de, sm.dn = ve * p + sm.eE, vn * p + sm.eN
+  return la + sm.dn / 111320, lo + sm.de / mlon
+end
+
+-- ---------------------------------------------------------------- fixed view
+-- Map view "Fixed" (zoomMode 2, as Yaapu's map): the map stands still and the aircraft moves over
+-- it. When the aircraft comes within FIX_EDGE of an edge, the map moves in one step to a new centre
+-- FIX_LEAD of the screen ahead of it along its track (on the aircraft when it isn't moving), so
+-- there is map ahead of it again. A zoom change starts again on the aircraft. Always north up.
+local FIX_EDGE, FIX_LEAD = 0.15, 0.25
+local fixC = nil   -- { lat, lon, z }: the centre now (z: the tile zoom or range step it was set at)
+function M.resetFixed() fixC = nil end
+function M.fixedState() return fixC end   -- (the sims)
+-- the centre for this frame, and whether it moved (a re-centre: the tiles load at once, tiles.lua)
+function M.fixedCentre(pLat, pLon, w, h, ppm, zkey)
+  if fixC == nil or fixC.z ~= zkey then
+    fixC = { lat = pLat, lon = pLon, z = zkey }
+    return fixC.lat, fixC.lon, false
+  end
+  local ml = 111320 * math.cos(math.rad(fixC.lat))
+  local ex, ey = (pLon - fixC.lon) * ml * ppm, (pLat - fixC.lat) * 111320 * ppm
+  if math.abs(ex) <= w * (0.5 - FIX_EDGE) and math.abs(ey) <= h * (0.5 - FIX_EDGE) then
+    return fixC.lat, fixC.lon, false
+  end
+  local ve, vn = sm.ve or 0, sm.vn or 0
+  local v = math.sqrt(ve * ve + vn * vn)
+  local de, dn = 0, 0
+  if v >= MOVE_MS then de, dn = ve / v * FIX_LEAD * w / ppm, vn / v * FIX_LEAD * h / ppm end
+  fixC = { lat = pLat + dn / 111320, lon = pLon + de / (111320 * math.cos(math.rad(pLat))), z = zkey }
+  return fixC.lat, fixC.lon, true
+end
+
 -- a fresh start (model switch): the trail and its origin
-function M.reset() M.resetTrail() org = nil end
+function M.reset() M.resetTrail() org = nil M.resetSmooth() M.resetFixed() end
 
 function M.addTrail(lat, lon, rangeM)
   if not lat then return end
@@ -218,6 +287,10 @@ function M.draw(x, y, w, h, s, o)
   -- no position yet (no GPS fix): centre on o.center (last known position, or home) so the
   -- tiles and range rings still show; the aircraft itself is not drawn then
   local lat, lon = s.lat, s.lon
+  -- fixed view (o.fixed): the aircraft drawn smoothed between fixes; the map's centre is set below
+  local fixed = o.fixed and not o.mini and not o.focus and not o.home
+  local pLat, pLon = lat, lon
+  if fixed then pLat, pLon = M.smoothPos(s) lat, lon = pLat, pLon end
   local fallback = false
   if o.home then lat, lon = o.home[1], o.home[2]             -- home-centred view
   elseif lat == nil and o.center then lat, lon, fallback = o.center[1], o.center[2], true end
@@ -238,7 +311,11 @@ function M.draw(x, y, w, h, s, o)
   end
   -- screen angle of a bearing is bearing + rot (heading up: rot = -yaw).
   -- Tiles cannot be rotated cheaply on the radio, so a tiled map is always north up.
-  local rot = (not useTiles and o.orient == "heading" and s.yaw) and -s.yaw or 0
+  local jumped = false
+  if fixed and pLat ~= nil then
+    lat, lon, jumped = M.fixedCentre(pLat, pLon, w, h, ppm, useTiles and o.tz or -(o.level or 0))
+  end
+  local rot = (not fixed and not useTiles and o.orient == "heading" and s.yaw) and -s.yaw or 0
   local rr = math.rad(-rot)
   local sr, cr = math.sin(rr), math.cos(rr)
 
@@ -249,11 +326,11 @@ function M.draw(x, y, w, h, s, o)
   end
 
   -- the aircraft: in the centre, or (home-centred view) where it is relative to home
-  local acShown = s.lat ~= nil
+  local acShown = pLat ~= nil
   local ade, adn, acx, acy = 0, 0, cx, cy
-  if acShown and (s.lat ~= lat or s.lon ~= lon) then
-    ade = (s.lon - lon) * 111320 * math.cos(math.rad(lat))
-    adn = (s.lat - lat) * 111320
+  if acShown and (pLat ~= lat or pLon ~= lon) then
+    ade = (pLon - lon) * 111320 * math.cos(math.rad(lat))
+    adn = (pLat - lat) * 111320
     acx, acy = scr(ade, adn)
   end
 
@@ -268,6 +345,7 @@ function M.draw(x, y, w, h, s, o)
     local x0, x1 = math.floor((gx - w / 2) / T), math.floor((gx + w / 2) / T)
     local y0, y1 = math.floor((gy - h / 2) / T), math.floor((gy + h / 2) / T)
     TL.want(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T))   -- wakeup loads them
+    if jumped then TL.jump() end   -- fixed view moved: the new screen of tiles in this paint
     local function grid()
       for ty = y0, y1 do
         for tx = x0, x1 do

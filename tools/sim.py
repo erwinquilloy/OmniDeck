@@ -1036,6 +1036,35 @@ if TILES:
     for _ in range(5): step(0.2)
     widget.zoomMode = 0
     print('home-centred tile view OK')
+    # fixed view (zoomMode 2, as Yaapu): the map stands still while the aircraft crosses it, then
+    # moves in one step to a new centre ahead of it; that paint loads and draws the whole screen
+    widget.zoomMode = 2; widget.page = 2; widget.tz = 14
+    st['armed'] = True
+    for _ in range(5): step(0.2)
+    widget.page = 2
+    for _ in range(3): step(0.2)
+    coslat = math.cos(math.radians(HOME[0]))
+    jumps, last, worst = 0, None, 0.0
+    for dd in range(0, 20001, 50):    # east, 50 m per 0.25 s: the sim's tiles stop at z14, where the X20 map is ~7 km across
+        st['lat'], st['lon'] = project(HOME[0], HOME[1], dd, 90)
+        step(0.25)
+        fc = MAPm.fixedState()
+        assert fc is not None, 'fixed view has a centre'
+        if last is not None and (fc.lat, fc.lon) != last:
+            jumps += 1
+            assert not TLm.swapping(), 'fixed view: the new screen of tiles loaded in the re-centre paint'
+        last = (fc.lat, fc.lon)
+        mpp = TLm.mpp(fc.lat, widget.tz)
+        fx = (S.lon - fc.lon) * 111320 * coslat / mpp / (MAPm.lastHalfW + 8)
+        fy = (S.lat - fc.lat) * 111320 / mpp / (MAPm.lastHalfH + 8)
+        worst = max(worst, abs(fx), abs(fy))
+    assert jumps >= 2 and worst <= 1.0, 'fixed view: %d re-centres, aircraft at most %.2f of half the map' % (jumps, worst)
+    print('  fixed view: %d re-centres over 20 km at z%d, aircraft at most %.2f of half the map from the centre' % (jumps, widget.tz, worst))
+    render('map_fixed_%s.png' % tag, 2)
+    st['armed'] = False; st['lat'], st['lon'] = HOME
+    for _ in range(5): step(0.2)
+    widget.zoomMode = 0
+    print('fixed tile view OK')
     sys.exit(0)
 render('main_%s.png' % tag, 1)
 render('map_north_%s.png' % tag, 2)

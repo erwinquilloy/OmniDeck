@@ -26,7 +26,7 @@ C.ITEMS = {
     { 4, "Stratos logo" } } },
   -- map page
   { "orient", "Map orientation", { { 0, "North up" }, { 1, "Heading up" } } },
-  { "zoomMode", "Map view", { { 0, "Aircraft-centred" }, { 1, "Home-centred" } } },
+  { "zoomMode", "Map view", { { 0, "Aircraft-centred" }, { 1, "Home-centred" }, { 2, "Fixed (Yaapu style)" } } },
   -- a knob or slider sets the map zoom (all ranges across its travel); Off = wheel / auto zoom
   { "zoomSrc", "Map zoom control", "pots" },
   -- offline map tiles on the card (IMAGES/ethosmaps/maps/..., IMAGES/yaapu/maps/...)

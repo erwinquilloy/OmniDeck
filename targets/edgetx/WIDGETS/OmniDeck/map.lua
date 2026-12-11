@@ -88,8 +88,40 @@ function M.smoothPos(s, now)
   return la + sm.dn / 111320, lo + sm.de / mlon
 end
 
+-- ---------------------------------------------------------------- fixed view
+-- Map view "Fixed" (zoomMode 2, as Yaapu's map): the map stands still and the aircraft moves over
+-- it. When the aircraft comes within FIX_EDGE of an edge, a new centre FIX_LEAD of the screen ahead
+-- of it along its track is picked (on the aircraft when it isn't moving). Its tiles load while the
+-- old view stays (EdgeTX decodes at the load, two per wakeup); once all of them are in, the map
+-- moves in one frame. Taken anyway after FIX_WAIT_S, or once the aircraft is off the screen.
+-- A zoom change starts again on the aircraft. Always north up.
+local FIX_EDGE, FIX_LEAD, FIX_WAIT_S = 0.15, 0.25, 3
+local fixC, fixN = nil, nil   -- the centre now, the next one while its tiles load: { lat, lon, z, at }
+function M.resetFixed() fixC, fixN = nil, nil end
+function M.fixedState() return fixC, fixN end   -- (the sims)
+function M.fixedCommit() if fixN then fixC, fixN = fixN, nil end end
+-- the centre to draw this frame (instant: no tiles to wait for)
+function M.fixedCentre(pLat, pLon, w, h, ppm, zkey, instant)
+  if fixC == nil or fixC.z ~= zkey then
+    fixC, fixN = { lat = pLat, lon = pLon, z = zkey }, nil
+    return fixC
+  end
+  local ml = 111320 * math.cos(math.rad(fixC.lat))
+  local ax, ay = math.abs((pLon - fixC.lon) * ml * ppm), math.abs((pLat - fixC.lat) * 111320 * ppm)
+  if fixN == nil and (ax > w * (0.5 - FIX_EDGE) or ay > h * (0.5 - FIX_EDGE)) then
+    local ve, vn = sm.ve or 0, sm.vn or 0
+    local v = math.sqrt(ve * ve + vn * vn)
+    local de, dn = 0, 0
+    if v >= MOVE_MS then de, dn = ve / v * FIX_LEAD * w / ppm, vn / v * FIX_LEAD * h / ppm end
+    fixN = { lat = pLat + dn / 111320, lon = pLon + de / (111320 * math.cos(math.rad(pLat))), z = zkey,
+             at = os.clock() }
+  end
+  if fixN and (instant or os.clock() - fixN.at > FIX_WAIT_S or ax > w / 2 or ay > h / 2) then M.fixedCommit() end
+  return fixC
+end
+
 -- a fresh start (model switch): the trail and its origin
-function M.reset() M.resetTrail() org = nil M.resetSmooth() end
+function M.reset() M.resetTrail() org = nil M.resetSmooth() M.resetFixed() end
 
 function M.addTrail(lat, lon, rangeM)
   if not lat then return end
@@ -347,6 +379,8 @@ function M.draw(x, y, w, h, s, o)
   -- the aircraft as drawn: smoothed between fixes (smoothPos)
   local pLat, pLon = M.smoothPos(s)
   local lat, lon = pLat, pLon
+  -- fixed view (o.fixed): the map's centre is set below, once the scale is known
+  local fixed = o.fixed and not o.mini and not o.focus and not o.home
   local fallback = false
   -- mission editor: centred on the selected item (o.focus); the aircraft and home where they are
   if o.focus then lat, lon = o.focus[1], o.focus[2]
@@ -369,7 +403,12 @@ function M.draw(x, y, w, h, s, o)
   end
   -- screen angle of a bearing is bearing + rot (heading up: rot = -yaw).
   -- Tiles cannot be rotated cheaply on the radio, so a tiled map is always north up.
-  local rot = (not useTiles and o.orient == "heading" and s.yaw) and -s.yaw or 0
+  if fixed and pLat ~= nil then
+    local fc = M.fixedCentre(pLat, pLon, w, h, ppm, useTiles and o.tz or -(o.level or 0), not useTiles)
+    lat, lon = fc.lat, fc.lon
+  end
+  if not o.mini then M.fullFixed = fixed and pLat ~= nil end
+  local rot = (not fixed and not useTiles and o.orient == "heading" and s.yaw) and -s.yaw or 0
   local rr = math.rad(-rot)
   local sr, cr = math.sin(rr), math.cos(rr)
 
@@ -403,14 +442,40 @@ function M.draw(x, y, w, h, s, o)
     local gx, gy = TL.toPixel(lat, lon, z)
     local x0, x1 = math.floor((gx - w / 2) / T), math.floor((gx + w / 2) / T)
     local y0, y1 = math.floor((gy - h / 2) / T), math.floor((gy + h / 2) / T)
-    -- the minimap keeps the map page's window (and its ring) loaded: see TL.view
+    -- the minimap keeps the map page's window (and its ring) loaded: see TL.view. The map page is
+    -- around the aircraft, or (fixed view) around the fixed centre: then the minimap's own window too
     local k0, k1, k2, k3
     if not o.mini then M.fullW, M.fullH = w, h
     elseif M.fullW and M.fullW > w then
-      k0, k2 = math.floor((gx - M.fullW / 2) / T) - 1, math.floor((gx + M.fullW / 2) / T) + 1
-      k1, k3 = math.floor((gy - M.fullH / 2) / T) - 1, math.floor((gy + M.fullH / 2) / T) + 1
+      local fx, fy = gx, gy
+      if M.fullFixed and fixC and fixC.z == z then fx, fy = TL.toPixel(fixC.lat, fixC.lon, z) end
+      k0, k2 = math.floor((fx - M.fullW / 2) / T) - 1, math.floor((fx + M.fullW / 2) / T) + 1
+      k1, k3 = math.floor((fy - M.fullH / 2) / T) - 1, math.floor((fy + M.fullH / 2) / T) + 1
+      k0, k1 = math.min(k0, x0 - 1), math.min(k1, y0 - 1)
+      k2, k3 = math.max(k2, x1 + 1), math.max(k3, y1 + 1)
     end
-    TL.view(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T), k0, k1, k2, k3)
+    if fixed and fixN then
+      -- fixed view, next centre picked: its window loads (and both windows stay) while this one
+      -- is drawn; once every tile of it is in, it is taken and shows from the next frame
+      local ngx, ngy = TL.toPixel(fixN.lat, fixN.lon, z)
+      local n0, n2 = math.floor((ngx - w / 2) / T), math.floor((ngx + w / 2) / T)
+      local n1, n3 = math.floor((ngy - h / 2) / T), math.floor((ngy + h / 2) / T)
+      TL.view(z, n0, n1, n2, n3, math.floor(ngx / T), math.floor(ngy / T),
+              math.min(x0, n0) - 1, math.min(y0, n1) - 1, math.max(x1, n2) + 1, math.max(y1, n3) + 1)
+      -- the next window is queued once (a get per tile: about 60 on an 800 x 480 screen, on top of
+      -- the screen drawn: 89 % of the EdgeTX limit when done on every frame); after that the
+      -- queue running empty says it has loaded
+      if not fixN.queued then
+        for ty = n1, n3 do
+          for tx = n0, n2 do TL.get(z, tx, ty) end
+        end
+        fixN.queued = true
+      elseif TL.pending() == 0 then
+        M.fixedCommit()
+      end
+    else
+      TL.view(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T), k0, k1, k2, k3)
+    end
     -- just zoomed: the last zoom's tiles, stretched, until this zoom's have loaded (no blank map)
     local bk = TL.backs and TL.backs()
     if bk then

@@ -649,6 +649,7 @@ local function mapOpts(w, mini)
   local mis = MI.current()
   return { level = w.level, orient = ORIENT[w.orient] or "north", mini = mini, trail = w.trail == 1,
            homeView = w.zoomMode == 1, windScale = units(w).k,
+           fixed = w.zoomMode == 2,   -- fixed view (map.lua): the aircraft moves over a still map
            home = (w.zoomMode == 1 and T.s.homeLat) and { T.s.homeLat, T.s.homeLon } or nil,
            tiles = ts and TL or nil, tz = ts and w.tz or nil,
            mission = mis, activeWp = T.s.wpNum, center = mapCenter() }

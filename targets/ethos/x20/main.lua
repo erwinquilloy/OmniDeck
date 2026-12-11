@@ -64,7 +64,8 @@ local function configure(w)
   form.addChoiceField(line, nil, { { "North up", 0 }, { "Heading up", 1 } },
     function() return w.orient end, function(v) w.orient = v end)
   line = form.addLine("Map view")
-  form.addChoiceField(line, nil, { { "Aircraft centred (zoom by hand)", 0 }, { "Home centred (zooms out to keep the aircraft on the map)", 1 } },
+  form.addChoiceField(line, nil, { { "Aircraft centred (zoom by hand)", 0 }, { "Home centred (zooms out to keep the aircraft on the map)", 1 },
+                                        { "Fixed (the aircraft moves, the map follows at the edge)", 2 } },
     function() return w.zoomMode end, function(v) w.zoomMode = v end)
   line = form.addLine("Zoom source")
   form.addSourceField(line, nil, function() return w.zoomSource end, function(v) w.zoomSource = v end)

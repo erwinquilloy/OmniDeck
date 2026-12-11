@@ -418,6 +418,9 @@ function TL.process(budget, maxN)
   return done
 end
 
+-- the fixed map view moved to a new centre (map.lua): its screen of tiles is loaded and drawn in
+-- the same paint, as after a zoom change (no "ZOOM n")
+function TL.jump() if want.z ~= nil then swapZ = want.z end end
 -- the zoom swap: true right after a zoom change, until TL.process() has loaded the tiles on screen
 function TL.swapping() return swapZ ~= nil and swapZ == want.z end
 -- "ZOOM n" over the map: the zoom, for ZOOM_MSG_S after the change (nil otherwise)
