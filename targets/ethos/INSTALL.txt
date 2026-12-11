@@ -17,8 +17,15 @@ WHAT'S NEW IN 1.1.0i (test build, after 1.0.1)
   SD card, set SCR_ENABLE = 1 and reboot. The flight controller's messages then show
   "OmniDeck params: CRSF mailbox NN", and the PARAMS page reads and saves parameters through it
   (ELRS normal mode; about 0.2 s a parameter on the bench). Needs a flight controller with 2 MB
-  flash (H7 / F7): 1 MB F405 boards can't run it. Parameters only: the TOOLS commands and the
-  mission download still need Stratos or mLRS cbridge. Stratos doesn't need the script.
+  flash (H7 / F7): 1 MB F405 boards can't run it. Stratos doesn't need the script.
+  The script also does, over ELRS / Crossfire:
+  - TOOLS page: Baro/ASPD, Compass N and Reboot (disarmed). Level, Accel and Gyro still need
+    Stratos or mLRS cbridge (ArduPilot can't run them from a script; they say "not in this firmware").
+  - ArduPilot mission download (the mission on the map). The mission editor's Send still needs
+    Stratos or mLRS cbridge ("Send needs Stratos or mLRS cbridge").
+- The screen edges no longer flash red on the PARAMS page over ELRS with the script: ArduPilot
+  stops its telemetry for 5 s after each parameter answer while disarmed, which looked like a
+  lost link. The values on the screen may stand still for those seconds; the link is fine.
 
 WHAT'S NEW IN 1.1.0h (test build, after 1.0.1)
 - Home-centred map with tiles: the auto zoom uses the whole map. It zooms out only when the

@@ -787,6 +787,9 @@ local function crsfPop()
   local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0x29, 0x80)   -- no closure per pop
   if not ok or cmd == nil or data == nil then return false end
   if cmd == 0x2B or cmd == 0x2D then
+    -- ArduPilot 4.7 stops its telemetry for 5 s after each CRSF parameter answer while disarmed
+    -- (AP_CRSF_Telem params mode): the answers count as a live link, or the screen edges flash red
+    if s.fc == "ArduPilot" and data[1] == 0xEA then s.lastRx = now() end
     if T.onCrsfParam then T.onCrsfParam(cmd, data) end
     return true
   end

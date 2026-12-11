@@ -199,8 +199,12 @@ end
 ]]
 P.MB = { state = nil, box = nil, lite = false, at = -100, q = nil, id = nil, chunk = 0, buf = nil, tries = 0,
              folder = nil, foundAt = nil }
+-- what the script answers: parameters, the TOOLS page's commands, the mission download (not the
+-- mission editor's send)
+P.MB.VIA = { [20] = true, [23] = true, [76] = true, [43] = true, [51] = true }
 function P.MB.reset()
   P.MB.state, P.MB.box, P.MB.lite, P.MB.at, P.MB.q, P.MB.id, P.MB.folder, P.MB.foundAt = nil, nil, false, -100, nil, nil, nil, nil
+  P.MB.sentAt = nil
 end
 function P.MB.ask(id, chunk)
   P.MB.id, P.MB.chunk, P.MB.at = id, chunk, os.clock()
@@ -210,8 +214,9 @@ end
 -- one step of the search: ELRS / Crossfire to an ArduPilot that hasn't answered MAVlite
 function P.MB.step(s)
   if s.link ~= "CRSF" or s.fc ~= "ArduPilot" or s.elrsMav or P.MB.lite or not (T and T.crsfPush) then return end
-  -- only once a MAVlite read went unanswered (Stratos answers the first one: never searched)
-  if not P.MB.state and silent < 1 then return end
+  -- only once a MAVlite read went unanswered, or any MAVlite request (TOOLS, mission) for 4 s
+  -- (Stratos answers the first one: never searched)
+  if not P.MB.state and silent < 1 and not (P.MB.sentAt and os.clock() - P.MB.sentAt > 4) then return end
   if T.bridgeAt and os.clock() - T.bridgeAt < 3 then return end   -- mLRS: MAVLink through the bridge
   local now = os.clock()
   -- the mailbox stopped answering (flight controller rebooted, reflashed): look again
@@ -280,13 +285,14 @@ local function send(msgid, payload)
   -- flight controller - destination, origin, sub type 0xF4, len, msgid, payload. The CRSF CRC
   -- covers it, so no sequence numbers or checksum
   if link == "CRSF" then
-    if P.MB.box and not P.MB.lite and (msgid == 20 or msgid == 23) then
+    if P.MB.box and not P.MB.lite and P.MB.VIA[msgid] then
       -- stock ArduPilot with the OmniDeck script: the same bytes, written into its CRSF mailbox
       local d = { 0xC8, 0xEA, P.MB.box, #payload, msgid }
       for i = 1, #payload do d[#d + 1] = payload[i] end
       out[#out + 1] = { crsf = d, cmd = 0x2D }
       return
     end
+    if not P.MB.lite and not P.MB.sentAt then P.MB.sentAt = os.clock() end
     local d = { 0xC8, 0xEA, 0xF4, #payload, msgid }
     for i = 1, #payload do d[#d + 1] = payload[i] end
     out[#out + 1] = { crsf = d }
@@ -1684,6 +1690,11 @@ local function missionNext(s, now)
     return true
   end
   if SND.state == "write" and link == "MAVLINK" then return false end   -- waiting for the aircraft's requests
+  if SND.state == "clear" and P.MB.box and not P.MB.lite then
+    -- the OmniDeck script on stock ArduPilot downloads only
+    SND.state, SND.msg = "failed", "Send needs Stratos or mLRS cbridge"
+    return false
+  end
   if SND.state == "clear" then
     pend = { m = "clear", tries = 0 }
     send(MISSION_CLEAR_ALL, {})
@@ -2196,6 +2207,12 @@ local function service(s, pageOpen)
   end
   if pend and pend.m == "toolap" then
     if not pend.at then pend.at = now end
+    if not pend.mb and P.MB.box and not P.MB.lite then
+      -- it went out as MAVlite before the OmniDeck script's mailbox was found: send it there now
+      pend.mb, pend.at = true, now
+      P.TL.sendAp(pend.a)
+      return
+    end
     if now - pend.at < (pend.a.wait or SET_TIMEOUT) + slowness() then return end
     local a = pend.a
     pend = nil
@@ -2204,7 +2221,7 @@ local function service(s, pageOpen)
   end
   if link ~= "MSP" and P.TL.q and not pend and (link ~= "MAVLINK" or MV.found) then
     local a = P.TL.q
-    P.TL.q, pend = nil, { m = "toolap", a = a }
+    P.TL.q, pend = nil, { m = "toolap", a = a, mb = P.MB.box ~= nil and not P.MB.lite }
     P.TL.sendAp(a)
     return
   end

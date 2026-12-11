@@ -661,6 +661,13 @@ class MailboxFC:
     def __init__(self, ap, script=True, lite=False):
         self.ap, self.script, self.lite = ap, script, lite
         self.out, self.frames, self.crash, self.events, self.ms = [], [], [], [], 0
+        self.armed, self.cmds, self.cmd_res = False, [], 0
+        # mission: (command, frame, x, y, z, param1, param2, param3); item 0 = home
+        self.mission = [(16, 0, -353600000, 1491600000, 0.0, 0.0, 0.0, 0.0),
+                        (22, 3, -353610000, 1491610000, 40.0, 0.0, 0.0, 0.0),
+                        (16, 3, -353620000, 1491620000, 60.0, 0.0, 0.0, 0.0),
+                        (178, 3, 0, 0, 0.0, 0.0, 18.0, 0.0),
+                        (18, 3, -353630000, 1491630000, 70.0, 3.0, 0.0, 80.0)]
         self.update = None
         if script:
             R = lupa.lua54.LuaRuntime(unpack_returned_tuples=True, encoding=None)
@@ -671,16 +678,36 @@ class MailboxFC:
             g.py_get = lambda n: self.ap.p.get(bytes(n).decode())
             g.py_set = self.set
             g.py_ms = lambda: self.ms
+            g.py_armed = lambda: bool(self.armed)
+            g.py_cmd = self.command
+            g.py_mn = lambda: len(self.mission)
+            g.py_mi = lambda i: self.mission[i] if 0 <= i < len(self.mission) else None
             R.execute(b"""
               crsf = { add_menu = function(self, name) return { add_parameter = function(self, d)
                          return { id = function() return 21 end } end } end,
                        get_menu_event = function(self, mask) return py_event() end,
                        send_write_response = function(self, s) py_resp(s) return true end }
               param = { get = function(self, n) return py_get(n) end, set_and_save = function(self, n, v) return py_set(n, v) end }
-              gcs = { send_text = function(self, sev, s) py_text(s) end }
+              gcs = { send_text = function(self, sev, s) py_text(s) end,
+                      run_command_int = function(self, cmd, t)
+                        assert(math.type(t.x or 0) == "integer" and math.type(t.y or 0) == "integer")
+                        return py_cmd(cmd, t.p1, t.p2, t.p3, t.p4, t.x, t.y, t.z) end }
+              arming = { is_armed = function(self) return py_armed() end }
+              mission = { num_commands = function(self) return py_mn() end,
+                          get_item = function(self, i)
+                            local c, f, x, y, z, p1, p2, p3 = py_mi(i)   -- the tuple comes unpacked
+                            if c == nil then return nil end
+                            return { command = function() return c end, frame = function() return f end,
+                                     x = function() return x end, y = function() return y end, z = function() return z end,
+                                     param1 = function() return p1 end, param2 = function() return p2 end,
+                                     param3 = function() return p3 end, param4 = function() return 0.0 end }
+                          end }
               function millis() local t = py_ms() return { toint = function() return t end } end
             """)
             self.update = R.execute(open(SCRIPT, 'rb').read())[0]   # (update, delay)
+    def command(self, cmd, *p):
+        self.cmds.append((int(cmd),) + tuple(p))
+        return self.cmd_res
     def set(self, n, v):
         n = bytes(n).decode()
         if n not in self.ap.p: return False
@@ -769,6 +796,62 @@ Pm.key(Sm2, 'right'); Pm.key(Sm2, 'enter'); runm(3)
 check('mailbox: save AIRSPEED_CRUISE +0.5 through the script, "Saved and verified"',
       abs(ap.p['AIRSPEED_CRUISE'] - (b0 + 0.5)) < 1e-6 and ap.sets == s0 + 1 and Pm.phase() == 'Saved and verified')
 Pm.key(Sm2, 'back'); Pm.key(Sm2, 'back')
+
+# TOOLS through the mailbox: COMMAND_LONG -> gcs:run_command_int, COMMAND_ACK back
+_lvl = { 'label': 'Baro', 'name': 'Baro', 'ap': True, 'cmd': 241, 'p': L.table_from([0, 0, 1]), 'wait': 8, 'ok': 'Level set' }
+mb.cmds.clear()
+check('mailbox TOOLS: Baro accepted to run', Pm.TL.run(L.table_from(_lvl)))
+runm(3)
+check('mailbox TOOLS: Baro ran as PREFLIGHT_CALIBRATION p3=1 (%s)' % (mb.cmds,),
+      len(mb.cmds) == 1 and mb.cmds[0][0] == 241 and mb.cmds[0][3] == 1.0 and Pm.TL.res == 'Level set')
+mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, label='Level', p=L.table_from([0, 0, 0, 0, 2])))); runm(3)
+check('mailbox TOOLS: Level / accel / gyro not run by the script (main-loop lock), "not in this firmware" (%s)' % Pm.TL.res,
+      not mb.cmds and 'not in this firmware' in str(Pm.TL.res))
+mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, label='Compass N', cmd=42006, p=L.table_from([0, 0, 0, 0])))); runm(3)
+check('mailbox TOOLS: Compass N run as FIXED_MAG_CAL_YAW', len(mb.cmds) == 1 and mb.cmds[0][0] == 42006)
+mb.cmd_res = 4; mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, fail='failed (see messages)'))); runm(3)
+check('mailbox TOOLS: a failed baro zero says so (%s)' % Pm.TL.res, len(mb.cmds) == 1 and 'failed' in str(Pm.TL.res))
+mb.cmd_res = 0; mb.armed = True; mb.cmds.clear()
+Pm.TL.run(L.table_from(_lvl)); runm(3)
+check('mailbox TOOLS: refused while armed, nothing run (%s)' % Pm.TL.res, not mb.cmds and 'refused' in str(Pm.TL.res))
+mb.armed = False; mb.cmds.clear()
+Pm.TL.run(L.table_from(dict(_lvl, cmd=400, name='Arm', label='Arm'))); runm(3)
+check('mailbox TOOLS: a command not on the TOOLS list is not run (%s)' % Pm.TL.res, not mb.cmds and 'not in this firmware' in str(Pm.TL.res))
+mb.cmds.clear()
+Pm.TL.run(L.table_from({ 'label': 'Reboot', 'name': 'Reboot', 'ap': True, 'cmd': 246, 'p': L.table_from([1, 0]), 'wait': 3, 'k': 'reboot', 'ok': 'Rebooting...' })); runm(2)
+check('mailbox TOOLS: Reboot sent as PREFLIGHT_REBOOT_SHUTDOWN 1', len(mb.cmds) == 1 and mb.cmds[0][:2] == (246, 1.0))
+
+# mission download through the mailbox
+_got = []
+Pm.onMission = lambda lst: _got.append(None if lst is None else [dict(lst[i]) for i in range(1, len(lst) + 1)])
+Pm.missionOn = True
+runm(6)
+_l = _got[-1] if _got else None
+check('mailbox mission: downloaded 4 items after home (%s)' % (None if _l is None else [x['cmd'] for x in _l]),
+      _l is not None and [x['cmd'] for x in _l] == [22, 16, 178, 18])
+check('mailbox mission: positions, altitude, loiter radius, speed', _l is not None and abs(_l[1]['lat'] + 35.362) < 1e-7
+      and abs(_l[1]['lon'] - 149.162) < 1e-7 and _l[1]['alt'] == 60.0 and _l[3]['p3'] == 80.0 and _l[3]['p1'] == 3.0
+      and _l[2]['p2'] == 18.0)
+_n0 = len(_got); runm(25)
+check('mailbox mission: unchanged -> not downloaded again', len(_got) == _n0)
+mb.mission[2] = (16, 3, -353620000, 1491620000, 65.0, 0.0, 0.0, 0.0)   # same count, one altitude changed
+runm(25)
+check('mailbox mission: an item changed (same count) -> downloaded again (stamp = checksum)',
+      len(_got) > _n0 and _got[-1] and _got[-1][1]['alt'] == 65.0)
+Pm.missionSend(L.table_from([L.table_from({'cmd': 16, 'frame': 3, 'lat': -35.37, 'lon': 149.17, 'alt': 50})])); runm(3)
+check('mailbox mission: Send says it needs Stratos or mLRS (%s)' % Pm.sendState.msg, Pm.sendState.state == 'failed' and 'Stratos' in Pm.sendState.msg)
+check('mailbox: still no OSD parameter slot read', not mb.crash)
+Pm.missionOn = False
+
+# TOOLS first, before the mailbox is known (TOOLS comes before PARAMS): found, then sent there
+mb4 = MailboxFC(ap)
+Pt, St, runt = mailbox_run(mb4, 0.1)
+Pt.TL.run(L.table_from(_lvl)); runt(12)
+check('mailbox TOOLS as the first request: mailbox found and Baro run once (%s, %s)' % (mb4.cmds, Pt.TL.res),
+      Pt.MB.box == 21 and len(mb4.cmds) == 1 and Pt.TL.res == 'Level set')
 
 # no script on the flight controller (stock ArduPilot): the root lists the OSD slots, none is read
 mb2 = MailboxFC(ap, script=False)
