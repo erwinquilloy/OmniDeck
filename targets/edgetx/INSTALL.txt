@@ -6,6 +6,13 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.1.0g (test build, after 1.0.1)
+- Map tiles: once the screen has loaded, the tiles one beyond each edge load too, so flying
+  aircraft-centred the next row or column is ready before it scrolls in (no blank strip).
+
+WHAT'S NEW IN 1.1.0f (test build, after 1.0.1)
+- Same as 1.1.0e on EdgeTX (the Ethos map zoom changed).
+
 WHAT'S NEW IN 1.1.0e (test build, after 1.0.1)
 - Map tiles: after a zoom change the old zoom stays (stretched) until every tile of the new one
   on screen has loaded, then the new zoom shows at once instead of a few tiles at a time.

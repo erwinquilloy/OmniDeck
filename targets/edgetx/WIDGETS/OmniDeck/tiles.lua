@@ -196,6 +196,9 @@ local fmtExt = nil         -- extension that worked last; tried first
 -- wakeup (EdgeTX decodes at the load). SWAP_MAX_S ends it whatever is left.
 local swapZ, swapAt = nil, 0
 local SWAP_MAX_S = 5
+-- load ahead (see loadAhead): the ring's tile keys, the next one, the window it was built for
+local ahead, aI = {}, 1
+local a0, a1, a2, a3, a4 = nil, nil, nil, nil, nil
 
 function TL.setSet(s)
   if s ~= set then TL.clear() end
@@ -210,6 +213,7 @@ function TL.clear()
   cz, keep, kz0, kn, backs, kfull = nil, nil, nil, 0, nil, false
   w0, qNew = nil, false
   swapZ = nil
+  a0 = nil
   needGC = true
 end
 
@@ -335,14 +339,50 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
   queue = q
 end
 
+-- load ahead (1.1.0g): once every tile on screen has loaded, the ring of one tile around the
+-- screen loads too (view() already keeps that ring), so a new row or column scrolling in is there
+-- before it shows instead of filling in at the edge. Its own list, not the queue: the queue
+-- emptying still means "the screen is complete" (zoom swap), and the screen always goes first.
+-- Built once per window (a0..a4); a tile missing on the card is tried once per window.
+local function loadAhead(n)
+  if w0 == nil or w0 ~= cz then return 0 end
+  if a0 ~= w0 or a1 ~= w1 or a2 ~= w2 or a3 ~= w3 or a4 ~= w4 then
+    a0, a1, a2, a3, a4 = w0, w1, w2, w3, w4
+    local m = 0
+    for tx = w1 - 1, w3 + 1 do
+      m = m + 1 ahead[m] = tx * UK + (w2 - 1)
+      m = m + 1 ahead[m] = tx * UK + (w4 + 1)
+    end
+    for ty = w2, w4 do
+      m = m + 1 ahead[m] = (w1 - 1) * UK + ty
+      m = m + 1 ahead[m] = (w3 + 1) * UK + ty
+    end
+    for i = m + 1, #ahead do ahead[i] = nil end
+    aI = 1
+  end
+  local done = 0
+  while done < n and aI <= #ahead do
+    local k = ahead[aI]
+    aI = aI + 1
+    if cache[k] == nil then
+      local kx = floor(k / UK)
+      cache[k] = loadTile(cz, kx, k - kx * UK)
+      count = count + 1
+      done = done + 1
+    end
+  end
+  return done
+end
+
 -- wakeup(): load at most n tiles (2-3 per wakeup measured best on the X20S)
 function TL.process(n)
-  if set == nil or #queue == 0 then backs, swapZ = nil, nil return 0 end
+  if set == nil then return 0 end
   if needGC then
     collectgarbage()
     collectgarbage()   -- second pass frees userdata with finalisers
     needGC = false
   end
+  if #queue == 0 then backs, swapZ = nil, nil return loadAhead(n or 2) end
   local done = 0
   while done < (n or 2) and #queue > 0 do
     local e = table.remove(queue, 1)

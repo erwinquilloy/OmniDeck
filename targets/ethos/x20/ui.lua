@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0e"
+local VERSION = "1.1.0g"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -1510,7 +1510,7 @@ local function wakeup(w)
   end
   -- tiles load here, never in paint(): a load is a handle (decoded at its first draw), so a time budget
   if ts then TL.process() end   -- test43: ~25 ms or 10 tiles per wakeup (TL.process)
-  if ts and TL.swapping() then lcd.invalidate() end   -- zoom swap: keep decoding (map.lua)
+  if ts and TL.zoomMsg() then lcd.invalidate() end   -- "ZOOM n" over the map: repaint until it goes
   MI.update(s)
   -- INAV mission download: only on a native (non-passthrough) link, after the
   -- link has been up for a few seconds; the client stops by itself if the FC is not INAV

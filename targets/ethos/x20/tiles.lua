@@ -192,14 +192,14 @@ local built = {}           -- the window the queue was built for
 local verifyAt = -1
 local VERIFY_S = 0.3       -- an idle loader checks one tile on screen this often
 local BUDGET_S, MAX_PER_CALL = 0.025, 10
--- zoom swap (as Yaapu's map): after a zoom change the new zoom's tiles are not shown one by one
--- as they arrive. A tile is decoded at its first draw (~14 ms on an X20S), so map.lua draws the
--- new ones a few per frame under a cover with "ZOOM n" on it, and shows the whole map at once
--- when every tile on screen is decoded. The loader takes all of them in one wakeup meanwhile
--- (a load is only a handle). SWAP_MAX_S ends the swap whatever is left.
-local swapZ, swapAt = nil, 0
-local dec = {}             -- x * UK + y -> true: drawn (decoded) since the zoom changed
-local SWAP_MAX_S, SWAP_LOAD_N, SWAP_LOAD_S = 3, 80, 0.1
+-- zoom swap, as Yaapu's map does it (maplib.lua: the old zoom cleared, every tile of the new one
+-- loaded and drawn in the same paint, "ZOOM n" for a second): map.lua calls TL.process() from
+-- paint() right after a zoom change, which loads every tile on screen at once (a load is only a
+-- handle), and draws them all in that paint. Each is decoded at its first draw (~14 ms on an
+-- X20S), so that one frame is long, and the next one has the whole map - no tiles filling in.
+local swapZ = nil          -- the zoom just changed to, until its tiles on screen are loaded
+local msgZ, msgUntil = nil, 0   -- "ZOOM n" over the map until then
+local SWAP_LOAD_N, SWAP_LOAD_S, ZOOM_MSG_S = 80, 0.2, 1
 
 function TL.setSet(s)
   if s ~= set then TL.clear() end
@@ -289,9 +289,8 @@ end
 -- paint(): the tile window on screen and the centre tile. Only stored; wakeup acts on it.
 function TL.want(z, x0, y0, x1, y1, cx, cy)
   local w = want
-  if z ~= w.z then
-    if w.z ~= nil then swapZ, swapAt = z, os.clock() end   -- (not the first view: nothing to swap from)
-    dec = {}
+  if z ~= w.z and w.z ~= nil then   -- (not the first view: nothing to swap from)
+    swapZ, msgZ, msgUntil = z, z, os.clock() + ZOOM_MSG_S
   end
   w.z, w.x0, w.y0, w.x1, w.y1, w.cx, w.cy = z, x0, y0, x1, y1, cx, cy
 end
@@ -313,7 +312,6 @@ local function rebuild()
         removed = removed + 1
         local uk = x * UK + y
         if unverified[uk] then unverified[uk] = nil unverN = unverN - 1 end
-        dec[uk] = nil
       end
     end
     if all then cache[x] = nil end
@@ -370,6 +368,20 @@ local function verifyOne(now)
   end
 end
 
+-- the zoom swap ends once every tile on screen has a cache entry (bitmap, or false = none)
+local function swapCheck()
+  if swapZ == nil or swapZ ~= cz then return end
+  local w = want
+  for tx = w.x0, w.x1 do
+    local col = cache[tx]
+    if col == nil then return end
+    for ty = w.y0, w.y1 do
+      if col[ty] == nil then return end
+    end
+  end
+  swapZ = nil
+end
+
 -- wakeup(): rebuild the queue if the window moved, then load until BUDGET_S seconds or
 -- MAX_PER_CALL tiles are used (a load is a handle, well under a millisecond on Ethos; the decode
 -- comes at the tile's first draw). Idle: check a tile on screen.
@@ -380,7 +392,7 @@ function TL.process(budget, maxN)
     rebuild()
   end
   local now = os.clock()
-  if qHead > qN then verifyOne(now) return 0 end
+  if qHead > qN then swapCheck() verifyOne(now) return 0 end
   if needGC then
     collectgarbage()
     collectgarbage()   -- second pass frees userdata with finalisers
@@ -402,18 +414,17 @@ function TL.process(budget, maxN)
     end
   end
   if qHead > qN then qHead, qN = 1, 0 end
+  swapCheck()
   return done
 end
 
--- the zoom swap (see SWAP_MAX_S): on while the new zoom's tiles on screen are not all decoded
-function TL.swapping()
-  if swapZ == nil then return false end
-  if swapZ ~= want.z or os.clock() - swapAt > SWAP_MAX_S then swapZ = nil return false end
-  return true
+-- the zoom swap: true right after a zoom change, until TL.process() has loaded the tiles on screen
+function TL.swapping() return swapZ ~= nil and swapZ == want.z end
+-- "ZOOM n" over the map: the zoom, for ZOOM_MSG_S after the change (nil otherwise)
+function TL.zoomMsg()
+  if msgZ ~= nil and (msgZ ~= want.z or os.clock() > msgUntil) then msgZ = nil end
+  return msgZ
 end
-function TL.swapDone() swapZ = nil end
-function TL.decoded(x, y) return dec[x * UK + y] == true end
-function TL.setDecoded(x, y) dec[x * UK + y] = true end
 function TL.pending() return qN - qHead + 1 end
 function TL.cached() return count end
 function TL.unverified() return unverN end

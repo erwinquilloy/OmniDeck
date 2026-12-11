@@ -2598,6 +2598,28 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     end''')()
     assert not isinstance(zr, str), zr
     if not os.environ.get('OD_ZOOM_BASE'): assert zr.b15 and zr.bn == 9 and zr.bs == 200 and zr.still and zr.done and zr.swap and zr.swapEnd and zr.backNoHide and zr.backEnd, ('zoom in keeps z15 under z16', dict(zr))
+    # load ahead (1.1.0g): once the screen is loaded, the ring of one tile around it loads too, so a
+    # tile that scrolls in (aircraft-centred map, flying) is there before it shows; never before the screen
+    pr = L.eval('''function()
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      local set
+      for _, s in ipairs(TL.scan()) do if s.label == "GOOGLE Hybrid" then set = s end end
+      TL.setSet(set)
+      local function show(x, y)
+        TL.view(15, x, y, x, y, x, y)
+        return TL.get(15, x, y)
+      end
+      local r = {}
+      show(15200, 27470)
+      r.first = TL.process(2) == 1 and TL.pending() == 0     -- the screen tile alone first
+      for _ = 1, 10 do TL.process(2) end
+      r.n = TL.cached()                                       -- 1 + the ring of 8
+      r.ahead = show(15201, 27470) ~= nil and TL.pending() == 0   -- moved one tile: already there
+      return r
+    end''')()
+    assert pr.first and pr.n == 9 and pr.ahead, ('load ahead', dict(pr))
+    print('map tiles: the ring around the screen loads after it, a tile scrolling in is already loaded OK')
     n_in = _opens[0]
     zr3 = L.eval('''function()
       local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()

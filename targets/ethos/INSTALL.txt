@@ -6,6 +6,13 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.1.0g (test build, after 1.0.1)
+- Same as 1.1.0f on Ethos (EdgeTX: map tiles load one tile ahead of the screen).
+
+WHAT'S NEW IN 1.1.0f (test build, after 1.0.1)
+- Map tiles zoom as in Yaapu: right after a zoom change the whole screen of tiles is loaded and
+  drawn at once (one longer frame), with "ZOOM n" over the map for a second.
+
 WHAT'S NEW IN 1.1.0e (test build, after 1.0.1)
 - Ethos map tiles: after a zoom change the map shows "ZOOM n" for a moment and then the
   whole map at once, instead of filling in a few tiles at a time.
