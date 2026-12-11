@@ -93,10 +93,26 @@ local function init()
   measure()
 end
 
+-- the widget's version, from its ui.lua (local VERSION = "x.y.z", near the top), read once
+local odVer = nil
+local function title()
+  if odVer == nil then
+    odVer = ""
+    pcall(function()
+      local f = io.open("/WIDGETS/OmniDeck/ui.lua", "r")
+      if not f then return end
+      local s = io.read(f, 2048)
+      io.close(f)
+      odVer = s and string.match(s, 'local VERSION = "([^"]+)"') or ""
+    end)
+  end
+  return odVer ~= "" and ("OmniDeck Setup " .. odVer) or "OmniDeck Setup"
+end
+
 local function run(event, touch)
   lcd.clear()
   if not CFG then
-    lcd.drawText(6, 6, "OmniDeck Setup", MIDSIZE)
+    lcd.drawText(6, 6, title(), MIDSIZE)
     lcd.drawText(6, 40, msg, SMLSIZE)
     return (event == EVT_VIRTUAL_EXIT) and 1 or 0
   end
@@ -123,7 +139,7 @@ local function run(event, touch)
   lcd.drawFilledRectangle(0, 0, LCD_W, LCD_H, CUSTOM_COLOR)
   local okI, info = pcall(function() return model.getInfo() end)
   col(240, 240, 240)
-  lcd.drawText(6, 4, "OmniDeck Setup", MIDSIZE + CUSTOM_COLOR)
+  lcd.drawText(6, 4, title(), MIDSIZE + CUSTOM_COLOR)
   col(150, 150, 150)
   lcd.drawText(LCD_W - 6, math.max(4, TOP_Y - FOOT_H - 2), "model: " .. tostring((okI and info and info.name) or "?"), SMLSIZE + RIGHT + CUSTOM_COLOR)
   for r = 0, rows - 1 do
