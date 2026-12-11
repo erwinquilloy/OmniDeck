@@ -43,8 +43,53 @@ local function toEN(lat, lon)
   return (lon - org.lon) * org.mlon, (lat - org.lat) * 111320
 end
 function M.resetTrail() trail = { e = {}, n = {}, count = 0, head = 0 } trailAt = nil end
+-- ---------------------------------------------------------------- smoothed position
+-- The telemetry brings a new position a few times a second at best; drawn as it comes, the map
+-- jumps by tens of pixels at a time (z18, 25 m/s: about 40 px a second). Between fixes the
+-- aircraft is moved on at the speed the last fixes showed (this takes in the wind, unlike speed
+-- and heading), for at most PRED_MAX s; when a fix comes, the difference between where the map was
+-- and where the fix puts it fades out over about BLEND_S instead of snapping. Standing still
+-- (ground speed or the fixes under MOVE_MS) nothing is moved: GPS noise must not slide the map.
+-- Only the map's drawing uses it; the telemetry values (s.lat, s.lon) stay as received.
+local PRED_MAX, BLEND_S, MOVE_MS, SNAP_M, GAP_S = 1.5, 0.3, 2, 300, 3
+local sm = { t = nil }   -- fLat, fLon, t (fix time), ve, vn (m/s), eE, eN (fading offset, m), de, dn, at
+function M.resetSmooth() sm = { t = nil } end
+function M.smoothPos(s, now)
+  local la, lo = s.lat, s.lon
+  if la == nil then sm.t = nil return nil, nil end
+  now = now or os.clock()
+  local mlon = 111320 * math.cos(math.rad(la))
+  if sm.t == nil then
+    sm.fLat, sm.fLon, sm.t, sm.at = la, lo, now, now
+    sm.ve, sm.vn, sm.eE, sm.eN, sm.de, sm.dn = 0, 0, 0, 0, 0, 0
+    return la, lo
+  end
+  if la ~= sm.fLat or lo ~= sm.fLon then   -- a new fix
+    local dt = now - sm.t
+    local de, dn = (lo - sm.fLon) * mlon, (la - sm.fLat) * 111320
+    if dt > GAP_S or de * de + dn * dn > SNAP_M * SNAP_M then
+      sm.ve, sm.vn, sm.eE, sm.eN = 0, 0, 0, 0
+    else
+      if dt >= 0.05 then
+        sm.ve = sm.ve + 0.6 * (de / dt - sm.ve)
+        sm.vn = sm.vn + 0.6 * (dn / dt - sm.vn)
+      end
+      -- where the map was drawn, seen from the new fix: that offset fades out
+      sm.eE, sm.eN = sm.de - de, sm.dn - dn
+    end
+    sm.fLat, sm.fLon, sm.t = la, lo, now
+  end
+  local k = math.exp(-math.max(0, now - sm.at) / BLEND_S)
+  sm.eE, sm.eN, sm.at = sm.eE * k, sm.eN * k, now
+  local ve, vn = sm.ve, sm.vn
+  if (s.gspd ~= nil and s.gspd < MOVE_MS) or ve * ve + vn * vn < MOVE_MS * MOVE_MS then ve, vn = 0, 0 end
+  local p = math.min(now - sm.t, PRED_MAX)
+  sm.de, sm.dn = ve * p + sm.eE, vn * p + sm.eN
+  return la + sm.dn / 111320, lo + sm.de / mlon
+end
+
 -- a fresh start (model switch): the trail and its origin
-function M.reset() M.resetTrail() org = nil end
+function M.reset() M.resetTrail() org = nil M.resetSmooth() end
 
 function M.addTrail(lat, lon, rangeM)
   if not lat then return end
@@ -299,7 +344,9 @@ end
 function M.draw(x, y, w, h, s, o)
   -- no position yet (no GPS fix): centre on o.center (last known position, or home) so the
   -- tiles and range rings still show; the aircraft itself is not drawn then
-  local lat, lon = s.lat, s.lon
+  -- the aircraft as drawn: smoothed between fixes (smoothPos)
+  local pLat, pLon = M.smoothPos(s)
+  local lat, lon = pLat, pLon
   local fallback = false
   -- mission editor: centred on the selected item (o.focus); the aircraft and home where they are
   if o.focus then lat, lon = o.focus[1], o.focus[2]
@@ -338,11 +385,11 @@ function M.draw(x, y, w, h, s, o)
   end
 
   -- the aircraft: in the centre, or (home-centred view) where it is relative to home
-  local acShown = s.lat ~= nil
+  local acShown = pLat ~= nil
   local ade, adn, acx, acy = 0, 0, cx, cy
-  if acShown and (s.lat ~= lat or s.lon ~= lon) then
-    ade = (s.lon - lon) * 111320 * math.cos(math.rad(lat))
-    adn = (s.lat - lat) * 111320
+  if acShown and (pLat ~= lat or pLon ~= lon) then
+    ade = (pLon - lon) * 111320 * math.cos(math.rad(lat))
+    adn = (pLat - lat) * 111320
     acx, acy = scr(ade, adn)
   end
 
@@ -356,7 +403,14 @@ function M.draw(x, y, w, h, s, o)
     local gx, gy = TL.toPixel(lat, lon, z)
     local x0, x1 = math.floor((gx - w / 2) / T), math.floor((gx + w / 2) / T)
     local y0, y1 = math.floor((gy - h / 2) / T), math.floor((gy + h / 2) / T)
-    TL.view(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T))
+    -- the minimap keeps the map page's window (and its ring) loaded: see TL.view
+    local k0, k1, k2, k3
+    if not o.mini then M.fullW, M.fullH = w, h
+    elseif M.fullW and M.fullW > w then
+      k0, k2 = math.floor((gx - M.fullW / 2) / T) - 1, math.floor((gx + M.fullW / 2) / T) + 1
+      k1, k3 = math.floor((gy - M.fullH / 2) / T) - 1, math.floor((gy + M.fullH / 2) / T) + 1
+    end
+    TL.view(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T), k0, k1, k2, k3)
     -- just zoomed: the last zoom's tiles, stretched, until this zoom's have loaded (no blank map)
     local bk = TL.backs and TL.backs()
     if bk then

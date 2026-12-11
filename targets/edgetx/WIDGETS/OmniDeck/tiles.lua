@@ -275,8 +275,12 @@ local function order(q, cxT, cyT)
 end
 
 -- called by the map each frame with the visible tile range; drops everything else
--- and re-orders the queue so tiles nearest the aircraft load first
-function TL.view(z, x0, y0, x1, y1, cxT, cyT)
+-- and re-orders the queue so tiles nearest the aircraft load first.
+-- k0..k3 (optional): the tiles to keep instead of the range and its ring. The main page's minimap
+-- passes the map page's window around the same centre, so a visit to the main page doesn't drop
+-- the map page's tiles (they were reloaded each time the page cycle came back to the map). Only
+-- the minimap's own tiles are queued; the kept ones are no more than the map page already holds.
+function TL.view(z, x0, y0, x1, y1, cxT, cyT, k0, k1, k2, k3)
   if cz ~= nil and z ~= cz then
     -- a zoom step: the zoom left becomes the kept one (the one kept before is dropped, unless it is
     -- the zoom now shown: then it is the cache again, no SD reads), and is drawn stretched until
@@ -322,10 +326,11 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
   w0, w1, w2, w3, w4, qNew = z, x0, y0, x1, y1, false
   if same then order(queue, cxT, cyT) return end   -- only new tiles queued: nothing to drop
   local removed = 0
+  if k0 == nil then k0, k1, k2, k3 = x0 - 1, y0 - 1, x1 + 1, y1 + 1 end
   for k in pairs(cache) do
     local kx = floor(k / UK)
     local ky = k - kx * UK
-    if kx < x0 - 1 or kx > x1 + 1 or ky < y0 - 1 or ky > y1 + 1 then
+    if kx < k0 or kx > k2 or ky < k1 or ky > k3 then
       cache[k] = nil
       removed = removed + 1
     end
