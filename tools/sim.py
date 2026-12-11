@@ -973,6 +973,69 @@ if TILES:
     render('map_zoomswap_%s.png' % tag, 2)
     assert not TLm.swapping() and TLm.zoomMsg() == widget.tz, 'whole screen loaded in the zoom paint, ZOOM text up'
     print('  zoom swap %d -> %d: whole map in the first paint' % (tz1, widget.tz))
+    # 1.1.0h: home-centred tile map tests the map's rectangle per axis (east-west against half its
+    # width), zooms out before the aircraft leaves it, and back in once well inside the closer zoom
+    getMAP = L.execute('''return function(W) for i = 1, 300 do local n, v = debug.getupvalue(W.wakeup0 or W.wakeup, i)
+        if n == nil then break end if n == "MAP" then return v end end end''')
+    MAPm = getMAP(wt)
+    widget.zoomMode = 1; widget.page = 2
+    st['armed'] = False; st['lat'], st['lon'] = HOME
+    for _ in range(10): step(0.2)
+    st['armed'] = True
+    for _ in range(5): step(0.2)
+    widget.page = 2                     # arming brings the main page back (from the summary)
+    for _ in range(2): step(0.2)
+    zmax = widget.tz
+    def fly(brg, dists, dt):
+        # where the aircraft sits on the full map, as a fraction of half its width / height:
+        # from the tile zoom in use and the map size the last full-map draw saved (X18's map.lua
+        # keeps no view record; tiles are always north up, centred on home)
+        seen = []
+        coslat = math.cos(math.radians(HOME[0]))
+        for dd in dists:
+            st['lat'], st['lon'] = project(HOME[0], HOME[1], dd, brg)
+            step(dt)
+            mpp = TLm.mpp(HOME[0], widget.tz)
+            fx = (S.lon - HOME[1]) * 111320 * coslat / mpp / (MAPm.lastHalfW + 8)
+            fy = (S.lat - HOME[0]) * 111320 / mpp / (MAPm.lastHalfH + 8)
+            if os.environ.get('OD_ZDBG'):
+                print('    %4d m tz %s fx %.2f fy %.2f hw %s hh %s' % (dd, widget.tz, fx, fy, MAPm.lastHalfW, MAPm.lastHalfH))
+            # the sim's tiles stop at z14: past that zoom's reach the aircraft may leave the map
+            assert widget.tz == 14 or (abs(fx) <= 1 and abs(fy) <= 1), 'aircraft on the map (brg %d, %d m, z%s): %.2f %.2f' % (brg, dd, widget.tz, fx, fy)
+            seen.append((dd, widget.tz, fx, fy))
+        return seen
+    east = fly(90, range(0, 3001, 20), 0.25)
+    i1 = next(i for i, e in enumerate(east) if e[1] < zmax)
+    print('  east: zoomed out at %d m with the aircraft at %.2f of half-width (z%d -> z%d)' % (east[i1][0], east[i1 - 1][2], zmax, east[i1][1]))
+    hw, hh = MAPm.lastHalfW, MAPm.lastHalfH
+    assert east[i1 - 1][2] > 0.75, 'east: out only near the edge (%.2f)' % east[i1 - 1][2]
+    if hw > hh * 1.2:
+        # wide screen: before 1.1.0h this zoomed out at 0.85 of half the HEIGHT, sideways
+        assert east[i1 - 1][2] * (hw + 8) > 0.85 * hh * 1.2, 'east uses the width'
+    out = widget.tz
+    back = fly(90, range(3000, -1, -20), 0.5)
+    zs = [b[1] for b in back]
+    assert zs == sorted(zs) and zs[-1] > out, 'flying back zooms in %s' % zs[::10]
+    ins = [(back[i][0], back[i - 1][2]) for i in range(1, len(back)) if back[i][1] > back[i - 1][1]]
+    print('  east back: zoomed in at', ', '.join('%d m (from %.2f)' % x for x in ins))
+    for _ in range(20): step(0.5)
+    assert widget.tz >= zmax - 1, 'zoomed in at home (z%s)' % widget.tz
+    st['armed'] = False
+    for _ in range(5): step(0.2)
+    st['armed'] = True
+    for _ in range(5): step(0.2)
+    widget.page = 2
+    for _ in range(2): step(0.2)
+    north = fly(0, range(0, 3001, 20), 0.25)
+    i2 = next(i for i, e in enumerate(north) if e[1] < zmax)
+    print('  north: zoomed out at %d m with the aircraft at %.2f of half-height' % (north[i2][0], north[i2 - 1][3]))
+    assert north[i2 - 1][3] > 0.75, 'north: out only near the edge'
+    assert max(abs(e[3]) for e in north if e[1] > 14) <= 1.0, 'never off the top'
+    render('map_homeview_%s.png' % tag, 2)
+    st['armed'] = False; st['lat'], st['lon'] = HOME
+    for _ in range(5): step(0.2)
+    widget.zoomMode = 0
+    print('home-centred tile view OK')
     sys.exit(0)
 render('main_%s.png' % tag, 1)
 render('map_north_%s.png' % tag, 2)

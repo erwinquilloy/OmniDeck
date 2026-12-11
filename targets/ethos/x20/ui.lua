@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0g"
+local VERSION = "1.1.0h"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -1492,10 +1492,18 @@ local function wakeup(w)
       local slow = now - (w.zoomInAt or -100) >= ZOOM_IN_S
       if ts then
         local r = MAP.lastRadiusPx or 150
-        local z = MAP.tileZFor(d, s.homeLat, r, ts.minZ, ts.maxZ, TL)
+        local hw, hh = MAP.lastHalfW or r, MAP.lastHalfH or r
+        local need
+        if s.lat and s.lon and s.homeLon then   -- east/north of home, against the map's rectangle
+          need = MAP.mppNeeded((s.lon - s.homeLon) * 111320 * math.cos(math.rad(s.homeLat)),
+                               (s.lat - s.homeLat) * 111320, hw, hh)
+        else
+          need = d / (MAP.TILE_EDGE * math.min(hw, hh))
+        end
+        local z = MAP.tileZForMpp(need, s.homeLat, ts.minZ, ts.maxZ, TL)
         if z < w.tz then
           w.tz = z
-        elseif w.tz < ts.maxZ and slow and d <= MAP.ZOOM_IN_AT * MAP.EDGE * r * TL.mpp(s.homeLat, w.tz + 1) then
+        elseif w.tz < ts.maxZ and slow and need <= MAP.TILE_IN_AT * TL.mpp(s.homeLat, w.tz + 1) then
           w.tz, w.zoomInAt = w.tz + 1, now
         end
       else
