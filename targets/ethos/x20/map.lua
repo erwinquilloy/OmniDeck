@@ -97,7 +97,6 @@ M.fmtDist = fmtDist
 -- the main page's Lua time on an X18; bad telemetry is now checked once per update where it comes
 -- in (H.draw), and coordinates floor straight away as EdgeTX's always did (at most 1 px apart)
 local I = math.floor
-local SWAP_DRAW_S = 0.08   -- zoom swap: decode time per frame (tiles.lua)
 -- Lighter drawing on every radio (EdgeTX / OpenTX since test17, Ethos since test36): numbers on
 -- every other tape tick, 15 deg heading ticks, 10 deg pitch rungs numbered on one side, no 45 deg
 -- roll ticks, one-pixel text shadows. The full set put a tester's X18 over Ethos's per-call Lua
@@ -347,38 +346,15 @@ function M.draw(x, y, w, h, s, o)
         end
       end
     end
-    if not TL.swapping() then
-      grid()
-    else
-      -- zoom swap (tiles.lua): decode the new zoom's tiles a few per frame, out of sight, and
-      -- show the map once all of them on screen are done
-      local t0, all = os.clock(), true
-      for ty = y0, y1 do
-        for tx = x0, x1 do
-          local bmp = TL.get(z, tx, ty)
-          if bmp == nil then all = false
-          elseif bmp and not TL.decoded(tx, ty) then
-            if os.clock() - t0 < SWAP_DRAW_S then
-              lcd.drawBitmap(I(cx + tx * T - gx), I(cy + ty * T - gy), bmp)
-              TL.setDecoded(tx, ty)
-            else
-              all = false
-            end
-          end
-        end
-      end
-      if all then
-        TL.swapDone()
-        grid()
-      else
-        lcd.color(C.bg)
-        lcd.drawFilledRectangle(I(x), I(y), I(w), I(h))
-        if not o.mini then
-          lcd.color(C.text)
-          lcd.font(h >= 350 and FONT_XL or FONT_L)
-          lcd.drawText(I(cx), I(cy - h / 4), "ZOOM " .. z, CENTERED)
-        end
-      end
+    -- zoom swap, as Yaapu (tiles.lua): right after a zoom change the whole screen of tiles is
+    -- loaded here and drawn in this paint, so the next frame shows the complete map
+    if TL.swapping() then TL.process() end
+    grid()
+    local zm = not o.mini and TL.zoomMsg()
+    if zm then
+      lcd.color(C.text)
+      lcd.font(h >= 350 and FONT_XL or FONT_L)
+      lcd.drawText(I(cx), I(cy - h / 4), "ZOOM " .. zm, CENTERED)
     end
   else
     -- range rings at 1/2 and full range

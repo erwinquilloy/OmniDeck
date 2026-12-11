@@ -147,8 +147,8 @@ def check(path):
     print('  %s one tile east: new column in %d wakeup(s)' % (name, n))
     shutil.rmtree(sd)
 
-    # 5b. zoom swap: a zoom change loads every tile on screen in one wakeup, the swap stays on until
-    # map.lua has decoded them all (or SWAP_MAX_S), and the first view swaps nothing
+    # 5b. zoom swap, as Yaapu: right after a zoom change one TL.process() (map.lua calls it from
+    # paint) loads every tile on screen; "ZOOM n" for 1 s; the first view swaps nothing
     z2, X0, Y0, X1, Y1 = z + 1, 2 * x0, 2 * y0, 2 * x0 + 8, 2 * y0 + 4
     sd, L, TL = fresh(lambda sd: (make_tiles(sd, 'GOOGLE/Satellite', z, rx, ry, '.jpg'),
                                   make_tiles(sd, 'GOOGLE/Satellite', z2, range(X0 - 1, X1 + 2), range(Y0 - 1, Y1 + 2), '.jpg')))
@@ -156,22 +156,19 @@ def check(path):
     clock = L.eval('function(t) os.clock = function() return t end end')
     clock(10.0)
     fill(L, TL, z, x0, y0, x1, y1)
-    assert not TL.swapping(), 'first view: no swap'
+    assert not TL.swapping() and TL.zoomMsg() is None, 'first view: no swap, no ZOOM text'
     TL.want(z2, X0, Y0, X1, Y1, X0 + 4, Y0 + 2)
-    assert TL.swapping(), 'zoom change: swap on'
+    assert TL.swapping() and TL.zoomMsg() == z2, 'zoom change: swap on, ZOOM %d shown' % z2
     TL.process()
     vis = shown(TL, z2, X0, Y0, X1, Y1)
-    assert all(isinstance(v, str) for v in vis.values()), 'all %d tiles on screen in one wakeup: %d' % (
+    assert all(isinstance(v, str) for v in vis.values()), 'all %d tiles on screen in one call: %d' % (
         len(vis), sum(isinstance(v, str) for v in vis.values()))
-    for (tx, ty) in vis: TL.setDecoded(tx, ty)
-    assert all(TL.decoded(tx, ty) for (tx, ty) in vis)
-    TL.swapDone()
-    assert not TL.swapping(), 'swap ends when map.lua is done'
-    TL.want(z, x0, y0, x1, y1, 1004, 2002)
-    assert TL.swapping() and not TL.decoded(x0, y0), 'zoom back: swap on, nothing decoded yet'
-    clock(13.5)
-    assert not TL.swapping(), 'swap ends after SWAP_MAX_S whatever is left'
-    print('  %s zoom swap: %d tiles in one wakeup, ends when decoded or after 3 s' % (name, len(vis)))
+    assert not TL.swapping(), 'swap ends once the screen is loaded'
+    clock(10.9)
+    assert TL.zoomMsg() == z2, 'ZOOM text still up at 0.9 s'
+    clock(11.1)
+    assert TL.zoomMsg() is None, 'ZOOM text gone after 1 s'
+    print('  %s zoom swap: %d tiles in one call, ZOOM text for 1 s' % (name, len(vis)))
     shutil.rmtree(sd)
 
     # 6. Lua cost per paint (want + get of every visible tile) and per filling wakeup
