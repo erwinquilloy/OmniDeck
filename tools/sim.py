@@ -1247,6 +1247,17 @@ wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
 assert widget.page == 4, 'summary joins the cycle with "Flight stats page" On'
 widget.statsPage = 0
 
+# RTN turns the page back, ENTER on (Marcin, X18 2026-12-12)
+widget.page = 2
+wt['event'](widget, consts['EVT_KEY'], consts['KEY_RTN_BREAK'], 0, 0)
+assert widget.page == 1, 'RTN from the map: main page, not %s' % widget.page
+wt['event'](widget, consts['EVT_KEY'], consts['KEY_RTN_BREAK'], 0, 0)
+last = widget.page
+assert last != 1, 'RTN from the main page: the last page of the cycle'
+wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
+assert widget.page == 1, 'ENTER from the last page (%s): main page, not %s' % (last, widget.page)
+print('RTN previous page OK (main <- map, main -> %s)' % last)
+
 st['armed'] = True                        # arming closes it, back to the main page
 for _ in range(5): step(0.2)
 assert widget.page == 1, 're-arm closes the summary to main, page %s' % widget.page
