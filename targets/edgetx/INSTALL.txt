@@ -6,6 +6,13 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN THE NEXT BUILD (after 1.1.0h)
+- Your params.txt is never replaced by an update any more. The zips now carry params_starter.txt
+  (the short lists, rows off) instead of params.txt; the first time Params page = User finds no
+  params.txt, OmniDeck makes it from params_starter.txt. An update replaces only the starter.
+  Already have a params.txt? Nothing to do: it stays as it is. (Updating from 1.1.0h or older:
+  the old zips' params.txt is still yours to keep - just don't copy an OLD zip over it.)
+
 WHAT'S NEW IN 1.1.0h (test build, after 1.0.1)
 - Home-centred map with tiles: the auto zoom uses the whole map. It zooms out only when the
   aircraft nears the map's own edge (left/right against the map's width, up/down against its
@@ -309,8 +316,9 @@ WHAT'S NEW IN 0.4.0
   - Armed: view only. Setting "ArduPilot params: edit in flight" = "Gains and trim" lets the PID, Q PID and the
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
-- params.txt: your own list (Params page = User; see above and the file's own notes).
-  UPDATING: copying the zip replaces your params.txt - keep a copy and put it back after copying.
+- params.txt: your own list (Params page = User; see above and the file's own notes). OmniDeck
+  makes it from params_starter.txt the first time Params page = User finds none; updates replace
+  params_starter.txt only, never params.txt.
 - Sensor check page: a "Params:" line (MAVlite frames sent / received / bad).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b)

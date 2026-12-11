@@ -1,5 +1,7 @@
 # OmniDeck PARAMS page: your own lists (Params page = User). The rows below are off (#): take
 # the # away from the ones you want. params_example.txt next to this file has every built-in list.
+# OmniDeck makes params.txt from params_starter.txt the first time Params page = User finds no
+# params.txt. Edit params.txt: updates replace params_starter.txt only, never params.txt.
 #
 # OmniDeck Setup > "Params page":
 #   Auto   the built-in lists (this file is not read)

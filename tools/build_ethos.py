@@ -61,11 +61,11 @@ def version(tree):
 def files():
     """(path in the zip, bytes) for everything in targets/ethos"""
     out = [(DST + 'main.lua', open(os.path.join(SRC, 'main.lua'), 'rb').read())]
-    # PARAMS page: params_example.txt (every built-in list) and params.txt to start from (its rows
-    # off), both from tools/gen_list_examples.py. The SD-card zip only: copying it over an older
-    # install replaces the pilot's own params.txt (INSTALL.txt says so); the Suite package leaves
-    # params.txt out, so a Suite update never touches it
-    for n in ('params_example.txt', 'params.txt'):
+    # PARAMS page: params_example.txt (every built-in list) and params_starter.txt (short lists, rows
+    # off), both from tools/gen_list_examples.py. params.txt itself is never shipped: the widget
+    # makes it from params_starter.txt the first time Params page = User finds none, so neither the
+    # SD-card zip nor a Suite update can replace the pilot's own list
+    for n in ('params_example.txt', 'params_starter.txt'):
         out.append((DST + n, open(os.path.join(SRC, n), 'rb').read()))
     for sub in CODE + ('tones', 'logos'):
         base = os.path.join(SRC, sub)
@@ -97,7 +97,7 @@ def audio_files(folder=None, older_zip=None):
 
 SUITE_TOP = 'omnideck/'   # the one folder at the root of the Suite zip
 SUITE_KEY = 'com.github.erwinquilloy.omnideck'   # stable across releases (the Suite matches updates by it)
-SUITE_FILES = ['main.lua', 'params_example.txt', 'x18/**', 'x20/**', 'tones/**', 'logos/**', 'audio/**']
+SUITE_FILES = ['main.lua', 'params_example.txt', 'params_starter.txt', 'x18/**', 'x20/**', 'tones/**', 'logos/**', 'audio/**']
 
 
 def build_suite(sd_zip, out_zip, suite_version=None, audio=None, audio_from=None):
@@ -109,7 +109,7 @@ def build_suite(sd_zip, out_zip, suite_version=None, audio=None, audio_from=None
     manifest = {'manifestVersion': 1, 'name': 'OmniDeck', 'key': SUITE_KEY, 'version': ver,
                 'introduction': 'Telemetry display for ArduPilot, INAV and Betaflight (OmniDeck %s)' % version('x20'),
                 'folder': SUITE_TOP.rstrip('/'), 'files': [SUITE_TOP + p for p in SUITE_FILES]}
-    covered = re.compile(r'^(main\.lua|params_example\.txt|(x18|x20|tones|logos|audio)/.+)$')
+    covered = re.compile(r'^(main\.lua|params_example\.txt|params_starter\.txt|(x18|x20|tones|logos|audio)/.+)$')
     with zipfile.ZipFile(sd_zip) as src, zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('ethos_lua_manifest.json', json.dumps(manifest, indent=2, ensure_ascii=False).encode('utf-8'))
         n = 0
@@ -118,7 +118,7 @@ def build_suite(sd_zip, out_zip, suite_version=None, audio=None, audio_from=None
                 continue                      # INSTALL.txt stays in the SD-card zip only
             rel = name[len(DST):]
             if rel == 'params.txt':
-                continue                      # the pilot's own file: a Suite update leaves it alone
+                continue                      # the pilot's own file (never in the SD-card zip either)
             if not name.endswith('/'):
                 assert covered.match(rel), 'not listed in the Suite manifest: ' + rel
             z.writestr(SUITE_TOP + rel, b'' if name.endswith('/') else src.read(name))
@@ -162,6 +162,8 @@ def build(out_zip, audio=None, audio_from=None, install=None):
         os.remove(out_zip)
         sys.exit('not WAV files (%d), package removed: %s' % (len(blank), ', '.join(blank[:8])))
     assert all('\\' not in n for n in names)
+    assert DST + 'params.txt' not in names, 'params.txt must never be in a package'
+    assert DST + 'params_starter.txt' in names, 'params_starter.txt missing'
     packs = sorted({n.split('/')[3] for n in names if n.startswith(DST + 'audio/') and n.count('/') >= 4})
     print('%s: %d files | x18 %s | x20 %s | voice packs: %s' % (
         out_zip, len(names), version('x18'), version('x20'), ', '.join(packs) or 'none'))

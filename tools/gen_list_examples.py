@@ -2,9 +2,11 @@
 """The PARAMS page's example files, the same on every target:
  - params_example.txt: every built-in list in the pilot's format (params.lua P.UL), one @ part per
    flight controller / vehicle, to copy rows from
- - params.txt: the file a first install starts with: short lists of what people change at the field
-   (hand-written in tools/list_samples/), their rows off (#). With Params page = User a vehicle's
-   part of params.txt is its whole list; Auto shows the built-in lists and doesn't read the file.
+ - params_starter.txt: what params.txt starts as: short lists of what people change at the field
+   (hand-written in tools/list_samples/), their rows off (#). The widget copies it to params.txt the
+   first time Params page = User finds none; no package ships params.txt itself, so an update never
+   replaces the pilot's own list. With Params page = User a vehicle's part of params.txt is its whole
+   list; Auto shows the built-in lists and doesn't read the file.
 
     python tools/gen_list_examples.py
 
@@ -62,6 +64,8 @@ EXAMPLE_HEAD = """# OmniDeck PARAMS page: every built-in list, as it ships (an e
 
 START_HEAD = """# OmniDeck PARAMS page: your own lists (Params page = User). The rows below are off (#): take
 # the # away from the ones you want. params_example.txt next to this file has every built-in list.
+# OmniDeck makes params.txt from params_starter.txt the first time Params page = User finds no
+# params.txt. Edit params.txt: updates replace params_starter.txt only, never params.txt.
 """ + RULES
 
 
@@ -119,8 +123,8 @@ def main():
         p = os.path.join(HERE, 'list_samples', sec + '.txt')
         body = [l for l in open(p, encoding='utf-8').read().strip('\n').splitlines() if not l.startswith('#')]
         st += ['', '# ' + '=' * 94, '# ' + what, '@' + sec] + [off(l) for l in body]
-    write('params.txt', '\n'.join(st) + '\n')
-    print('params.txt (starter): %d lines' % len(st))
+    write('params_starter.txt', '\n'.join(st) + '\n')
+    print('params_starter.txt: %d lines' % len(st))
 
 
 if __name__ == '__main__':

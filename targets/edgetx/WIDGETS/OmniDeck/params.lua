@@ -1757,6 +1757,22 @@ function P.UL.read(path)
   pcall(f.close, f)
   return table.concat(parts, "\n")
 end
+-- No params.txt yet: params_starter.txt (shipped, its rows off) is copied to params.txt once and
+-- read as the list. No zip or Suite package carries params.txt itself, so an update replaces only
+-- the starter and never the pilot's own list. Runs from service() (wakeup), never from paint: a
+-- file written there could stall Ethos past its per-update limit.
+function P.UL.starter()
+  local dir = P.UL.dir or ""
+  local text = P.UL.read(dir .. "params_starter.txt")
+  if not text then return nil end
+  local f = io.open(dir .. "params.txt", "w")
+  if f then
+    pcall(f.write, f, text .. "\n")
+    pcall(f.close, f)
+  end
+  P.UL.made = f ~= nil                       -- params.txt was made from the starter this run
+  return text
+end
 -- params.txt split into its @ parts (P.UL.S.parts[name] = { lines, nums: their line numbers in the
 -- file }), 20 lines per call: EdgeTX's per-update Lua limit (a 467-line file in one update was
 -- 95 % of it). Rows before any @ line are the plane's; comment and blank lines are not kept. true
@@ -1766,7 +1782,7 @@ function P.UL.split()
   local S = P.UL.S
   if S and S.done then return true end
   if not S then
-    S = { text = P.UL.read(P.UL.dir .. "params.txt"), pos = 1, i = 0, cur = "plane", parts = {} }
+    S = { text = P.UL.read(P.UL.dir .. "params.txt") or P.UL.starter(), pos = 1, i = 0, cur = "plane", parts = {} }
     S.done = S.text == nil
     P.UL.S = S
     return S.done                                -- reading the file was this call's work

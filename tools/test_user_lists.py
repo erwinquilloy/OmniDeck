@@ -38,7 +38,7 @@ def check(what, cond):
 PEAK = {'n': 0}
 
 
-def env(fc, files, mode=2, frame=1, extra=None, ptxt=None):
+def env(fc, files, mode=2, frame=1, extra=None, ptxt=None, starter=None):
     """a fresh params.lua on S.Port to a fake flight controller; files: {'ap_plane.txt': text, ...} in lists/"""
     L = (lupa.lua54 if LUA54 else lupa.lua52).LuaRuntime(unpack_returned_tuples=True)
     G = L.globals()
@@ -82,6 +82,7 @@ def env(fc, files, mode=2, frame=1, extra=None, ptxt=None):
                 sec = n[:-4][3:] if n.startswith('ap_') else n[:-4]
                 ptxt += '\n@%s\n%s' % (sec, text)
     if ptxt is not None: open(os.path.join(d, 'params.txt'), 'w', encoding='utf-8').write(ptxt)
+    if starter is not None: open(os.path.join(d, 'params_starter.txt'), 'w', encoding='utf-8').write(starter)
     P = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
     lst = lambda f: L.execute(open(os.path.join(DIR, f), encoding='utf-8').read())
     LOADED = []
@@ -101,7 +102,7 @@ def env(fc, files, mode=2, frame=1, extra=None, ptxt=None):
             n = CNT(P.wakeup, S)
             PEAK['n'] = max(PEAK['n'], n)
     E = type('E', (), {})()
-    E.L, E.P, E.S, E.dev, E.run, E.st, E.loaded = L, P, S, dev, run, st, LOADED
+    E.L, E.P, E.S, E.dev, E.run, E.st, E.loaded, E.dir = L, P, S, dev, run, st, LOADED, d
     def rows():
         l = P._list()
         return {l[i][2]: l[i] for i in range(1, len(l) + 1)}
@@ -342,13 +343,31 @@ E = env('ap', {}, frame=1, ptxt='@copter\nATC_ANGLE_MAX\n'); E.run(3)
 check('User, a plane with only an @copter part: the built-in plane list (%d rows), "%s"' % (len(E.names()), E.P.phase()),
       len(E.names()) == 77 and 'no @plane part' in E.P.phase())
 # the shipped starter params.txt (rows off): every vehicle keeps its built-in list
-ST = open(os.path.join(DIR, 'params.txt') if tgt == 'edgetx' else os.path.join(DIR, '..', 'params.txt'), encoding='utf-8').read()
+ST = open(os.path.join(DIR, 'params_starter.txt') if tgt == 'edgetx' else os.path.join(DIR, '..', 'params_starter.txt'), encoding='utf-8').read()
 _n = {}
 for nm, fc, frame, want in (('plane', 'ap', 1, 77), ('copter', 'ap', 2, 51), ('rover', 'ap', 10, 35), ('inav', 'inav', 1, 72)):
     E = env(fc, {}, frame=frame, ptxt=ST); E.run(8 if frame != 1 else 4)
     _n[nm] = (len(E.names()), E.P._list().user is None)
 check('the starter params.txt (rows off) in User: the built-in lists (%s)' % _n,
       _n == {'plane': (77, True), 'copter': (51, True), 'rover': (35, True), 'inav': (72, True)})
+
+# 9c no package ships params.txt: with none on the card, User makes it from params_starter.txt once
+# (Auto never does); a params.txt already there is never touched, whatever the starter says
+_pt = lambda E: os.path.join(E.dir, 'params.txt')
+E = env('ap', {}, frame=1, starter=ST, mode=1); E.run(3)
+check('Auto, no params.txt: none made', not os.path.exists(_pt(E)))
+E = env('ap', {}, frame=1, starter=ST); E.run(4)
+_made = open(_pt(E), encoding='utf-8').read() if os.path.exists(_pt(E)) else None
+check('User, no params.txt: made from params_starter.txt (%s), built-in plane list (%d rows)' % (_made is not None, len(E.names())),
+      _made is not None and _made.rstrip('\n') == ST.rstrip('\n') and E.P.UL.made and len(E.names()) == 77)
+E = env('ap', {}, frame=1, starter='@plane\nATC_ANGLE_MAX\n'); E.run(4)
+check('User, no params.txt, a starter with rows: its rows are the list (%s)' % E.names(), E.names() == ['ATC_ANGLE_MAX'])
+E = env('ap', {}, frame=1, ptxt='@plane\nRLL_RATE_P\n', starter=ST); E.run(4)
+check('User, params.txt there: kept as it is, its list shown (%s)' % E.names(),
+      open(_pt(E), encoding='utf-8').read() == '@plane\nRLL_RATE_P\n' and E.names() == ['RLL_RATE_P'] and not E.P.UL.made)
+E = env('ap', {}, frame=1); E.run(3)
+check('User, neither file: built-in list, nothing made (%d rows)' % len(E.names()),
+      len(E.names()) == 77 and not os.path.exists(_pt(E)))
 
 # 10 PX4's code is loaded only for a PX4 (Ethos: px4.lua; Lua memory on X18 and smaller radios)
 _l = []
