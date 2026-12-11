@@ -2222,6 +2222,16 @@ if not OTX:
         G.sportTelemetryPush = _push
         def _tpump(n=1, dt=0.05):
             for _ in range(n): _ap_pump(); step(dt)
+    # short RTN turns the page back, ENTER on (as on Ethos, 2026-12-12)
+    wd.page = 2
+    frame(G.EVT_VIRTUAL_EXIT)
+    assert wd.page == 1, ('RTN from the map: main page', wd.page)
+    frame(G.EVT_VIRTUAL_EXIT)
+    _last = wd.page
+    assert _last != 1, 'RTN from the main page: the last page of the cycle'
+    frame(G.EVT_VIRTUAL_ENTER)
+    assert wd.page == 1, ('ENTER from the last page: main page', wd.page)
+    print('RTN previous page OK (main <- map, main -> %s)' % _last)
     wd.toolsPage = 1
     for _ in range(10):
         frame(G.EVT_VIRTUAL_ENTER)

@@ -1855,6 +1855,11 @@ keyEvent = function(w, category, value)
     if value == KEY_ENTER_BREAK then
       nextPage(w)
       return true
+    elseif KEY_RTN_BREAK and value == KEY_RTN_BREAK then
+      -- short RTN: the page before, ENTER the page after (as on Ethos; long RTN still leaves full
+      -- screen). PARAMS and TOOLS keep their own RTN above (user 2026-12-05).
+      prevPage(w)
+      return true
     elseif w.page == PAGE_SUMMARY and (value == KEY_ROTARY_LEFT or value == KEY_ROTARY_RIGHT) then
       return true
     elseif value == KEY_ROTARY_LEFT then
