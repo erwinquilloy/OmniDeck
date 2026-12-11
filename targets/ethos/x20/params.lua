@@ -354,6 +354,7 @@ local function pushOne()
   if ok and r ~= false then
     table.remove(out, 1)
     P.stats.tx = P.stats.tx + 1
+    return true
   end
 end
 
@@ -933,6 +934,7 @@ local MSP2_PID = 0x2030   -- read only to make INAV apply EZ Tune
 local IN = { state = "off", variant = nil, ver = nil, meta = {}, profile = nil, plat = nil,
              dirty = false, storeReq = false, stored = nil, armed = nil, armedAt = nil, statusAt = -10 }
 P.inav = IN
+P.MSP_PUSH = 4   -- INAV over S.Port / F.Port: request frames pushed per update (see service)
 local mSeq, mLast = 0, nil  -- request sequence; the last request (repeated on a timeout)
 -- over CRSF the MSP goes one of two ways: "native" (CRSF MSP frames 0x7A / 0x7B: ELRS, Crossfire) or
 -- "bridge" (raw MSP frames inside mLRS bridge frames 0x81 / 0x82: mLRS with Tx Ser Port = cbridge and the
@@ -1646,6 +1648,9 @@ local shown = {}   -- rows on screen at the last paint
 local function slowness()
   if link == "MAVLINK" or (link == "MSP" and BR.path == "bridge") then return 2 end
   if link == "CRSF" or (link == "MSP" and mspViaNow == "CRSF") then return 1 end
+  -- INAV over S.Port / F.Port: a setting's answer is up to ~20 frames of 5 bytes (its choice
+  -- names), shared with the telemetry: asked again only once it had time to arrive
+  if link == "MSP" then return 1 end
   return 0
 end
 local QUIET_RETRY_S = 15   -- with no answer at all, try again this often (firmware just flashed)
@@ -2151,7 +2156,13 @@ local function service(s, pageOpen)
     end
   end
   if #out > 0 then
-    pushOne()
+    -- INAV over S.Port / F.Port: a request by name is up to 8 frames of 5 bytes, and one frame an
+    -- update made each setting take ~0.8 s before INAV even answered (tester, X20 + F.Port,
+    -- 2026-12-12: "deathly slow"). Up to MSP_PUSH frames an update, as long as the radio takes them
+    local n = (link == "MSP" and mspViaNow == "S.Port") and P.MSP_PUSH or 1
+    for _ = 1, n do
+      if not pushOne() or #out == 0 then break end
+    end
     if #out == 0 and pend then pend.at = now end
     return
   end
