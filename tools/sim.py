@@ -238,6 +238,10 @@ INAV_SET = {
     'nav_mc_hover_thr': _s(2, 1000, 2000, 1300), 'nav_land_maxalt_vspd': _s(2, 100, 2000, 200),
     'nav_land_minalt_vspd': _s(2, 50, 500, 50),
     'mixer_control_profile_linking': _s(0, 0, 1, 1, look=['OFF', 'ON']),   # a VTOL
+    'ez_enabled': _s(0, 0, 1, 1, look=['OFF', 'ON']), 'ez_filter_hz': _s(2, 20, 300, 110),
+    'ez_axis_ratio': _s(0, 25, 175, 110), 'ez_response': _s(0, 0, 200, 100), 'ez_damping': _s(0, 0, 200, 100),
+    'ez_stability': _s(0, 0, 200, 100), 'ez_aggressiveness': _s(0, 0, 200, 100), 'ez_rate': _s(0, 0, 200, 100),
+    'ez_expo': _s(0, 0, 200, 100), 'ez_snappiness': _s(0, 0, 100, 0),
     'platform_type': _s(0, 0, 5, [1, 0], 0x20, look=['MULTIROTOR', 'AIRPLANE', 'HELICOPTER', 'TRICOPTER', 'ROVER', 'BOAT']),
 }
 for _ax, _fw, _mc in (('roll', (5, 7, 0, 50), (40, 30, 23)), ('pitch', (5, 7, 0, 50), (40, 30, 23)), ('yaw', (6, 10, None, 60), (85, 45, None))):
@@ -2690,6 +2694,17 @@ if NATIVE:
         for _ in range(40): step(0.2)
         assert PRi.inav.plat == 'MULTIROTOR' and PRi.inav.profile == 1, ('platform / profile followed the switch', PRi.inav.plat, PRi.inav.profile)
         assert _v('mc_p_roll') == 40, ('hover P from profile 2', _v('mc_p_roll'))
+        # EZ TUNE (multirotor mode): the tab after MC PID, every row read (docs screenshot)
+        KEY('KEY_RTN_BREAK')
+        _igoto('ez_enabled')
+        for _ in range(120): step(0.2)
+        assert _v('ez_enabled') is not None and _v('ez_response') == 100, ('EZ TUNE read', _v('ez_enabled'), _v('ez_response'))
+        render('iparams_ez_%s.png' % tag, 6)
+        KEY('KEY_RTN_BREAK'); KEY('KEY_RTN_BREAK')
+        _igoto('mc_p_roll')
+        for _ in range(80): step(0.2)
+        KEY('KEY_ENTER_BREAK')
+        for _ in range(40): step(0.2)
         # armed, "Gains and trim": a hover gain changed in flight is set now, stored after the disarm
         widget.flightEdit = 1
         INAV_ARMED[0] = True; st['armed'] = True

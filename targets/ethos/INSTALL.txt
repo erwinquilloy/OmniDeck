@@ -1,4 +1,4 @@
-OmniDeck 1.0.1 for FrSky Ethos radios (X20 family 800x480, X18 480x320)
+OmniDeck 1.1.0 for FrSky Ethos radios (X20 family 800x480, X18 480x320)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
@@ -6,57 +6,58 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
-WHAT'S NEW IN 1.1.0h (test build, after 1.0.1)
-- Home-centred map with tiles: the auto zoom uses the whole map. It zooms out only when the
-  aircraft nears the map's own edge (left/right against the map's width, up/down against its
-  height; before, a circle the size of the map's height), and zooms back in sooner on the
-  way home. The aircraft now sits much nearer the edge instead of close to home.
-
-WHAT'S NEW IN 1.1.0g (test build, after 1.0.1)
-- Same as 1.1.0f on Ethos (EdgeTX: map tiles load one tile ahead of the screen).
-
-WHAT'S NEW IN 1.1.0f (test build, after 1.0.1)
-- Map tiles zoom as in Yaapu: right after a zoom change the whole screen of tiles is loaded and
-  drawn at once (one longer frame), with "ZOOM n" over the map for a second.
-
-WHAT'S NEW IN 1.1.0e (test build, after 1.0.1)
-- Ethos map tiles: after a zoom change the map shows "ZOOM n" for a moment and then the
-  whole map at once, instead of filling in a few tiles at a time.
-
-WHAT'S NEW IN 1.1.0d (test build, after 1.0.1)
-- ELRS MAVLink mode is recognised: the ELRS module converts the telemetry, and parameters
-  and tools can't pass that way. PARAMS and TOOLS say so at once (use ELRS normal mode or
-  mLRS) and the sensor check shows "AP/PX4 (ELRS MAVLink mode)". PX4 shows its mode as
-  Manual / Stabilized there: ELRS drops PX4's mode.
-
-WHAT'S NEW IN 1.1.0c (test build, after 1.0.1)
-- Voice: ArduPilot warnings are spoken: VTOL thrust loss, crash detected, critical battery,
-  vibration compensation on, landing complete, fence breached and fence breach cleared, and
-  ArduPlane Stratos's VTOL motor check ("VTOL motor failed. Back to fixed wing").
-- Voice: more flight modes: INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and
-  Steering.
-- New voice packs: Ava (US), Liam (Canada), Ryan (UK). The new call-outs need the voice packs
-  from 2026-12-10 or later (download the voice zip again); an older pack stays silent for them.
-(and everything in 1.1.0b:)
+WHAT'S NEW IN 1.1.0 (after 1.0.1)
+- STOCK ArduPilot 4.7 or later over ELRS / Crossfire, no Stratos firmware: copy
+  APM/scripts/omnideck_params.lua (OmniDeck_ArduPilot_script.zip) to the flight controller's SD
+  card, set SCR_ENABLE = 1 and reboot. The flight controller's messages then show
+  "OmniDeck params: CRSF mailbox NN". Needs a flight controller with 2 MB flash (H7 / F7): 1 MB
+  F405 boards can't run it. ELRS in normal mode (not MAVLink). Stratos doesn't need the script.
+  Through it, over ELRS / Crossfire:
+  - PARAMS page: read and save (about 0.2 s a parameter).
+  - TOOLS page: Baro/ASPD, Compass N and Reboot (disarmed). Level, Accel and Gyro still need
+    Stratos or mLRS cbridge (ArduPilot can't run them from a script; they say "not in this firmware").
+  - ArduPilot mission download (the mission on the map, checked every 60 s) and the mission
+    editor's Send (disarmed).
+  ArduPilot stops its telemetry for 5 s after each parameter answer while disarmed: the values on
+  the screen may stand still for those seconds, but the edges no longer flash red.
 - PARAMS, Betaflight: a SLIDERS tab (first), the Configurator's tuning sliders: PID sliders
   on / off, master multiplier, P & I, D, FF, dynamic damping, I, pitch:roll, gyro and D-term filter
   sliders. A save sends all sliders and Betaflight works out the PIDs and filters again; the other
   tabs are read again. While the PID sliders are on, a PID changed by hand is overwritten at the
   next slider save.
 - PARAMS, INAV: an EZ TUNE tab after MC PID (multirotor). A change is applied at once and the
-  hover PIDs are read again.
-- Your own lists (params.txt): setting names up to 40 characters.
-- PX4 over ExpressLRS / Crossfire: OmniDeck now knows a PX4 from its own CRSF mode names. The top
-  bar no longer says ARMED from the start: PX4 sends no armed state over CRSF, so none is shown
-  (and no flight summary, armed / battery call-outs). PX4 itself sends "Auto" for Hold, Takeoff,
-  Land, Follow Me, Precision Land and Descend, and "Unknown" for Position Slow, Orbit and VTOL
-  Takeoff: shown and spoken as sent. PARAMS says it needs mLRS cbridge; TOOLS: no tools for PX4.
-- PARAMS with PX4 over mLRS: the page no longer flashes "The flight controller doesn't answer"
-  while the mLRS bridge is still waking up.
+  hover PIDs are read again. Hidden on a plane; on a VTOL it can be changed in multirotor mode.
+- Your params.txt is never replaced by an update. The zips carry params_starter.txt (the short
+  lists, rows off) instead of params.txt; the first time Params page = User finds no params.txt,
+  OmniDeck makes it from params_starter.txt. Already have a params.txt? It stays as it is (just
+  don't copy a zip older than 1.1.0 over it). Setting names in it can be up to 40 characters.
+- Voice: ArduPilot warnings are spoken: VTOL thrust loss, crash detected, critical battery,
+  vibration compensation on, landing complete, fence breached and fence breach cleared, and
+  ArduPlane Stratos's VTOL motor check ("VTOL motor failed. Back to fixed wing").
+- Voice: more flight modes: INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and
+  Steering.
+- New voices: Ava (US), Liam (Canada), Ryan (UK).
+- Voice packs are a separate download now (OmniDeck_Voice_Ethos.zip, and one zip per extra voice). Extract
+  them at the ROOT of the card once: OmniDeck updates leave the audio folder alone. The voices you
+  have keep working, but the new call-outs need the 1.1.0 voice packs (an older pack stays silent
+  for them).
+  The Ethos Suite package still has Aria and Guy built in.
+- Map tiles zoom as in Yaapu: right after a zoom change the whole screen of tiles is loaded and
+  drawn at once (one longer frame), with "ZOOM n" over the map for a second.
+- Home-centred map with tiles: the auto zoom uses the whole map. It zooms out only when the
+  aircraft nears the map's own edge, and zooms back in sooner on the way home.
+- ELRS MAVLink mode is recognised: the ELRS module converts the telemetry, and parameters and
+  tools can't pass that way. PARAMS and TOOLS say so at once (use ELRS normal mode or mLRS) and
+  the sensor check shows "AP/PX4 (ELRS MAVLink mode)".
+- PX4 over ExpressLRS / Crossfire: OmniDeck knows a PX4 from its own CRSF mode names. The top bar
+  no longer says ARMED from the start: PX4 sends no armed state over CRSF, so none is shown (and
+  no flight summary, armed / battery call-outs). PX4 itself sends "Auto" for Hold, Takeoff, Land,
+  Follow Me, Precision Land and Descend, and "Unknown" for Position Slow, Orbit and VTOL Takeoff:
+  shown and spoken as sent. PARAMS says it needs mLRS cbridge; TOOLS: no tools for PX4.
+- PARAMS with PX4 over mLRS: no "The flight controller doesn't answer" flash while the mLRS
+  bridge is still waking up.
 - PX4 plane: Position and Hold keep those names (as QGroundControl shows them).
-- Voice packs are a separate download now (OmniDeck_Voice_Ethos.zip). Extract it at the ROOT of the card once:
-  OmniDeck updates leave the audio folder alone. The voices you have keep working. The Ethos Suite
-  package still has the voices built in.
+- The OmniDeck version shows on the first line of the widget settings.
 
 WHAT'S NEW IN 1.0.1 (after 1.0.0)
 - Messages: a repeating set of messages now groups too. ArduPilot repeats its
@@ -314,8 +315,9 @@ WHAT'S NEW IN 0.4.0
   - Armed: view only. Setting "ArduPilot params: edit in flight" = "Gains and trim" lets the PID, Q PID and the
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
-- params.txt: your own list (Params page = User; see above and the file's own notes).
-  UPDATING: copying the zip replaces your params.txt - keep a copy and put it back after copying.
+- params.txt: your own list (Params page = User; see above and the file's own notes). OmniDeck
+  makes it from params_starter.txt the first time Params page = User finds none; updates replace
+  params_starter.txt only, never params.txt.
 - Sensor check page: a "Params:" line (MAVlite frames sent / received / bad).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b; X20 family and X18-size screens)
@@ -636,15 +638,15 @@ controller's failsafes as your safety net. Do not rely on it, or on its voice ca
 
 INSTALL
 Two packages, the same OmniDeck: pick one.
-  OmniDeck_Ethos_Suite_0.4.1.zip   install with Ethos Suite (A)
-  OmniDeck_Ethos_0.4.1.zip         copy by hand (B)
+  OmniDeck_Ethos_Suite_1.1.0.zip   install with Ethos Suite (A)
+  OmniDeck_Ethos_1.1.0.zip         copy by hand (B)
 Both put OmniDeck in scripts/omnideck/. On radios with built-in storage (X18, X20 Pro/R/RS)
 that is the internal drive unless the radio uses an SD card; wherever these steps say "card",
 read the drive that holds the scripts folder.
 
 A. With Ethos Suite
 1. Connect the radio to the PC by USB and start Ethos Suite.
-2. Lua Library > Install from local .zip > pick OmniDeck_Ethos_Suite_0.4.1.zip.
+2. Lua Library > Install from local .zip > pick OmniDeck_Ethos_Suite_1.1.0.zip.
    The Suite installs to scripts/omnideck/ on the radio's storage.
 3. If scripts/omnideck/missions/ is not there afterwards, make it for ArduPilot .waypoints
    files. The logs folder appears with the first flight log.
@@ -673,8 +675,7 @@ MAP TILES are not in either package. Put them on the same drive as scripts/omnid
 UPDATING: install the newer Suite zip, or copy the new scripts folder over the old one (your
 voices in scripts/omnideck/audio/ stay: the SD-card zip has none to replace them). Either
 way, then delete any .luac files in scripts/omnideck/, x18/ and x20/ (old compiled copies).
-Copying the scripts folder replaces your params.txt: keep a copy and put it back (the Suite
-zip leaves params.txt alone).
+Your params.txt stays either way: no package carries it (they carry params_starter.txt).
    From test 41 or earlier: in scripts/omnideck/ also delete the old .lua and .luac files
    (audio.lua, hud.lua, map.lua, mission.lua, mspclient.lua, summary.lua, telem.lua, tiles.lua,
    ui.lua) but keep main.lua (the new one replaces it) and the folders.
@@ -685,6 +686,8 @@ TELEMETRY SETUP
 ArduPilot (FrSky passthrough, the same data Yaapu uses):
   CRSF/ELRS/TBS Crossfire: set RC_OPTIONS bit 8 (CRSF passthrough). With ELRS keep packet rate x
               telemetry ratio above about 30 telemetry frames per second.
+              PARAMS, TOOLS and missions over ELRS / Crossfire: ArduPlane Stratos, or stock
+              ArduPilot 4.7+ with omnideck_params.lua in APM/scripts (SCR_ENABLE = 1).
   S.Port (R9 etc.): SERIALn_PROTOCOL 10      F.Port: SERIALn_PROTOCOL 23
   mLRS:       set the Tx module to send CRSF passthrough to the radio.
 INAV / Betaflight: nothing to set on the aircraft beyond normal telemetry. Discover the sensors
