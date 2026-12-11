@@ -21,9 +21,9 @@ WHAT'S NEW IN 1.1.0i (test build, after 1.0.1)
   The script also does, over ELRS / Crossfire:
   - TOOLS page: Baro/ASPD, Compass N and Reboot (disarmed). Level, Accel and Gyro still need
     Stratos or mLRS cbridge (ArduPilot can't run them from a script; they say "not in this firmware").
-  - ArduPilot mission download (the mission on the map). The mission editor's Send still needs
-    Stratos or mLRS cbridge ("Send needs Stratos or mLRS cbridge").
-- The screen edges no longer flash red on the PARAMS page over ELRS with the script: ArduPilot
+  - ArduPilot mission download (the mission on the map, checked every 60 s) and the mission
+    editor's Send (disarmed).
+- The screen edges no longer flash red over ELRS with the script (PARAMS page, mission): ArduPilot
   stops its telemetry for 5 s after each parameter answer while disarmed, which looked like a
   lost link. The values on the screen may stand still for those seconds; the link is fine.
 

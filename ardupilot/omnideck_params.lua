@@ -2,7 +2,8 @@
   OmniDeck parameters over CRSF (ELRS / Crossfire normal mode) on stock ArduPilot 4.7+.
 
   Lets OmniDeck's PARAMS page read and change parameters, its TOOLS page zero the baro / airspeed,
-  calibrate the compass with the nose north and reboot, and its map download the mission over ELRS / Crossfire on ArduPilot without the Stratos firmware. Copy this file to the SD card's APM/scripts/, set SCR_ENABLE 1 and
+  calibrate the compass with the nose north and reboot, and its map download and its mission
+  editor send the mission over ELRS / Crossfire on ArduPilot without the Stratos firmware. Copy this file to the SD card's APM/scripts/, set SCR_ENABLE 1 and
   reboot: the Messages tab then shows "OmniDeck params: CRSF mailbox NN".
 
   How: ArduPilot 4.7 lets a script own CRSF menu entries. This script makes one menu, "OmniDeck",
@@ -22,7 +23,12 @@
     MISSION_REQUEST_LIST (43)                     -> MISSION_COUNT (44): count u16, stamp u32
     MISSION_REQUEST_INT (51): seq u16             -> MISSION_ITEM_INT (73): seq u16, command u16,
       frame u8, x i32, y i32, z, param1, param3, param2 (float32), or MISSION_ACK (47): seq u16,
-      13 (invalid sequence). Read only.
+      13 (invalid sequence).
+    MISSION_CLEAR_ALL (45)                        -> MISSION_ACK (47): 0xFFFF, result
+    MISSION_ITEM_INT (73), the compact item above (25 bytes: no param2), seq 1..
+                                                  -> MISSION_ACK (47): seq, result
+      OmniDeck's mission editor: an item replaces item seq, or is added after the last one. Not
+      while armed (14). The radio reads the mission back afterwards to check it.
   The stamp tells the radio the mission changed: ArduPilot's last change time is not offered to
   scripts, so it is a checksum of the items, worked out a few items at a time in the background.
   A parameter that doesn't exist: "Param read failed (NAME)" in the messages, as ArduPilot's
@@ -126,10 +132,37 @@ local function missionCount()
   return string.char(6, 44) .. string.pack("<HI4", n, MS.stamp)
 end
 
+local MISSION_ACCEPTED, MISSION_ERROR, MISSION_INVALID_SEQUENCE, MISSION_DENIED = 0, 1, 13, 14
+local function missionAck(seq, res)
+  return string.char(3, 47) .. string.pack("<HB", seq, res)
+end
+
+local function missionClear()
+  if not mission then return missionAck(0xFFFF, MISSION_ERROR) end
+  if arming:is_armed() then return missionAck(0xFFFF, MISSION_DENIED) end
+  return missionAck(0xFFFF, mission:clear() and MISSION_ACCEPTED or MISSION_ERROR)
+end
+
+local function missionWrite(pl)
+  local seq, cmd, frame, x, y, z, p1, p3 = string.unpack("<HHBiifff", pl)
+  local p2 = #pl >= 29 and string.unpack("<f", pl, 26) or 0
+  if not mission then return missionAck(seq, MISSION_ERROR) end
+  if arming:is_armed() then return missionAck(seq, MISSION_DENIED) end
+  local n = mission:num_commands()
+  if seq == 0 or seq > math.max(n, 1) then return missionAck(seq, MISSION_INVALID_SEQUENCE) end
+  if not (finite(z) and finite(p1) and finite(p2) and finite(p3)) then return missionAck(seq, MISSION_ERROR) end
+  local it = mavlink_mission_item_int_t()
+  it:seq(seq) it:command(cmd) it:frame(frame) it:x(x) it:y(y) it:z(z)
+  it:param1(p1) it:param2(p2) it:param3(p3) it:param4(0)
+  -- after a clear the mission is empty: home first (set_item 0 writes it), as a GCS upload has
+  if n == 0 and not mission:set_item(0, it) then return missionAck(seq, MISSION_ERROR) end
+  return missionAck(seq, mission:set_item(seq, it) and MISSION_ACCEPTED or MISSION_ERROR)
+end
+
 local function missionItem(pl)
   local seq = string.unpack("<H", pl)
   local it = mission and seq < mission:num_commands() and mission:get_item(seq)
-  if not it then return string.char(3, 47) .. string.pack("<HB", seq, 13) end
+  if not it then return missionAck(seq, MISSION_INVALID_SEQUENCE) end
   local b = string.pack("<HHBiiffff", seq, it:command(), it:frame(), it:x(), it:y(),
                         it:z(), it:param1(), it:param3(), it:param2())
   return string.char(#b, 73) .. b
@@ -166,6 +199,10 @@ local function mavlite(req)
     return missionCount()
   elseif msgid == 51 and len >= 2 then
     return missionItem(pl)
+  elseif msgid == 45 then
+    return missionClear()
+  elseif msgid == 73 and len >= 25 then
+    return missionWrite(pl)
   end
   return NONE
 end

@@ -682,6 +682,8 @@ class MailboxFC:
             g.py_cmd = self.command
             g.py_mn = lambda: len(self.mission)
             g.py_mi = lambda i: self.mission[i] if 0 <= i < len(self.mission) else None
+            g.py_mclear = self.mclear
+            g.py_mset = self.mset
             R.execute(b"""
               crsf = { add_menu = function(self, name) return { add_parameter = function(self, d)
                          return { id = function() return 21 end } end } end,
@@ -701,10 +703,35 @@ class MailboxFC:
                                      x = function() return x end, y = function() return y end, z = function() return z end,
                                      param1 = function() return p1 end, param2 = function() return p2 end,
                                      param3 = function() return p3 end, param4 = function() return 0.0 end }
-                          end }
+                          end,
+                          clear = function(self) return py_mclear() end,
+                          set_item = function(self, i, it)
+                            assert(math.type(it._x) == "integer" and math.type(it._y) == "integer")
+                            return py_mset(i, it._command, it._frame, it._x, it._y, it._z, it._p1, it._p2, it._p3) end }
+              -- ArduPilot's mavlink_mission_item_int_t userdata: field(v) sets, field() reads
+              function mavlink_mission_item_int_t()
+                local o = {}
+                for _, k in ipairs({ "seq", "command", "frame", "x", "y", "z", "param1", "param2", "param3", "param4" }) do
+                  local key = (k:sub(1, 5) == "param") and ("_p" .. k:sub(6)) or ("_" .. k)
+                  o[k] = function(self, v) if v == nil then return self[key] end self[key] = v end
+                end
+                return o
+              end
               function millis() local t = py_ms() return { toint = function() return t end } end
             """)
             self.update = R.execute(open(SCRIPT, 'rb').read())[0]   # (update, delay)
+    def mclear(self):
+        if self.armed: return False
+        self.mission = []; return True
+    def mset(self, i, c, f, x, y, z, p1, p2, p3):
+        i = int(i); it = (int(c), int(f), int(x), int(y), float(z), float(p1), float(p2), float(p3))
+        if i > len(self.mission): return False
+        if i == 0:
+            if not self.mission: self.mission.append((16, 0, -353600000, 1491600000, 0.0, 0.0, 0.0, 0.0))
+            return True
+        if i == len(self.mission): self.mission.append(it)
+        else: self.mission[i] = it
+        return True
     def command(self, cmd, *p):
         self.cmds.append((int(cmd),) + tuple(p))
         return self.cmd_res
@@ -838,11 +865,25 @@ check('mailbox mission: positions, altitude, loiter radius, speed', _l is not No
 _n0 = len(_got); runm(25)
 check('mailbox mission: unchanged -> not downloaded again', len(_got) == _n0)
 mb.mission[2] = (16, 3, -353620000, 1491620000, 65.0, 0.0, 0.0, 0.0)   # same count, one altitude changed
-runm(25)
-check('mailbox mission: an item changed (same count) -> downloaded again (stamp = checksum)',
+runm(65)
+check('mailbox mission: an item changed (same count) -> downloaded again within 60 s (stamp = checksum)',
       len(_got) > _n0 and _got[-1] and _got[-1][1]['alt'] == 65.0)
-Pm.missionSend(L.table_from([L.table_from({'cmd': 16, 'frame': 3, 'lat': -35.37, 'lon': 149.17, 'alt': 50})])); runm(3)
-check('mailbox mission: Send says it needs Stratos or mLRS (%s)' % Pm.sendState.msg, Pm.sendState.state == 'failed' and 'Stratos' in Pm.sendState.msg)
+_snd = [{'cmd': 22, 'frame': 3, 'lat': -35.371, 'lon': 149.171, 'alt': 45}, {'cmd': 16, 'frame': 3, 'lat': -35.372, 'lon': 149.172, 'alt': 55},
+        {'cmd': 18, 'frame': 3, 'lat': -35.373, 'lon': 149.173, 'alt': 65, 'p1': 2, 'p3': 90}, {'cmd': 178, 'frame': 3, 'lat': 0, 'lon': 0, 'alt': 0, 'p1': 1, 'p2': 17}]
+Pm.missionSend(L.table_from([L.table_from(d) for d in _snd]))
+for _ in range(30):
+    runm(1)
+    if Pm.sendState.state in ('done', 'failed'): break
+check('mailbox mission: Send through the script, "Sent and verified" (%s)' % Pm.sendState.msg, Pm.sendState.msg == 'Sent and verified')
+check('mailbox mission: the FC holds home + the 4 sent items', len(mb.mission) == 5 and [m[0] for m in mb.mission[1:]] == [22, 16, 18, 178]
+      and mb.mission[3][4] == 65.0 and mb.mission[3][7] == 90.0 and mb.mission[4][6] == 17.0)
+mb.armed = True
+Pm.missionSend(L.table_from([L.table_from(d) for d in _snd]))
+for _ in range(10):
+    runm(1)
+    if Pm.sendState.state in ('done', 'failed'): break
+check('mailbox mission: Send refused while armed, mission kept (%s)' % Pm.sendState.msg, 'armed' in Pm.sendState.msg and len(mb.mission) == 5)
+mb.armed = False
 check('mailbox: still no OSD parameter slot read', not mb.crash)
 Pm.missionOn = False
 

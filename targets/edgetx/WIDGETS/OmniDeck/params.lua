@@ -213,9 +213,9 @@ end
 ]]
 P.MB = { state = nil, box = nil, lite = false, at = -100, q = nil, id = nil, chunk = 0, buf = nil, tries = 0,
              folder = nil, foundAt = nil }
--- what the script answers: parameters, the TOOLS page's commands, the mission download (not the
--- mission editor's send)
-P.MB.VIA = { [20] = true, [23] = true, [76] = true, [43] = true, [51] = true }
+-- what the script answers: parameters, the TOOLS page's commands, the mission download and the
+-- mission editor's send (clear + items, as Stratos)
+P.MB.VIA = { [20] = true, [23] = true, [76] = true, [43] = true, [51] = true, [45] = true, [73] = true }
 function P.MB.reset()
   P.MB.state, P.MB.box, P.MB.lite, P.MB.at, P.MB.q, P.MB.id, P.MB.folder, P.MB.foundAt = nil, nil, false, -100, nil, nil, nil, nil
   P.MB.sentAt = nil
@@ -1806,11 +1806,6 @@ local function missionNext(s, now)
     return true
   end
   if SND.state == "write" and link == "MAVLINK" then return false end   -- waiting for the aircraft's requests
-  if SND.state == "clear" and P.MB.box and not P.MB.lite then
-    -- the OmniDeck script on stock ArduPilot downloads only
-    SND.state, SND.msg = "failed", "Send needs Stratos or mLRS cbridge"
-    return false
-  end
   if SND.state == "clear" then
     pend = { m = "clear", tries = 0 }
     send(MISSION_CLEAR_ALL, {})
@@ -1831,7 +1826,9 @@ local function missionNext(s, now)
   -- the count again every 10 s while disarmed (a GCS may have uploaded a new mission); in flight
   -- only until there is a first mission
   if now >= MS.checkAt and (not s.armed or MS.count == nil) then
-    MS.checkAt = now + MISSION_RECHECK_S
+    -- through the OmniDeck script's mailbox every 60 s: each answer pauses ArduPilot's telemetry
+    -- for 5 s while disarmed (the screen would stand still half the time at 10 s)
+    MS.checkAt = now + ((P.MB.box and not P.MB.lite) and 60 or MISSION_RECHECK_S)
     pend = { m = "count", tries = 0 }
     send(MISSION_REQUEST_LIST, {})
     return true
