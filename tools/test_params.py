@@ -649,5 +649,143 @@ check('ELRS normal mode: not blocked by it (%s)' % why(Sm), why(Sm) != 'Paramete
 Sm.elrsMav, Sm.link = True, 'S.Port'
 check('S.Port: not blocked by it (%s)' % why(Sm), why(Sm) != 'Parameters need another link')
 
+
+# 11 CRSF mailbox: stock ArduPilot 4.7+ over ELRS with the OmniDeck script (ardupilot/omnideck_params.lua,
+# run here in Lua 5.4 behind stubs of ArduPilot's scripting API). The fake flight controller has
+# ArduPilot 4.7's CRSF menu: root 0 lists 1 ("Parameters", the OSD slots 2-19) and the script's
+# folder 20 "OmniDeck" with the mailbox 21; without the script the root lists the slots 2-19
+# themselves. Reading a slot is recorded as a CRASH (4.7.x null _param). Entries come in chunks.
+SCRIPT = os.path.join(HERE, '..', 'ardupilot', 'omnideck_params.lua')
+class MailboxFC:
+    CH = 6   # bytes per chunk (ArduPilot: 55), small to test the chunks
+    def __init__(self, ap, script=True, lite=False):
+        self.ap, self.script, self.lite = ap, script, lite
+        self.out, self.frames, self.crash, self.events, self.ms = [], [], [], [], 0
+        self.update = None
+        if script:
+            R = lupa.lua54.LuaRuntime(unpack_returned_tuples=True, encoding=None)
+            g = R.globals()
+            g.py_event = lambda: (self.events.pop(0) + (2,)) if self.events else (0, b'', 0)
+            g.py_resp = lambda s: self.resp(bytes(s))
+            g.py_text = lambda s: self.ap.texts.append(bytes(s).decode())
+            g.py_get = lambda n: self.ap.p.get(bytes(n).decode())
+            g.py_set = self.set
+            g.py_ms = lambda: self.ms
+            R.execute(b"""
+              crsf = { add_menu = function(self, name) return { add_parameter = function(self, d)
+                         return { id = function() return 21 end } end } end,
+                       get_menu_event = function(self, mask) return py_event() end,
+                       send_write_response = function(self, s) py_resp(s) return true end }
+              param = { get = function(self, n) return py_get(n) end, set_and_save = function(self, n, v) return py_set(n, v) end }
+              gcs = { send_text = function(self, sev, s) py_text(s) end }
+              function millis() local t = py_ms() return { toint = function() return t end } end
+            """)
+            self.update = R.execute(open(SCRIPT, 'rb').read())[0]   # (update, delay)
+    def set(self, n, v):
+        n = bytes(n).decode()
+        if n not in self.ap.p: return False
+        self.ap.p[n] = struct.unpack('<f', struct.pack('<f', v))[0]; self.ap.sets += 1
+        return True
+    def resp(self, s):
+        self.out.append((0x2D, [0xEA, 0xC8, 21] + list(s)))
+    def entry(self, i):
+        def folder(parent, name, kids): return [parent, 11] + list(name.encode()) + [0] + kids + [0xFF]
+        if i == 0: return folder(0, 'root', [1, 20] if self.script else list(range(2, 20)))
+        if self.script and i == 1: return folder(0, 'Parameters', list(range(2, 20)))
+        if self.script and i == 20: return folder(0, 'OmniDeck', [21])
+        if self.script and i == 21: return [20, 10] + list(b'OD PARAMS') + [0, 0, 32]
+        return None
+    def push(self, cmd, data):
+        d = [int(data[i]) for i in range(1, len(data) + 1)]
+        cmd = int(cmd)
+        self.frames.append((cmd, d))
+        if cmd == 0x2C and d[:2] == [0xC8, 0xEA]:
+            i, chunk = d[2], d[3]
+            if 2 <= i <= 19: self.crash.append(i); return True
+            e = self.entry(i)
+            if e is None: return True
+            parts = [e[k:k + self.CH] for k in range(0, len(e), self.CH)]
+            if chunk < len(parts):
+                self.out.append((0x2B, [0xEA, 0xC8, i, len(parts) - 1 - chunk] + parts[chunk]))
+        elif cmd == 0x2D and d[:3] == [0xC8, 0xEA, 21] and self.script:
+            self.events.append((21, bytes(d[3:])))
+        elif cmd == 0x80 and d[:3] == [0xC8, 0xEA, 0xF4] and self.lite:
+            ln, mid, pl = d[3], d[4], bytes(d[5:5 + d[3]])
+            if mid == 20 and pl.decode() in self.ap.p:
+                name = pl.decode(); r = struct.pack('<f', self.ap.p[name]) + name.encode()
+                self.out.append((0x80, [0xF4, len(r), 22] + list(r)))
+        return True
+    def step(self, dt):
+        self.ms += int(dt * 1000)
+        if self.update: self.update()
+        while self.out:
+            c, d = self.out.pop(0)
+            if c == 0x80: T.onMavlite(L.table_from(d))
+            else: T.onCrsfParam(c, L.table_from(d))
+
+def mailbox_run(fc_, sec, pm=None):
+    global mfc
+    mfc = fc_
+    T.crsfPush = lambda c, d: mfc.push(c, d)
+    if pm is None:
+        pm = L.execute(open(os.path.join(DIR, 'params.lua'), encoding='utf-8').read())
+        pm.init(T, L.execute(open(os.path.join(DIR, 'plist.lua'), encoding='utf-8').read()), None)
+    sm = L.eval('{ fc = "ArduPilot", frame = 1, link = "CRSF", armed = false, msgs = {} }')
+    def runm(s, dt=0.05):
+        for _ in range(int(s / dt)):
+            state['t'] += dt
+            mfc.step(dt)
+            for tx in ap.texts: L.eval('function(s, t) s.msgs[#s.msgs+1] = { text = t, sev = 4 } end')(sm, tx)
+            ap.texts.clear()
+            pm.wakeup(sm)
+    runm(sec)
+    return pm, sm, runm
+
+ap.p['Q_ENABLE'] = 0.0
+mb = MailboxFC(ap)
+Pm, Sm2, runm = mailbox_run(mb, 30)
+_mbw = [d for c, d in mb.frames if c == 0x2D]
+_lite = [d for c, d in mb.frames if c == 0x80]
+check('mailbox: found the script\'s entry 21 through the CRSF menu (chunked entries)', Pm.MB.box == 21)
+check('mailbox: no OSD parameter slot read (4.7.x crash)', not mb.crash)
+check('mailbox: requests are MAVlite in a 0x2D write C8 EA 21 len msgid ... (%d)' % len(_mbw),
+      _mbw and all(d[3] == len(d) - 5 and d[4] in (20, 23) for d in _mbw))
+check('mailbox: few MAVlite frames before it was found (%d)' % len(_lite), len(_lite) <= 3)
+check('mailbox: all rows read (idle, no bad frames)', 'idle' in Pm.debug() and Pm.stats.bad == 0)
+_tab = next(tb for tb in TAB_OF if 'AIRSPEED_CRUISE' in TAB_OF[tb]) if TAB_OF else None
+assert goto_new('AIRSPEED_CRUISE', Pm)
+runm(3)
+_have = [n for n in rows_of(_tab) if n in ap.p]
+_none = [n for n in rows_of(_tab) if n not in ap.p]
+for _ in range(40):
+    if all(Pm.valueOf(n) is not None for n in _have + _none): break
+    runm(1)
+check('mailbox: %s rows = the FC\'s values (%s)' % (_tab, ', '.join(_have)),
+      all(Pm.valueOf(n) is not None and abs(Pm.valueOf(n) - struct.unpack('<f', struct.pack('<f', ap.p[n]))[0]) < 1e-6 for n in _have))
+check('mailbox: rows the FC lacks are n/a ("Param read failed" from the script; %d)' % len(_none), all(Pm.valueOf(n) is False for n in _none))
+Pm.key(Sm2, 'enter'); runm(2)
+b0 = ap.p['AIRSPEED_CRUISE']; s0 = ap.sets
+Pm.key(Sm2, 'right'); Pm.key(Sm2, 'enter'); runm(3)
+check('mailbox: save AIRSPEED_CRUISE +0.5 through the script, "Saved and verified"',
+      abs(ap.p['AIRSPEED_CRUISE'] - (b0 + 0.5)) < 1e-6 and ap.sets == s0 + 1 and Pm.phase() == 'Saved and verified')
+Pm.key(Sm2, 'back'); Pm.key(Sm2, 'back')
+
+# no script on the flight controller (stock ArduPilot): the root lists the OSD slots, none is read
+mb2 = MailboxFC(ap, script=False)
+Pn, Sn, runn = mailbox_run(mb2, 20)
+check('no script: no OSD parameter slot read (4.7.x crash)', not mb2.crash)
+check('no script: mailbox not found, NO ANSWER', Pn.MB.box is None and 'NO ANSWER' in Pn.debug())
+_why = Pn._blocked(Sn)
+check('no script: the message names the OmniDeck script', isinstance(_why, tuple) and 'OmniDeck script' in str(_why[1]))
+runn(25)
+check('no script: still no slot read after its retries', not mb2.crash)
+
+# Stratos with the script too: MAVlite answers, so the mailbox is never used
+mb3 = MailboxFC(ap, script=True, lite=True)
+Ps, Ss, runs = mailbox_run(mb3, 30)
+check('Stratos + script: MAVlite answers, no mailbox writes (%d)' % len([1 for c, d in mb3.frames if c == 0x2D]),
+      Ps.MB.lite and not any(c == 0x2D for c, d in mb3.frames) and Ps.stats.rx > 0)
+check('Stratos + script: no OSD parameter slot read', not mb3.crash)
+
 print('\n%s: %d failed' % (tgt + (' lua54' if '--lua54' in sys.argv else ' lua52'), len(fails)))
 sys.exit(1 if fails else 0)

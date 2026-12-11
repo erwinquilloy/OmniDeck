@@ -174,12 +174,113 @@ local function mavFromLite(msgid, pl)
   end
 end
 
+-- ---------------------------------------------------------------- CRSF mailbox (stock ArduPilot)
+--[[
+  ArduPilot 4.7+ without Stratos has no MAVlite over CRSF. With OmniDeck's flight controller script
+  (omnideck_params.lua: SD card APM/scripts/, SCR_ENABLE 1) it has a CRSF menu "OmniDeck" with one
+  entry, "OD PARAMS", used as a mailbox: the same MAVlite request (len, msgid, payload) is WRITTEN
+  into it (CRSF PARAMETER_WRITE 0x2D to 0xC8) and the script answers with the MAVlite reply in
+  ArduPilot's 0x2D answer (telem.lua hands it to P.onCrsfParam). Bench-tested 2026-12-11: stock
+  ArduPlane 4.7.3, ELRS normal mode, X20S: 30/30 parameters, ~0.2 s each.
+  The entry's number is found by reading the CRSF menu (PARAMETER_READ 0x2C, answers 0x2B in chunks):
+  the root (0), the folders it lists, then the "OmniDeck" folder's entries. Only when the root lists
+  entry 1 (ArduPilot's own "Parameters" folder, there only when a script made a menu): without a
+  script menu the root lists the OSD parameter slots themselves, and reading a slot whose parameter
+  can't be found CRASHES ArduPilot 4.7.x (null _param in AP_CRSF_Telem::calc_parameter; fixed on
+  master 3a5af3eb28, 2026-11-18). So no slot is ever read.
+  Used only while MAVlite (Stratos) hasn't answered: Stratos with the script keeps MAVlite, which
+  also carries the TOOLS commands and the mission download (the script carries parameters only).
+]]
+P.MB = { state = nil, box = nil, lite = false, at = -100, q = nil, id = nil, chunk = 0, buf = nil, tries = 0,
+             folder = nil, foundAt = nil }
+function P.MB.reset()
+  P.MB.state, P.MB.box, P.MB.lite, P.MB.at, P.MB.q, P.MB.id, P.MB.folder, P.MB.foundAt = nil, nil, false, -100, nil, nil, nil, nil
+end
+function P.MB.ask(id, chunk)
+  P.MB.id, P.MB.chunk, P.MB.at = id, chunk, os.clock()
+  if chunk == 0 then P.MB.buf = {} end
+  if T and T.crsfPush then pcall(T.crsfPush, 0x2C, { 0xC8, 0xEA, id, chunk }) end
+end
+-- one step of the search: ELRS / Crossfire to an ArduPilot that hasn't answered MAVlite
+function P.MB.step(s)
+  if s.link ~= "CRSF" or s.fc ~= "ArduPilot" or s.elrsMav or P.MB.lite or not (T and T.crsfPush) then return end
+  -- only once a MAVlite read went unanswered (Stratos answers the first one: never searched)
+  if not P.MB.state and silent < 1 then return end
+  if T.bridgeAt and os.clock() - T.bridgeAt < 3 then return end   -- mLRS: MAVLink through the bridge
+  local now = os.clock()
+  -- the mailbox stopped answering (flight controller rebooted, reflashed): look again
+  if P.MB.state == "found" and quietAt and P.MB.foundAt < quietAt then P.MB.state, P.MB.box = nil, nil end
+  if P.MB.state == "found" then return end
+  if P.MB.state == "none" then
+    if now - P.MB.at < 20 then return end
+    P.MB.state = nil
+  end
+  if not P.MB.state then P.MB.state, P.MB.q, P.MB.folder, P.MB.id, P.MB.tries = "find", { 0 }, nil, nil, 0 end
+  if P.MB.id then
+    if now - P.MB.at < 1.5 then return end
+    P.MB.tries = P.MB.tries + 1
+    if P.MB.tries > 3 then P.MB.state, P.MB.id, P.MB.at = "none", nil, now return end
+    P.MB.ask(P.MB.id, P.MB.chunk)
+    return
+  end
+  local id = table.remove(P.MB.q, 1)
+  if id == nil then P.MB.state, P.MB.at = "none", now return end
+  P.MB.tries = 0
+  P.MB.ask(id, 0)
+end
+function P.MB.entry(id, b)
+  -- parent, type, name\0, then for a folder (type 11) its entries' numbers up to 0xFF
+  local typ = (b[2] or 0) % 128
+  local name, p = {}, 3
+  while b[p] and b[p] ~= 0 do name[#name + 1] = string.char(b[p]) p = p + 1 end
+  name = table.concat(name)
+  if typ == 11 then
+    local kids, menus = {}, false
+    for k = p + 1, #b do
+      if b[k] == 0xFF then break end
+      if b[k] == 1 then menus = true else kids[#kids + 1] = b[k] end
+    end
+    if id == 0 then
+      if menus then P.MB.q = kids else P.MB.q = {} end   -- (no script menu: the OSD slots, never read)
+    elseif name == "OmniDeck" then
+      P.MB.folder, P.MB.q = id, kids
+    end
+  elseif P.MB.folder and name == "OD PARAMS" then
+    P.MB.box, P.MB.state, P.MB.foundAt = id, "found", os.clock()
+  end
+end
+-- CRSF parameter frames from the flight controller (telem.lua): d = dest, origin, entry, ...
+function P.onCrsfParam(cmd, d)
+  if not d or d[1] ~= 0xEA or d[2] ~= 0xC8 then return end
+  if cmd == 0x2B and P.MB.id and d[3] == P.MB.id then
+    for k = 5, #d do P.MB.buf[#P.MB.buf + 1] = d[k] end
+    if (d[4] or 0) > 0 then P.MB.ask(P.MB.id, P.MB.chunk + 1) return end
+    local id, b = P.MB.id, P.MB.buf
+    P.MB.id = nil
+    P.MB.entry(id, b)
+  elseif cmd == 0x2D and P.MB.box and d[3] == P.MB.box then
+    -- the script's answer: MAVlite len, msgid, payload (len 0: no such parameter, "failed" text sent)
+    local n = d[4] or 0
+    if n == 0 and (d[5] or 0) == 0 then return end
+    local t = { 0xF4, n, d[5] }
+    for k = 1, n do t[3 + k] = d[5 + k] end
+    P.onCrsf(t)
+  end
+end
+
 local function send(msgid, payload)
   if link == "MAVLINK" then MV.idleAt = nil mavFromLite(msgid, payload) return end
   -- CRSF (ELRS / TBS, Stratos firmware): the whole message in one custom frame addressed to the
   -- flight controller - destination, origin, sub type 0xF4, len, msgid, payload. The CRSF CRC
   -- covers it, so no sequence numbers or checksum
   if link == "CRSF" then
+    if P.MB.box and not P.MB.lite and (msgid == 20 or msgid == 23) then
+      -- stock ArduPilot with the OmniDeck script: the same bytes, written into its CRSF mailbox
+      local d = { 0xC8, 0xEA, P.MB.box, #payload, msgid }
+      for i = 1, #payload do d[#d + 1] = payload[i] end
+      out[#out + 1] = { crsf = d, cmd = 0x2D }
+      return
+    end
     local d = { 0xC8, 0xEA, 0xF4, #payload, msgid }
     for i = 1, #payload do d[#d + 1] = payload[i] end
     out[#out + 1] = { crsf = d }
@@ -1373,7 +1474,10 @@ function P.init(telem, list, extraPath, ilist, bfLoad, apLoad)
   T, LIST = telem, list
   P.UL.dir = extraPath and string.match(extraPath, "^(.*/)") or ""
   APLIST, ILIST, BFX.load = list, ilist, bfLoad
-  T.onMavlite = P.onCrsf   -- telem.lua reads the CRSF queue and hands MAVlite replies here
+  -- telem.lua reads the CRSF queue and hands MAVlite replies here (Stratos: MAVlite answers, so
+  -- no mailbox) and the CRSF parameter frames (the OmniDeck script's mailbox, P.onCrsfParam)
+  T.onMavlite = function(d) P.MB.lite = true P.onCrsf(d) end
+  T.onCrsfParam = P.onCrsfParam
   T.onMavEnv = P.onMavEnv  -- ... and the mLRS bridge frames (MAVLink)
   rebuild()
 end
@@ -1388,6 +1492,7 @@ function P.reset()
   SND.state, SND.items, SND.i, SND.msg = "off", nil, 0, ""
   MS.state, MS.count, MS.stamp, MS.items, MS.next, MS.last, MS.checkAt = "off", nil, nil, {}, 1, 0, -100
   answered, silent, quietAt = false, 0, nil
+  P.MB.reset()
   vals, vbytes, out, pend, qOn = {}, {}, {}, nil, nil
   P.PX.TYPE, P.PX.L, P.PX.job = {}, {}, nil
   edit, draft, editBase, phase, saveReq = nil, nil, nil, "", nil
@@ -1478,7 +1583,7 @@ local function blocked(s)
     end
     if s.link == "CRSF" then
       return "The flight controller doesn't answer",
-        "ELRS / Crossfire: needs ArduPlane Stratos firmware (MAVlite over CRSF). mLRS: set Tx Ser Port = cbridge. ELRS MAVLink mode can't carry it."
+        "ELRS / Crossfire: needs ArduPlane Stratos, or ArduPilot 4.7+ with the OmniDeck script (INSTALL.txt). mLRS: set Tx Ser Port = cbridge. ELRS MAVLink mode can't carry it."
     end
     return "The flight controller doesn't answer", "S.Port / F.Port: check SERIALn_PROTOCOL 10 (passthrough) on the receiver's port."
   end
@@ -1985,6 +2090,7 @@ local function service(s, pageOpen)
   -- HEARTBEAT goes out every 2 s on CRSF, as Mission Planner sends one: it wakes the bridge, and
   -- ELRS / TBS ignore the frame type. Before blocked(): a PX4 known from the mode text is blocked until
   -- the bridge answers, and the bridge only answers once woken (2026-12-03)
+  P.MB.step(s)   -- ELRS / Crossfire, stock ArduPilot: find the OmniDeck script's mailbox
   P.armedNow = armedEff(s)
   local inav = s.fc == "INAV/BF" and ILIST ~= nil
   if not inav and not quietAt and s.link == "CRSF" and T.crsfPush and os.clock() - (MV.hbAt or -10) >= 2 then
@@ -2020,6 +2126,7 @@ local function service(s, pageOpen)
     mvSt, mvSkip, MV.found, MV.ap, MV.vtype, MV.waitAt, MV.idleAt = 0, 0, false, nil, nil, os.clock(), nil
     out, pend = {}, nil
     answered, silent, quietAt = false, 0, nil
+    P.MB.reset()
     if not openSensors() then link = nil return end
   end
   poll()

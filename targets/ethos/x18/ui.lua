@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0h"
+local VERSION = "1.1.0i"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -85,7 +85,7 @@ local PARAMS_UNLOAD_S = 10
 local function paramsRelease()
   if not PR then return end
   PR, TO = nil, nil
-  T.onMavlite, T.onMavEnv, T.mavUsedAt = nil, nil, nil   -- telem.lua's hooks into it
+  T.onMavlite, T.onMavEnv, T.mavUsedAt, T.onCrsfParam = nil, nil, nil, nil   -- telem.lua's hooks into it
   collectgarbage("collect")
 end
 -- the module, with this widget's "Edit in flight" choice (1 = gains and trim)

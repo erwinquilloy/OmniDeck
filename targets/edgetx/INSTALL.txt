@@ -1,4 +1,4 @@
-OmniDeck 1.1.0c for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1.0i for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
@@ -6,12 +6,19 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
-WHAT'S NEW IN THE NEXT BUILD (after 1.1.0h)
+WHAT'S NEW IN 1.1.0i (test build, after 1.0.1)
 - Your params.txt is never replaced by an update any more. The zips now carry params_starter.txt
   (the short lists, rows off) instead of params.txt; the first time Params page = User finds no
   params.txt, OmniDeck makes it from params_starter.txt. An update replaces only the starter.
   Already have a params.txt? Nothing to do: it stays as it is. (Updating from 1.1.0h or older:
   the old zips' params.txt is still yours to keep - just don't copy an OLD zip over it.)
+- PARAMS page over ELRS / Crossfire with STOCK ArduPilot 4.7 or later, no Stratos firmware:
+  copy APM/scripts/omnideck_params.lua (OmniDeck_ArduPilot_script.zip) to the flight controller's
+  SD card, set SCR_ENABLE = 1 and reboot. The flight controller's messages then show
+  "OmniDeck params: CRSF mailbox NN", and the PARAMS page reads and saves parameters through it
+  (ELRS normal mode; about 0.2 s a parameter on the bench). Needs a flight controller with 2 MB
+  flash (H7 / F7): 1 MB F405 boards can't run it. Parameters only: the TOOLS commands and the
+  mission download still need Stratos or mLRS cbridge. Stratos doesn't need the script.
 
 WHAT'S NEW IN 1.1.0h (test build, after 1.0.1)
 - Home-centred map with tiles: the auto zoom uses the whole map. It zooms out only when the

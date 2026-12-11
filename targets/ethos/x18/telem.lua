@@ -782,8 +782,15 @@ end
 local function crsfPop()
   if not crsfOpen() then return false end
   -- only the passthrough frame types; MSP replies (0x7B) are left for mspclient.lua
-  local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0x7F, 0x80)   -- no closure per pop
+  -- 0x29-0x80: also the CRSF parameter frames (0x2B / 0x2D: the OmniDeck script's mailbox); a pop
+  -- with a range drops the frames outside it for this reader, and the native telemetry frames are
+  -- all below 0x29 (read elsewhere). Other types in the range (MSP 0x7B: mspclient.lua) are skipped
+  local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0x29, 0x80)   -- no closure per pop
   if not ok or cmd == nil or data == nil then return false end
+  if cmd == 0x2B or cmd == 0x2D then
+    if T.onCrsfParam then T.onCrsfParam(cmd, data) end
+    return true
+  end
   if (cmd == 0x80 or cmd == 0x7F) and data[1] == 0xF4 then
     -- MAVlite reply (ArduPlane Stratos over ELRS / Crossfire) for the PARAMS page (params.lua)
     if T.onMavlite then T.onMavlite(data) end
