@@ -186,7 +186,11 @@ local function px4FromText(raw)
     if m then s.mode = m end
     return
   end
-  local zero = (s.frame and (COPTER_TYPES[s.frame] or s.frame == 12)) and "STAB" or "MANU"
+  -- not before the frame type (0x5007 id 1, sent by ArduPilot and mLRS): until then a copter's
+  -- STABILIZE ("STAB") was taken for PX4 Stabilized and latched PX4 (stock ArduPilot copter over
+  -- ELRS, PARAMS showed the PX4 page, 2026-12-12)
+  if not s.frame then px4Since = nil return end
+  local zero = (COPTER_TYPES[s.frame] or s.frame == 12) and "STAB" or "MANU"
   if m and s.ptMode0 and name ~= zero then
     px4Since = px4Since or now()
     if now() - px4Since >= PX4_LATCH_S then s.px4, s.mode = true, m end
@@ -442,7 +446,13 @@ local function pt(appId, lo, hi)
     -- and mLRS four ids, so id 1 never comes 4 times in a row. That module takes MAVLink from its
     -- USB / backpack only, never from the radio: no parameters or tools, and PX4 looks like
     -- ArduPilot (its mode is lost). params.lua blocks; the sensor check says so.
+    -- Counted only 3 s or less apart: ELRS sends id 1 with every HEARTBEAT (1 s), mLRS with every
+    -- 4th (4 s), and only id 1 when it has no BATT_CAPACITY (PX4, or ArduPilot with 0), which read as
+    -- ELRS MAVLink mode and hid PARAMS' "PX4 parameters need mLRS cbridge" (2026-12-12).
     if id == 1 then
+      local t = now()
+      if s.pid1At and t - s.pid1At > 3 then s.pid1 = 0 end
+      s.pid1At = t
       s.pid1 = (s.pid1 or 0) + 1
       if s.pid1 >= 4 then s.elrsMav = true end
     else

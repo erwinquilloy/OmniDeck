@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0l"
+local VERSION = "1.1.0m"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -1724,6 +1724,7 @@ local function event(w, category, value, x, y)
     if w.page == PAGE_PARAMS then
       local r = paramsFor(w).tap(T.s, x, y)
       lcd.invalidate()
+      if r == "prev" then prevPage(w) return true end
       if r ~= "next" then return true end
     end
     if w.page == PAGE_TOOLS then
@@ -1741,6 +1742,7 @@ local function event(w, category, value, x, y)
       local r = paramsFor(w).key(T.s, k)
       lcd.invalidate()
       if r == "next" then nextPage(w) return true end
+      if r == "prev" then prevPage(w) return true end
       return r == true
     end
   end
@@ -1761,7 +1763,7 @@ local function event(w, category, value, x, y)
       return true
     elseif KEY_RTN_BREAK and value == KEY_RTN_BREAK then
       -- RTN: the page before, ENTER the page after (Marcin, X18 2026-12-12). PARAMS and TOOLS keep
-      -- their own RTN above: it closes what is open, then leaves to the main page (user 2026-12-05).
+      -- their own RTN above: it closes what is open, then the page before (user 2026-12-12).
       prevPage(w)
       return true
     elseif w.page == PAGE_SUMMARY and (value == KEY_ROTARY_LEFT or value == KEY_ROTARY_RIGHT) then
