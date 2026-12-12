@@ -2429,6 +2429,9 @@ local function service(s, pageOpen)
       vals[name], pend, naAt[name] = false, nil, os.clock()
       P.DG.na, P.DG.t0[name] = P.DG.na + 1, nil
       if name == "Q_ENABLE" then qOn = false rebuild() end
+      -- INAV start-up reads (platform, VTOL link) unanswered: taken as unknown, never asked again
+      -- forever (X20S + F.Port, 1.1.0i trace: mixer_control_profile_linking asked for 100+ s, no row read)
+      if name == "platform_type" then IN.plat = "?" elseif name == "mixer_control_profile_linking" then IN.vlink = false end
     else
       pend.at = nil
       if link ~= "MSP" then P.DG.again, P.DG.k[name] = P.DG.again + 1, (P.DG.k[name] or 0) + 1 end
