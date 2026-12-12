@@ -37,8 +37,9 @@ WHAT'S NEW IN 1.1.0 (after 1.0.1)
 - Voice: more flight modes: INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and
   Steering.
 - New voices: Ava (US), Liam (Canada), Ryan (UK).
-- Voice packs are a separate download now (OmniDeck_Voice_EdgeTX.zip, and one zip per extra voice). Extract
-  them at the ROOT of the card once: OmniDeck updates leave the audio folder alone. The voices you
+- Two zips: _full (OmniDeck with the Aria and Guy voices) and _update (OmniDeck only, under 0.5 MB).
+  Other voices: one zip each (OmniDeck_Voice_<name>_EdgeTX.zip). Extract them at the ROOT of the card
+  once: OmniDeck updates leave the audio folder alone. The voices you
   have keep working, but the new call-outs need the 1.1.0 voice packs (an older pack stays silent
   for them).
 - Map tiles: after a zoom change the old zoom stays (stretched) until every tile of the new one
@@ -671,9 +672,8 @@ INSTALL
        WIDGETS/OmniDeck/main.lua (and the other .lua files)
        WIDGETS/OmniDeck/tones/   WIDGETS/OmniDeck/missions/
        SCRIPTS/TOOLS/OmniDeck Setup.lua   SCRIPTS/TOOLS/OmniDeck Check.lua
-   VOICE: the voices are a separate download (OmniDeck_Voice_EdgeTX.zip). Extract it at the ROOT
-   of the SD card too: it adds WIDGETS/OmniDeck/audio/Aria and audio/Guy. Once is enough:
-   OmniDeck updates leave that folder alone.
+   VOICE: the _full zip carries Aria and Guy (WIDGETS/OmniDeck/audio/). With the _update zip,
+   your voices stay as they are. Other voices: extract their zip at the ROOT of the card, once.
    Updating an earlier test build: delete any .luac files in WIDGETS/OmniDeck/ first (the radio's
    compiled copies of the old version). If you installed the build called AvMap, delete WIDGETS/AvMap.
 3. Eject the card and restart the radio.

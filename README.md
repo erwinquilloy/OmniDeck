@@ -209,23 +209,38 @@ When requests go out and no answer comes back, the PARAMS page says **"The fligh
 
 ## Install
 
-Download the package for your radio from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases) and unzip it on the PC; the Ethos Suite zip goes to Ethos Suite as it is, unopened. The other two zips each hold an `INSTALL.txt` with the same steps.
+Download from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases).
 
-**Voice packs are a separate download** (since 1.1.0), so the OmniDeck zips stay small (under 0.5 MB) and quick to update. Extract the voice zip for your radio at the **root** of the SD card, once: it adds the `audio` folder next to OmniDeck, and OmniDeck updates leave that folder alone. The Ethos Suite package still has the voices built in.
+### Which zip do I need?
+
+| Your radio | New install, or coming from 1.0.x | Updating from 1.1.0 or later |
+|---|---|---|
+| Ethos, installing with **Ethos Suite** | `OmniDeck_Ethos_Suite_1.1.0.zip` | `OmniDeck_Ethos_Suite_1.1.0.zip` |
+| Ethos, copying the files yourself | `OmniDeck_Ethos_1.1.0_full.zip` | `OmniDeck_Ethos_1.1.0_update.zip` |
+| EdgeTX | `OmniDeck_EdgeTX_1.1.0_full.zip` | `OmniDeck_EdgeTX_1.1.0_update.zip` |
+
+Flying stock ArduPilot 4.7+ over ExpressLRS / Crossfire (no Stratos)? Also get `OmniDeck_ArduPilot_script.zip` for the flight controller.
+
+| Zip | What's in it |
+|---|---|
+| `_full.zip` (about 24 MB) | OmniDeck with the Aria and Guy voices. Use it for a new install, or when coming from 1.0.x: the new call-outs need the 1.1.0 voices. |
+| `_update.zip` (under 0.5 MB) | OmniDeck only. Your voices, settings, missions, flight logs and `params.txt` stay as they are. |
+| `OmniDeck_Ethos_Suite_1.1.0.zip` | For **Ethos Suite** (Lua Library › Install from local .zip). Aria and Guy built in. Don't unzip it. |
+| `OmniDeck_Voice_*.zip` | Voice packs on their own: Aria and Guy, or one of the other voices below. |
+| `OmniDeck_ArduPilot_script.zip` | Not for the radio: the [flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) and a README. |
+
+- **One Ethos zip for every Ethos radio** (X20 family, X18 and the rest): it holds the 800 x 480 and the smaller-screen code, and the radio picks the right one.
+- **EdgeTX colour radios:** TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 and Jumper T15 (480 x 320), Jumper T18 (480 x 272).
+- The `_full` and `_update` zips hold an `INSTALL.txt` with the steps below.
+
+**More voices:** the `_full` and Suite zips carry Aria and Guy. For another voice, extract its zip at the **root** of the SD card, once: it adds to the `audio` folder next to OmniDeck, and OmniDeck updates leave that folder alone.
 
 | Voice pack | For |
 |---|---|
-| `OmniDeck_Voice_Ethos.zip` | Ethos, copied by hand: `scripts/omnideck/audio/Aria`, `audio/Guy`. Not needed with the Suite package. |
-| `OmniDeck_Voice_EdgeTX.zip` | EdgeTX: `WIDGETS/OmniDeck/audio/Aria`, `audio/Guy`. |
+| `OmniDeck_Voice_Ethos.zip` | Ethos, copied by hand: `scripts/omnideck/audio/Aria`, `audio/Guy`. Not needed with the Suite or `_full` zip. |
+| `OmniDeck_Voice_EdgeTX.zip` | EdgeTX: `WIDGETS/OmniDeck/audio/Aria`, `audio/Guy`. Not needed with the `_full` zip. |
 | `OmniDeck_Voice_Ava_Ethos.zip`, `_Liam_`, `_Ryan_` (and `_EdgeTX.zip`) | More English voices: Ava (US), Liam (Canada), Ryan (UK). Pick one under **Voice**. |
 | `OmniDeck_Voice_ArIt_Ethos.zip`, `OmniDeck_Voice_ArIt_EdgeTX.zip` | Italian voice. |
-
-| Package | For |
-|---|---|
-| `OmniDeck_Ethos_Suite_1.1.0.zip` | Any Ethos colour radio, installed with **Ethos Suite**. Holds both screen sizes; the radio picks the right one. |
-| `OmniDeck_Ethos_1.1.0.zip` | The same Ethos files, to copy onto the radio by hand. |
-| `OmniDeck_EdgeTX_1.1.0.zip` | EdgeTX colour radios: TX16S MK2 (480 x 272), MK3 and MK3 Max (800 x 480), TX15 and Jumper T15 (480 x 320), Jumper T18 (480 x 272). |
-| `OmniDeck_ArduPilot_script.zip` | Not for the radio: the [flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) for stock ArduPilot 4.7+ over ExpressLRS / Crossfire. |
 
 **No SD card?** On radios that keep everything on built-in storage, the same folders go on the radio's internal drive: the one that already holds `scripts` (Ethos) or `WIDGETS` (EdgeTX). Wherever this guide says "card", read that drive. Put map tiles on the same drive as OmniDeck, and check the free space first: a satellite tile set can run to hundreds of MB.
 
@@ -243,7 +258,7 @@ The Suite zip carries the `ethos_lua_manifest.json` that current Ethos Suite ver
 
 If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPilot `.waypoints` files; the `logs` folder appears with the first flight log. Map tiles are never in a package; copy them as in [Map tiles](#map-tiles).
 
-**By hand** (`OmniDeck_Ethos_1.1.0.zip`)
+**By hand** (`OmniDeck_Ethos_1.1.0_full.zip`, or `_update.zip` to update)
 
 1. Connect the radio by USB and choose the SD card, or use a card reader.
 2. Copy the `scripts` folder from the package to the **root** of the card. You should end up with:
@@ -265,7 +280,7 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 4. Add **OmniDeck** to a screen with a **full-screen** layout. In a smaller slot it shows only the minimap.
 5. Long-press the widget and choose **Configure widget** for the [settings](#settings).
 
-**Updating:** install the newer Suite zip, or copy the new `scripts` folder over the old one. Either way, then delete any `.luac` files in `scripts/omnideck/` and its `x18/`, `x20/` folders so the radio compiles the new code. Your `params.txt` stays: the packages carry only `params_starter.txt` (since 1.1.0; don't copy an older zip over it). Coming from test 41 or older: delete the old loose `.lua` files in `scripts/omnideck/` (audio, hud, map, mission, mspclient, summary, telem, tiles, ui) but keep the new `main.lua` and the folders. `lastpos.txt` is no longer used.
+**Updating:** install the newer Suite zip, or copy the `scripts` folder from the `_update` zip over the old one. Either way, then delete any `.luac` files in `scripts/omnideck/` and its `x18/`, `x20/` folders so the radio compiles the new code. Your `params.txt` stays: the packages carry only `params_starter.txt` (since 1.1.0; don't copy an older zip over it). Coming from test 41 or older: delete the old loose `.lua` files in `scripts/omnideck/` (audio, hud, map, mission, mspclient, summary, telem, tiles, ui) but keep the new `main.lua` and the folders. `lastpos.txt` is no longer used.
 
 ### EdgeTX
 
@@ -298,7 +313,7 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 - **App mode layout**: press and hold the widget screen. The EdgeTX button in the corner goes away, and a screen tap or the scroll wheel's centre button changes pages. To get back to the EdgeTX menus, hold RTN until the EdgeTX button appears again. [Video](https://youtu.be/JLlAgr9WBSo)
 - Not in front, a one-zone screen still shows the full display (a small zone only the minimap), and a [page switch](#changing-pages) still turns the pages.
 
-**Updating:** delete the `.luac` files in `WIDGETS/OmniDeck/` first, then copy the new folders. Your settings stay in `WIDGETS/OmniDeck/<model name>.cfg`; settings new in 1.0.0 start Off. Your `params.txt` stays (since 1.1.0 the package carries only `params_starter.txt`).
+**Updating:** delete the `.luac` files in `WIDGETS/OmniDeck/` first, then copy the folders from the `_update` zip. Your settings stay in `WIDGETS/OmniDeck/<model name>.cfg`; settings new in 1.0.0 start Off. Your `params.txt` stays (since 1.1.0 the package carries only `params_starter.txt`).
 
 **Not in the widget list?** Run **SYS › Tools › OmniDeck Check**: it loads the widget the way EdgeTX does and shows the exact error.
 

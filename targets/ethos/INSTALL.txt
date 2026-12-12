@@ -37,8 +37,9 @@ WHAT'S NEW IN 1.1.0 (after 1.0.1)
 - Voice: more flight modes: INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and
   Steering.
 - New voices: Ava (US), Liam (Canada), Ryan (UK).
-- Voice packs are a separate download now (OmniDeck_Voice_Ethos.zip, and one zip per extra voice). Extract
-  them at the ROOT of the card once: OmniDeck updates leave the audio folder alone. The voices you
+- Two zips: _full (OmniDeck with the Aria and Guy voices) and _update (OmniDeck only, under 0.5 MB).
+  Other voices: one zip each (OmniDeck_Voice_<name>_Ethos.zip). Extract them at the ROOT of the card
+  once: OmniDeck updates leave the audio folder alone. The voices you
   have keep working, but the new call-outs need the 1.1.0 voice packs (an older pack stays silent
   for them).
   The Ethos Suite package still has Aria and Guy built in.
@@ -658,10 +659,12 @@ controller's failsafes as your safety net. Do not rely on it, or on its voice ca
 
 
 INSTALL
-Two packages, the same OmniDeck: pick one.
-  OmniDeck_Ethos_Suite_1.1.0.zip   install with Ethos Suite (A)
-  OmniDeck_Ethos_1.1.0.zip         copy by hand (B)
-Both put OmniDeck in scripts/omnideck/. On radios with built-in storage (X18, X20 Pro/R/RS)
+Which zip, the same OmniDeck in each:
+  OmniDeck_Ethos_Suite_1.1.0.zip   install with Ethos Suite (A), voices built in
+  OmniDeck_Ethos_1.1.0_full.zip    copy by hand (B): new install, or coming from 1.0.x; Aria and Guy voices
+  OmniDeck_Ethos_1.1.0_update.zip  copy by hand (B): updating from 1.1.0 or later; no voices, keeps yours
+One zip for every Ethos radio (X20 family, X18 ...): the radio picks the screen size itself.
+All put OmniDeck in scripts/omnideck/. On radios with built-in storage (X18, X20 Pro/R/RS)
 that is the internal drive unless the radio uses an SD card; wherever these steps say "card",
 read the drive that holds the scripts folder.
 
@@ -681,9 +684,9 @@ B. By hand
        scripts/omnideck/tones/   scripts/omnideck/logos/
        scripts/omnideck/missions/   scripts/omnideck/logs/
    The radio picks x18/ (screens 480 px wide or less) or x20/ by itself; nothing to set.
-   VOICE: the voices are a separate download (OmniDeck_Voice_Ethos.zip). Extract it at the ROOT
-   of the card too: it adds scripts/omnideck/audio/Aria and audio/Guy. Once is enough: OmniDeck
-   updates leave that folder alone. (The Suite package in A has the voices built in.)
+   VOICE: the _full zip and the Suite package in A carry Aria and Guy (scripts/omnideck/audio/).
+   With the _update zip, your voices stay as they are. Other voices: extract their zip at the
+   ROOT of the card, once.
 3. Eject the card and restart the radio.
 4. Add OmniDeck to a screen with a FULL-SCREEN layout. In a smaller slot it only shows the minimap.
 5. Tap the screen or press ENTER to change page: Main, Map, Messages, and the flight summary
