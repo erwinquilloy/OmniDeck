@@ -2797,7 +2797,8 @@ function P.paint(w, W, H, s, u, ctx)
   lcd.color(C.tile) lcd.drawFilledRectangle(bx, y1 + 4, bw, botH - 8)
   lcd.color(C.home) lcd.drawRectangle(bx, y1 + 4, bw, botH - 8)
   lcd.font(fMid)
-  lcd.drawText(bx + floor(bw / 2), y1 + floor((botH - th) / 2), "< BACK", CENTERED)
+  -- nothing picked: NEXT (the next page, as ENTER); in a group: < BACK, one step (user 2026-12-12)
+  lcd.drawText(bx + floor(bw / 2), y1 + floor((botH - th) / 2), focus == "none" and "NEXT >" or "< BACK", CENTERED)
   box("back", 0, bx, y1, bw + 4, botH)
   if hidden then
     local rx = tabW + 1
@@ -2895,7 +2896,8 @@ local function openTab(g)
 end
 
 -- RTN: rows -> the tab column (highlight on the open tab) -> nothing picked -> the page before,
--- as on TOOLS (user 2026-12-12). The BACK button (tap) skips the tab highlight: rows -> nothing.
+-- as on TOOLS (user 2026-12-12). The on-screen button (tap) skips the tab highlight: rows ->
+-- nothing picked; with nothing picked it reads NEXT and turns to the next page, as ENTER.
 local function goBack(tap)
   if focus == "rows" and not tap then
     grp = curGroup()
@@ -2907,7 +2909,7 @@ local function goBack(tap)
     focus, tabCur, sel = "none", nil, 0
     return true
   end
-  return "prev"
+  return tap and "next" or "prev"
 end
 
 -- key: "left" | "right" | "enter" | "back"; returns true (used), false (not), or "next" (turn the page)

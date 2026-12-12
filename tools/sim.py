@@ -1534,10 +1534,12 @@ else:
         for _ in range(42): step(1)
         assert chips() == ['READY TO ARM'], 'ready again %s' % chips()
     # no PreArm heard, but the GPS has no 3D fix: not ready straight away (bench report 2026-11-02)
-    st['fix'] = 1
+    _sats0 = st['sats']
+    st['fix'], st['sats'] = 1, 4           # a believable count without a fix (the doc screenshots)
     step(0.2); step(0.2)
     assert chips() == ['NOT READY: NO GPS FIX'], 'no fix %s' % chips()
     render('main_nofix_%s.png' % tag, 1)
+    st['sats'] = _sats0
     st['fix'] = 0                          # no GPS fitted: ArduPilot doesn't need one
     step(0.2); step(0.2)
     assert chips() == ['READY TO ARM'], 'no GPS fitted %s' % chips()
@@ -1573,6 +1575,7 @@ if not NATIVE and not TILES:
     la, lo = S.lat, S.lon
     keep_pos = (st['lat'], st['lon'], st.get('fix', 3))
     st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 1
+    _sats0, st['sats'] = st['sats'], 4
     for _ in range(6): step(0.2)
     assert S.lat is None and S.lon is None, '0,0 is no position (%s, %s)' % (S.lat, S.lon)
     widget.page = 2
@@ -1581,6 +1584,8 @@ if not NATIVE and not TILES:
     assert any(x.startswith('WAITING FOR GPS FIX') for x in txt), 'fix type 1: map says WAITING FOR GPS FIX %s' % txt[-8:]
     assert 'LAST' in txt and '%.6f' % la in txt and '%.6f' % lo in txt, 'last position on the map page %s' % txt[-8:]
     cv.img.save(os.path.join(OUT, 'map_nofix_%s.png' % tag))
+    assert any('4 sats' in x for x in txt), 'map shows the 4 satellites %s' % txt[-8:]
+    st['sats'] = _sats0
     # a GPS without a 3D fix that sends a position anyway (Marcin, X18, 1.1.0h: the aircraft
     # jumped around the world and the radio froze): ignored, the map stays on the last good one
     st['lat'], st['lon'], st['fix'] = -33.86, 151.21, 1
@@ -1589,6 +1594,18 @@ if not NATIVE and not TILES:
     cv = Canvas(); drawn.clear(); wt['paint'](widget)
     txt = [t for t, c, x in drawn]
     assert 'LAST' in txt and '%.6f' % la in txt, 'no-fix junk keeps the last position %s' % txt[-8:]
+    # 3D fix, 6 satellites, the position not here yet (0,0): WAITING FOR POSITION, not NO GPS
+    # (user's MK3 + ArduPilot over ELRS, 2026-12-12)
+    st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 3
+    _sats0, st['sats'] = st['sats'], 6
+    for _ in range(6): step(0.2)
+    assert S.lat is None, '0,0 with a 3D fix is still no position (%s)' % S.lat
+    cv = Canvas(); drawn.clear(); wt['paint'](widget)
+    txt = [t for t, c, x in drawn]
+    assert any(x.startswith('WAITING FOR POSITION') and '6 sats' in x for x in txt), '3D fix, no position %s' % txt[-8:]
+    assert not any(x == 'NO GPS' for x in txt), 'no NO GPS with a 3D fix %s' % txt[-8:]
+    cv.img.save(os.path.join(OUT, 'map_nopos_%s.png' % tag))
+    st['sats'] = _sats0
     # fix type 0: no GPS detected
     st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 0
     for _ in range(6): step(0.2)
@@ -1833,7 +1850,7 @@ if not TILES:
 if not TILES:
     TLm = getV(wt, 'TL')
     odd = os.path.join(SD, 'bitmaps', 'ethosmaps', 'maps', 'Google', 'hybrid', '15')
-    os.makedirs(odd, exist_ok=True)
+    os.makedirs(os.path.join(odd, '27000'), exist_ok=True)
     sets = TLm.scan()
     found = [sets[i] for i in range(1, len(sets) + 1) if sets[i].label == 'GOOGLE Hybrid']
     assert found and found[0].dirP == 'Google' and found[0].dirT == 'hybrid' and found[0].minZ == 15, 'odd capitals'
@@ -2814,7 +2831,7 @@ else:
         assert not _PRx(wt).editing(), 'editor closed after the page was left'
         assert abs(_ap.p['AIRSPEED_CRUISE'] - 20.0) < 1e-6, ('nothing saved', _ap.p['AIRSPEED_CRUISE'])
         print('Ethos PARAMS: unsaved edit dropped on leaving the page OK')
-        KEY('KEY_RTN_BREAK')                          # editor already closed: rows -> tab column
+        # (re-entered: nothing picked, so no RTN here, it would turn to the previous page; _goto's wheel picks the group)
         _goto('ARMING_SKIPCHK', True)
         for _ in range(10): step(0.2)
         wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
@@ -3210,6 +3227,23 @@ KEY('KEY_ENTER_BREAK'); assert widget.page == 6
 KEY('KEY_ENTER_BREAK')   # nothing picked: ENTER = the next page (main)
 assert widget.page == 1, ('ENTER on PARAMS with nothing picked -> main page', widget.page)
 print('PARAMS nothing picked: RTN -> TOOLS, ENTER -> main OK')
+# the on-screen button: < BACK in a group (one step, to nothing picked), NEXT > with nothing picked
+# (the next page, as ENTER: main); RTN keys unchanged (user 2026-12-12)
+def _pbtn(k):
+    for b in _PRx(wt)._boxes().values():
+        if b.k == k: return b
+    raise AssertionError('no %s box' % k)
+widget.page = 7; KEY('KEY_ENTER_BREAK'); assert widget.page == 6
+for _ in range(3): step(0.2)
+KEY('KEY_ROTARY_RIGHT'); KEY('KEY_ENTER_BREAK')          # highlight the open group, open it
+assert _PRx(wt)._focus() == 'rows', _PRx(wt)._focus()
+render('params_back_btn_%dx%d.png' % (W, H), 6)
+_b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
+assert widget.page == 6 and _PRx(wt)._focus() == 'none', ('BACK in a group: nothing picked, page stays', widget.page, _PRx(wt)._focus())
+render('params_next_btn_%dx%d.png' % (W, H), 6)
+_b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
+assert widget.page == 1, ('NEXT with nothing picked -> the next page (main)', widget.page)
+print('PARAMS button: BACK one step, NEXT -> next page OK')
 widget.paramsPage, widget.page = 0, 7
 for _ in range(60):
     step(0.2)

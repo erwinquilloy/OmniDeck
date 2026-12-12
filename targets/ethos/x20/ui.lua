@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0m"
+local VERSION = "1.1.0n"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -1777,7 +1777,6 @@ local function event(w, category, value, x, y)
     if w.page == PAGE_PARAMS then
       local r = paramsFor(w).tap(T.s, x, y)
       lcd.invalidate()
-      if r == "prev" then prevPage(w) return true end
       if r ~= "next" then return true end
     end
     if w.page == PAGE_TOOLS then
