@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0i"
+local VERSION = "1.1.0l"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -649,6 +649,7 @@ local function mapOpts(w, mini)
   local mis = MI.current()
   return { level = w.level, orient = ORIENT[w.orient] or "north", mini = mini, trail = w.trail == 1,
            homeView = w.zoomMode == 1, windScale = units(w).k,
+           fixed = w.zoomMode == 2,   -- fixed view (map.lua): the aircraft moves over a still map
            home = (w.zoomMode == 1 and T.s.homeLat) and { T.s.homeLat, T.s.homeLon } or nil,
            tiles = ts and TL or nil, tz = ts and w.tz or nil,
            mission = mis, activeWp = T.s.wpNum, center = mapCenter() }
@@ -1750,12 +1751,18 @@ local function event(w, category, value, x, y)
       local r = tools().key(paramsFor(w), T.s, k)
       lcd.invalidate()
       if r == "next" then nextPage(w) return true end
+      if r == "prev" then prevPage(w) return true end
       return r == true
     end
   end
   if category == EVT_KEY then
     if value == KEY_ENTER_BREAK then
       nextPage(w)
+      return true
+    elseif KEY_RTN_BREAK and value == KEY_RTN_BREAK then
+      -- RTN: the page before, ENTER the page after (Marcin, X18 2026-12-12). PARAMS and TOOLS keep
+      -- their own RTN above: it closes what is open, then leaves to the main page (user 2026-12-05).
+      prevPage(w)
       return true
     elseif w.page == PAGE_SUMMARY and (value == KEY_ROTARY_LEFT or value == KEY_ROTARY_RIGHT) then
       return true

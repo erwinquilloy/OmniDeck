@@ -2222,6 +2222,16 @@ if not OTX:
         G.sportTelemetryPush = _push
         def _tpump(n=1, dt=0.05):
             for _ in range(n): _ap_pump(); step(dt)
+    # short RTN turns the page back, ENTER on (as on Ethos, 2026-12-12)
+    wd.page = 2
+    frame(G.EVT_VIRTUAL_EXIT)
+    assert wd.page == 1, ('RTN from the map: main page', wd.page)
+    frame(G.EVT_VIRTUAL_EXIT)
+    _last = wd.page
+    assert _last != 1, 'RTN from the main page: the last page of the cycle'
+    frame(G.EVT_VIRTUAL_ENTER)
+    assert wd.page == 1, ('ENTER from the last page: main page', wd.page)
+    print('RTN previous page OK (main <- map, main -> %s)' % _last)
     wd.toolsPage = 1
     for _ in range(10):
         frame(G.EVT_VIRTUAL_ENTER)
@@ -2230,7 +2240,11 @@ if not OTX:
     # order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
     wd.paramsPage = 1
     frame(G.EVT_VIRTUAL_EXIT)
-    assert wd.page == 6, ('TOOLS -> PARAMS', wd.page)
+    assert wd.page not in (6, 7), ('RTN on TOOLS -> previous page (2026-12-12)', wd.page)
+    print('RTN on TOOLS -> page %s OK' % wd.page)
+    wd.page = 7
+    frame(G.EVT_VIRTUAL_ENTER)
+    assert wd.page == 6, ('TOOLS -> PARAMS (ENTER)', wd.page)
     for _ in range(3): _tpump(1)
     for _ in range(2):   # a row open: RTN goes to the tab column first
         frame(G.EVT_VIRTUAL_EXIT)
@@ -2724,6 +2738,46 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     render('etx_zoom_back_%s.png' % tag, 2)
     print('map zoom on the widget: steady map %d%%, zoom frame %d%%, loading + zoom back max %d%% of the limit' % (_z_steady, _z_step, max(_z_load, G._MAXN['refresh'])))
     print('  (loading %d%%, zoom back %d%%)' % (_z_load, G._MAXN['refresh']))
+    # fixed view (zoomMode 2, as Yaapu): the map stands still while the aircraft crosses it; near an
+    # edge the next centre's tiles load while the old view stays, then the map moves in one frame
+    _MAPm = UIm.MAP
+    _st0 = (st['lat'], st['lon'], st['yaw'], st['gs'])
+    _fmode = int(os.environ.get('OD_FMODE', '2'))   # OD_FMODE=0: the same flight aircraft-centred (to compare)
+    wd.zoomMode, wd.tz, wd.page = _fmode, 16, 2
+    step(0.5)
+    G._MAXN['refresh'] = 0
+    _jumps, _last, _worst, _maxc, _waits = 0, None, 0.0, 0, []
+    _coslat = math.cos(math.radians(_st0[0]))
+    _pend = None
+    for _dd in range(0, 8001, 20):    # east at 80 m/s (20 m per 0.25 s): a fast plane at a close zoom
+        st['lat'], st['lon'] = project(_st0[0], _st0[1], _dd, 90)
+        st["yaw"], st["gs"] = 90, 80
+        _m0 = G._MAXN['refresh']; G._MAXN['refresh'] = 0
+        step(0.25)
+        _fc, _fn = _MAPm.fixedState()
+        if os.environ.get('OD_FDBG'):
+            print('    %5d m  max %3d%%  %s  queue %d  held %d' % (_dd, G._MAXN['refresh'], 'NEXT' if _fn is not None else '    ', UIm.TL.pending(), UIm.TL.cached()))
+        G._MAXN['refresh'] = max(_m0, G._MAXN['refresh'])
+        if _fmode != 2: _fc = L.eval('{}'); _fc.lat, _fc.lon = UIm.T.s.lat, UIm.T.s.lon
+        assert _fc is not None, 'fixed view has a centre'
+        if _fn is not None and _pend is None: _pend = sim_time[0]
+        if _last is not None and (_fc.lat, _fc.lon) != _last:
+            _jumps += 1
+            if _pend is not None: _waits.append(sim_time[0] - _pend)
+            _pend = None
+        _last = (_fc.lat, _fc.lon)
+        _mpp = UIm.TL.mpp(_fc.lat, wd.tz)
+        _fx = (UIm.T.s.lon - _fc.lon) * 111320 * _coslat / _mpp / (_MAPm.lastHalfW + 8)
+        _fy = (UIm.T.s.lat - _fc.lat) * 111320 / _mpp / (_MAPm.lastHalfH + 8)
+        _worst = max(_worst, abs(_fx), abs(_fy))
+        _maxc = max(_maxc, UIm.TL.cached())
+    assert _fmode != 2 or _jumps >= 3 and _worst <= 1.0, 'fixed view: %d moves, aircraft at most %.2f of half the map' % (_jumps, _worst)
+    print('fixed view: %d moves over 8 km at z16 and 80 m/s, aircraft at most %.2f of half the map; next screen loaded in %s s; max %d tiles held, %d%% of the limit' % (
+        _jumps, _worst, '/'.join('%.1f' % x for x in _waits[:6]), _maxc, G._MAXN['refresh']))
+    render('etx_fixed_%s.png' % tag, 2)
+    st['lat'], st['lon'], st['yaw'], st['gs'] = _st0
+    wd.zoomMode = 0
+    step(0.5)
     wd.tileSet, wd.page, wd.tz, wd.zoomMode, wd.zoomSource = _keep
     shutil.rmtree(sd_path('/IMAGES/ethosmaps')); UIm.scanTiles()
     print('map zoom: old zoom drawn stretched until the new one loads (z15 at 200 %%), zoom back = 0 card reads, nothing stretched OK (%d tiles opened for 2 zooms)' % n_in)

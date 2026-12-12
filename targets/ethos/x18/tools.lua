@@ -388,7 +388,7 @@ function M.tap(P, s, x, y)
   return "next"
 end
 
--- keys: the wheel walks the buttons, ENTER presses (with none picked: next page), RTN lets go / next page
+-- keys: the wheel walks the buttons, ENTER presses (with none picked: next page), RTN lets go / previous page
 function M.key(P, s, k)
   local _, rows = current(P, s)
   local L = flat(rows)
@@ -401,7 +401,7 @@ function M.key(P, s, k)
   end
   if k == "back" then
     if cur ~= 0 then cur = 0 return true end
-    return "next"
+    return "prev"   -- RTN: the page before, as on every other page but PARAMS (2026-12-12)
   end
   return false
 end

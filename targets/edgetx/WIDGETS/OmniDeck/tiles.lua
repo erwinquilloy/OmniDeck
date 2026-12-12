@@ -188,6 +188,7 @@ local backs = nil          -- { bitmap, x, y, scale } of the kept zoom's tiles, 
 -- has nothing to drop or re-sort (most frames). The MK3 map page with a screen full of tiles was at
 -- 90-95 % of the Lua limit doing both on every frame
 local w0, w1, w2, w3, w4 = nil, nil, nil, nil, nil
+local wk0, wk1, wk2, wk3 = nil, nil, nil, nil   -- the keep bounds view() saw last
 local qNew = false
 local fmtExt = nil         -- extension that worked last; tried first
 -- zoom swap (as Yaapu's map, 1.1.0e): the new zoom's tiles are not drawn one by one over the
@@ -275,8 +276,12 @@ local function order(q, cxT, cyT)
 end
 
 -- called by the map each frame with the visible tile range; drops everything else
--- and re-orders the queue so tiles nearest the aircraft load first
-function TL.view(z, x0, y0, x1, y1, cxT, cyT)
+-- and re-orders the queue so tiles nearest the aircraft load first.
+-- k0..k3 (optional): the tiles to keep instead of the range and its ring. The main page's minimap
+-- passes the map page's window around the same centre, so a visit to the main page doesn't drop
+-- the map page's tiles (they were reloaded each time the page cycle came back to the map). Only
+-- the minimap's own tiles are queued; the kept ones are no more than the map page already holds.
+function TL.view(z, x0, y0, x1, y1, cxT, cyT, k0, k1, k2, k3)
   if cz ~= nil and z ~= cz then
     -- a zoom step: the zoom left becomes the kept one (the one kept before is dropped, unless it is
     -- the zoom now shown: then it is the cache again, no SD reads), and is drawn stretched until
@@ -317,19 +322,23 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
     swapZ, swapAt = z, os.clock()
   end
   cz = z
+  if k0 == nil then k0, k1, k2, k3 = x0 - 1, y0 - 1, x1 + 1, y1 + 1 end
   local same = w0 == z and w1 == x0 and w2 == y0 and w3 == x1 and w4 == y1
+               and wk0 == k0 and wk1 == k1 and wk2 == k2 and wk3 == k3
   if same and not qNew then return end
   w0, w1, w2, w3, w4, qNew = z, x0, y0, x1, y1, false
+  wk0, wk1, wk2, wk3 = k0, k1, k2, k3
   if same then order(queue, cxT, cyT) return end   -- only new tiles queued: nothing to drop
   local removed = 0
   for k in pairs(cache) do
     local kx = floor(k / UK)
     local ky = k - kx * UK
-    if kx < x0 - 1 or kx > x1 + 1 or ky < y0 - 1 or ky > y1 + 1 then
+    if kx < k0 or kx > k2 or ky < k1 or ky > k3 then
       cache[k] = nil
       removed = removed + 1
     end
   end
+  count = count - removed   -- (lost in 1.0.1h: the count only grew)
   local q = {}
   for _, e in ipairs(queue) do
     if e[1] == z and e[2] >= x0 - 1 and e[2] <= x1 + 1 and e[3] >= y0 - 1 and e[3] <= y1 + 1 then q[#q + 1] = e

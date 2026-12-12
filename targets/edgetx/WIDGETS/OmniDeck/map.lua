@@ -43,9 +43,87 @@ local function toEN(lat, lon)
   return (lon - org.lon) * org.mlon, (lat - org.lat) * 111320
 end
 function M.resetTrail() trail = { e = {}, n = {}, count = 0, head = 0 } trailAt = nil end
--- a fresh start (model switch): the trail and its origin
-function M.reset() M.resetTrail() org = nil end
+-- ---------------------------------------------------------------- smoothed position
+-- The telemetry brings a new position a few times a second at best; drawn as it comes, the map
+-- jumps by tens of pixels at a time (z18, 25 m/s: about 40 px a second). Between fixes the
+-- aircraft is moved on at the speed the last fixes showed (this takes in the wind, unlike speed
+-- and heading), for at most PRED_MAX s; when a fix comes, the difference between where the map was
+-- and where the fix puts it fades out over about BLEND_S instead of snapping. Standing still
+-- (ground speed or the fixes under MOVE_MS) nothing is moved: GPS noise must not slide the map.
+-- Only the map's drawing uses it; the telemetry values (s.lat, s.lon) stay as received.
+local PRED_MAX, BLEND_S, MOVE_MS, SNAP_M, GAP_S = 1.5, 0.3, 2, 300, 3
+local sm = { t = nil }   -- fLat, fLon, t (fix time), ve, vn (m/s), eE, eN (fading offset, m), de, dn, at
+function M.resetSmooth() sm = { t = nil } end
+function M.smoothPos(s, now)
+  local la, lo = s.lat, s.lon
+  if la == nil then sm.t = nil return nil, nil end
+  now = now or os.clock()
+  local mlon = 111320 * math.cos(math.rad(la))
+  if sm.t == nil then
+    sm.fLat, sm.fLon, sm.t, sm.at = la, lo, now, now
+    sm.ve, sm.vn, sm.eE, sm.eN, sm.de, sm.dn = 0, 0, 0, 0, 0, 0
+    return la, lo
+  end
+  if la ~= sm.fLat or lo ~= sm.fLon then   -- a new fix
+    local dt = now - sm.t
+    local de, dn = (lo - sm.fLon) * mlon, (la - sm.fLat) * 111320
+    if dt > GAP_S or de * de + dn * dn > SNAP_M * SNAP_M then
+      sm.ve, sm.vn, sm.eE, sm.eN = 0, 0, 0, 0
+    else
+      if dt >= 0.05 then
+        sm.ve = sm.ve + 0.6 * (de / dt - sm.ve)
+        sm.vn = sm.vn + 0.6 * (dn / dt - sm.vn)
+      end
+      -- where the map was drawn, seen from the new fix: that offset fades out
+      sm.eE, sm.eN = sm.de - de, sm.dn - dn
+    end
+    sm.fLat, sm.fLon, sm.t = la, lo, now
+  end
+  local k = math.exp(-math.max(0, now - sm.at) / BLEND_S)
+  sm.eE, sm.eN, sm.at = sm.eE * k, sm.eN * k, now
+  local ve, vn = sm.ve, sm.vn
+  if (s.gspd ~= nil and s.gspd < MOVE_MS) or ve * ve + vn * vn < MOVE_MS * MOVE_MS then ve, vn = 0, 0 end
+  local p = math.min(now - sm.t, PRED_MAX)
+  sm.de, sm.dn = ve * p + sm.eE, vn * p + sm.eN
+  return la + sm.dn / 111320, lo + sm.de / mlon
+end
 
+-- ---------------------------------------------------------------- fixed view
+-- Map view "Fixed" (zoomMode 2, as Yaapu's map): the map stands still and the aircraft moves over
+-- it. When the aircraft comes within FIX_EDGE of an edge, a new centre FIX_LEAD of the screen ahead
+-- of it along its track is picked (on the aircraft when it isn't moving). Its tiles load while the
+-- old view stays (EdgeTX decodes at the load, two per wakeup); once all of them are in, the map
+-- moves in one frame. Taken anyway after FIX_WAIT_S, or once the aircraft is off the screen.
+-- A zoom change starts again on the aircraft. Always north up.
+local FIX_EDGE, FIX_LEAD, FIX_WAIT_S = 0.15, 0.25, 3
+local fixC, fixN = nil, nil   -- the centre now, the next one while its tiles load: { lat, lon, z, at }
+function M.resetFixed() fixC, fixN = nil, nil end
+function M.fixedState() return fixC, fixN end   -- (the sims)
+function M.fixedCommit() if fixN then fixC, fixN = fixN, nil end end
+-- the centre to draw this frame (instant: no tiles to wait for)
+function M.fixedCentre(pLat, pLon, w, h, ppm, zkey, instant)
+  if fixC == nil or fixC.z ~= zkey then
+    fixC, fixN = { lat = pLat, lon = pLon, z = zkey }, nil
+    return fixC
+  end
+  local ml = 111320 * math.cos(math.rad(fixC.lat))
+  local ax, ay = math.abs((pLon - fixC.lon) * ml * ppm), math.abs((pLat - fixC.lat) * 111320 * ppm)
+  if fixN == nil and (ax > w * (0.5 - FIX_EDGE) or ay > h * (0.5 - FIX_EDGE)) then
+    local ve, vn = sm.ve or 0, sm.vn or 0
+    local v = math.sqrt(ve * ve + vn * vn)
+    local de, dn = 0, 0
+    if v >= MOVE_MS then de, dn = ve / v * FIX_LEAD * w / ppm, vn / v * FIX_LEAD * h / ppm end
+    fixN = { lat = pLat + dn / 111320, lon = pLon + de / (111320 * math.cos(math.rad(pLat))), z = zkey,
+             at = os.clock() }
+  end
+  if fixN and (instant or os.clock() - fixN.at > FIX_WAIT_S or ax > w / 2 or ay > h / 2) then M.fixedCommit() end
+  return fixC
+end
+
+-- a fresh start (model switch): the trail and its origin
+function M.reset() M.resetTrail() org = nil M.resetSmooth() M.resetFixed() end
+
+local TRAIL_JUMP_M = 5000
 function M.addTrail(lat, lon, rangeM)
   if not lat then return end
   local t = os.clock()
@@ -56,6 +134,9 @@ function M.addTrail(lat, lon, rangeM)
     -- standing still adds nothing, so a parked aircraft keeps the trail it came in on
     local le, ln = trail.e[trail.head], trail.n[trail.head]
     if (e - le) ^ 2 + (n - ln) ^ 2 < 4 then return end
+    -- a jump no aircraft makes between two trail points (a bad position) starts a new trail, so
+    -- no trail segment is ever kilometres long on the screen
+    if (e - le) ^ 2 + (n - ln) ^ 2 > TRAIL_JUMP_M ^ 2 then trail.count = 0 end
   end
   trailAt = t
   trail.head = trail.head % TRAIL_MAX + 1
@@ -115,6 +196,44 @@ M.fmtDist = fmtDist
 -- the main page's Lua time on an X18; bad telemetry is now checked once per update where it comes
 -- in (H.draw), and coordinates floor straight away as EdgeTX's always did (at most 1 px apart)
 local I = math.floor
+
+-- Lines are cut to the map before they are drawn when an end is far outside it. With no GPS fix
+-- the position can jump across the world between updates (Marcin, X18, 1.1.0h: the radio froze
+-- and needed its battery out, zooming in made it worse): the trail, the mission legs and the line
+-- to the waypoint then reached 90 million px, and lcd.setClipping only hides the pixels - the radio
+-- still works its way along the whole line. Near the map (within FAR px) a line is drawn as it is.
+local LX0, LY0, LX1, LY1 = 0, 0, 0, 0   -- the map's rectangle (M.draw)
+local FAR = 2000
+local function lineC(x1, y1, x2, y2)
+  -- both ends past the same edge: nothing of it shows (most of an off-screen trail or mission)
+  if (x1 < LX0 and x2 < LX0) or (x1 > LX1 and x2 > LX1) or (y1 < LY0 and y2 < LY0) or (y1 > LY1 and y2 > LY1) then
+    return
+  end
+  if x1 > LX0 - FAR and x1 < LX1 + FAR and y1 > LY0 - FAR and y1 < LY1 + FAR
+     and x2 > LX0 - FAR and x2 < LX1 + FAR and y2 > LY0 - FAR and y2 < LY1 + FAR then
+    lcd.drawLine(x1, y1, x2, y2)   -- (EdgeTX truncates the coordinates itself)
+    return
+  end
+  -- Liang-Barsky, written out: the part of the line inside the map, if any
+  local dx, dy = x2 - x1, y2 - y1
+  if dx ~= dx or dy ~= dy or x1 ~= x1 or y1 ~= y1 then return end   -- NaN (or infinite) ends
+  local t0, t1, r = 0, 1, 0
+  if dx ~= 0 then
+    local a, b = (LX0 - x1) / dx, (LX1 - x1) / dx
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+  elseif x1 < LX0 or x1 > LX1 then return end
+  if dy ~= 0 then
+    local a, b = (LY0 - y1) / dy, (LY1 - y1) / dy
+    if a > b then a, b = b, a end
+    if a > t0 then t0 = a end
+    if b < t1 then t1 = b end
+  elseif y1 < LY0 or y1 > LY1 then return end
+  if not (t0 <= t1) then return end
+  lcd.drawLine(I(x1 + t0 * dx), I(y1 + t0 * dy), I(x1 + t1 * dx), I(y1 + t1 * dy))
+end
+M.lineC = lineC   -- (the sims)
 -- Lighter drawing on every radio (EdgeTX / OpenTX since test17, Ethos since test36): numbers on
 -- every other tape tick, 15 deg heading ticks, 10 deg pitch rungs numbered on one side, no 45 deg
 -- roll ticks, one-pixel text shadows. The full set put a tester's X18 over Ethos's per-call Lua
@@ -299,7 +418,11 @@ end
 function M.draw(x, y, w, h, s, o)
   -- no position yet (no GPS fix): centre on o.center (last known position, or home) so the
   -- tiles and range rings still show; the aircraft itself is not drawn then
-  local lat, lon = s.lat, s.lon
+  -- the aircraft as drawn: smoothed between fixes (smoothPos)
+  local pLat, pLon = M.smoothPos(s)
+  local lat, lon = pLat, pLon
+  -- fixed view (o.fixed): the map's centre is set below, once the scale is known
+  local fixed = o.fixed and not o.mini and not o.focus and not o.home
   local fallback = false
   -- mission editor: centred on the selected item (o.focus); the aircraft and home where they are
   if o.focus then lat, lon = o.focus[1], o.focus[2]
@@ -322,7 +445,12 @@ function M.draw(x, y, w, h, s, o)
   end
   -- screen angle of a bearing is bearing + rot (heading up: rot = -yaw).
   -- Tiles cannot be rotated cheaply on the radio, so a tiled map is always north up.
-  local rot = (not useTiles and o.orient == "heading" and s.yaw) and -s.yaw or 0
+  if fixed and pLat ~= nil then
+    local fc = M.fixedCentre(pLat, pLon, w, h, ppm, useTiles and o.tz or -(o.level or 0), not useTiles)
+    lat, lon = fc.lat, fc.lon
+  end
+  if not o.mini then M.fullFixed = fixed and pLat ~= nil end
+  local rot = (not fixed and not useTiles and o.orient == "heading" and s.yaw) and -s.yaw or 0
   local rr = math.rad(-rot)
   local sr, cr = math.sin(rr), math.cos(rr)
 
@@ -338,15 +466,16 @@ function M.draw(x, y, w, h, s, o)
   end
 
   -- the aircraft: in the centre, or (home-centred view) where it is relative to home
-  local acShown = s.lat ~= nil
+  local acShown = pLat ~= nil
   local ade, adn, acx, acy = 0, 0, cx, cy
-  if acShown and (s.lat ~= lat or s.lon ~= lon) then
-    ade = (s.lon - lon) * 111320 * math.cos(math.rad(lat))
-    adn = (s.lat - lat) * 111320
+  if acShown and (pLat ~= lat or pLon ~= lon) then
+    ade = (pLon - lon) * 111320 * math.cos(math.rad(lat))
+    adn = (pLat - lat) * 111320
     acx, acy = scr(ade, adn)
   end
 
   lcd.setClipping(I(x), I(y), I(w), I(h))
+  LX0, LY0, LX1, LY1 = x, y, x + w, y + h
   lcd.color(C.bg)
   lcd.drawFilledRectangle(I(x), I(y), I(w), I(h))
 
@@ -356,7 +485,40 @@ function M.draw(x, y, w, h, s, o)
     local gx, gy = TL.toPixel(lat, lon, z)
     local x0, x1 = math.floor((gx - w / 2) / T), math.floor((gx + w / 2) / T)
     local y0, y1 = math.floor((gy - h / 2) / T), math.floor((gy + h / 2) / T)
-    TL.view(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T))
+    -- the minimap keeps the map page's window (and its ring) loaded: see TL.view. The map page is
+    -- around the aircraft, or (fixed view) around the fixed centre: then the minimap's own window too
+    local k0, k1, k2, k3
+    if not o.mini then M.fullW, M.fullH = w, h
+    elseif M.fullW and M.fullW > w then
+      local fx, fy = gx, gy
+      if M.fullFixed and fixC and fixC.z == z then fx, fy = TL.toPixel(fixC.lat, fixC.lon, z) end
+      k0, k2 = math.floor((fx - M.fullW / 2) / T) - 1, math.floor((fx + M.fullW / 2) / T) + 1
+      k1, k3 = math.floor((fy - M.fullH / 2) / T) - 1, math.floor((fy + M.fullH / 2) / T) + 1
+      k0, k1 = math.min(k0, x0 - 1), math.min(k1, y0 - 1)
+      k2, k3 = math.max(k2, x1 + 1), math.max(k3, y1 + 1)
+    end
+    if fixed and fixN then
+      -- fixed view, next centre picked: its window loads (and both windows stay) while this one
+      -- is drawn; once every tile of it is in, it is taken and shows from the next frame
+      local ngx, ngy = TL.toPixel(fixN.lat, fixN.lon, z)
+      local n0, n2 = math.floor((ngx - w / 2) / T), math.floor((ngx + w / 2) / T)
+      local n1, n3 = math.floor((ngy - h / 2) / T), math.floor((ngy + h / 2) / T)
+      TL.view(z, n0, n1, n2, n3, math.floor(ngx / T), math.floor(ngy / T),
+              math.min(x0, n0) - 1, math.min(y0, n1) - 1, math.max(x1, n2) + 1, math.max(y1, n3) + 1)
+      -- the next window is queued once (a get per tile: about 60 on an 800 x 480 screen, on top of
+      -- the screen drawn: 89 % of the EdgeTX limit when done on every frame); after that the
+      -- queue running empty says it has loaded
+      if not fixN.queued then
+        for ty = n1, n3 do
+          for tx = n0, n2 do TL.get(z, tx, ty) end
+        end
+        fixN.queued = true
+      elseif TL.pending() == 0 then
+        M.fixedCommit()
+      end
+    else
+      TL.view(z, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T), k0, k1, k2, k3)
+    end
     -- just zoomed: the last zoom's tiles, stretched, until this zoom's have loaded (no blank map)
     local bk = TL.backs and TL.backs()
     if bk then
@@ -426,6 +588,7 @@ function M.draw(x, y, w, h, s, o)
       -- check to ask (its adapter never runs out early).
       local starved = (not OTX) and lcd.starved
       local a, b = cr * ppm, sr * ppm
+      -- (drawn directly: M.addTrail keeps every segment short, clipping each cost 14 points on a MK3)
       local te, tn, cnt, line = trail.e, trail.n, trail.count, lcd.drawLine
       local ox, oy = cx - se * a + sn * b, cy + se * b + sn * a   -- the screen point of (0, 0)
       while k < cnt do
@@ -447,11 +610,11 @@ function M.draw(x, y, w, h, s, o)
         idx = (idx + nk - k - 1) % TRAIL_MAX + 1
         k = nk
         local qx, qy = scr(trail.e[idx] - se, trail.n[idx] - sn)
-        lcd.drawLine(I(px), I(py), I(qx), I(qy))
+        lineC(px, py, qx, qy)
         px, py = qx, qy
       end
     end
-    if acShown then lcd.drawLine(I(px), I(py), I(acx), I(acy)) end
+    if acShown then lineC(px, py, acx, acy) end
   end
 
   -- mission (INAV download, ArduPilot mission file or learned waypoints)
@@ -490,11 +653,11 @@ function M.draw(x, y, w, h, s, o)
     lcd.color(C.wp)
     if OD_LITE then
       for i = first + 1, last do
-        if not mis[i].noLine then lcd.drawLine(PX[i - 1], PY[i - 1], PX[i], PY[i]) end
+        if not mis[i].noLine then lineC(PX[i - 1], PY[i - 1], PX[i], PY[i]) end
       end
     else
       for i = first + 1, last do
-        if not mis[i].noLine then lcd.drawLine(I(PX[i - 1]), I(PY[i - 1]), I(PX[i]), I(PY[i])) end
+        if not mis[i].noLine then lineC(PX[i - 1], PY[i - 1], PX[i], PY[i]) end
       end
     end
     local r = o.mini and 3 or 8
@@ -525,7 +688,7 @@ function M.draw(x, y, w, h, s, o)
     local wx, wy = scr(ade + math.sin(b) * s.wpDist, adn + math.cos(b) * s.wpDist)
     lcd.color(C.wp)
     if wx > x and wx < x + w and wy > y and wy < y + h then
-      lcd.drawLine(I(acx), I(acy), I(wx), I(wy))
+      lineC(acx, acy, wx, wy)
       lcd.drawFilledCircle(I(wx), I(wy), o.mini and 3 or 5)
       if not o.mini and s.wpNum then lcd.drawText(I(wx + 7), I(wy - 7), "WP" .. s.wpNum) end
     end
@@ -601,7 +764,13 @@ function M.draw(x, y, w, h, s, o)
   if s.lat == nil then
     lcd.color(C.text)
     lcd.font(o.mini and FONT_XS or FONT_S)
-    lcd.drawText(I(cx), I(cy + (o.mini and 10 or 18)), "NO GPS", CENTERED)
+    -- NO GPS: none detected (ArduPilot fix type 0, or no satellite count from INAV / Betaflight).
+    -- NO FIX: a GPS without a 3D fix yet, 0 satellites included (ArduPilot fix 1 / 2; INAV and
+    -- Betaflight send no fix type, so any satellite count)
+    local waiting = s.fix == 1 or s.fix == 2 or (s.fc ~= "ArduPilot" and s.sats ~= nil)
+    local txt = "NO GPS"
+    if waiting then txt = o.mini and "NO FIX" or ("WAITING FOR GPS FIX" .. (s.sats and ("  " .. s.sats .. " sats") or "")) end
+    lcd.drawText(I(cx), I(cy + (o.mini and 10 or 18)), txt, CENTERED)
   end
 
   -- zoom controls (full map): + and - only, square and big enough for a thumb (test43; the PLANE /

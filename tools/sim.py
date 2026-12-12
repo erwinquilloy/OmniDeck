@@ -1036,6 +1036,35 @@ if TILES:
     for _ in range(5): step(0.2)
     widget.zoomMode = 0
     print('home-centred tile view OK')
+    # fixed view (zoomMode 2, as Yaapu): the map stands still while the aircraft crosses it, then
+    # moves in one step to a new centre ahead of it; that paint loads and draws the whole screen
+    widget.zoomMode = 2; widget.page = 2; widget.tz = 14
+    st['armed'] = True
+    for _ in range(5): step(0.2)
+    widget.page = 2
+    for _ in range(3): step(0.2)
+    coslat = math.cos(math.radians(HOME[0]))
+    jumps, last, worst = 0, None, 0.0
+    for dd in range(0, 20001, 50):    # east, 50 m per 0.25 s: the sim's tiles stop at z14, where the X20 map is ~7 km across
+        st['lat'], st['lon'] = project(HOME[0], HOME[1], dd, 90)
+        step(0.25)
+        fc = MAPm.fixedState()
+        assert fc is not None, 'fixed view has a centre'
+        if last is not None and (fc.lat, fc.lon) != last:
+            jumps += 1
+            assert not TLm.swapping(), 'fixed view: the new screen of tiles loaded in the re-centre paint'
+        last = (fc.lat, fc.lon)
+        mpp = TLm.mpp(fc.lat, widget.tz)
+        fx = (S.lon - fc.lon) * 111320 * coslat / mpp / (MAPm.lastHalfW + 8)
+        fy = (S.lat - fc.lat) * 111320 / mpp / (MAPm.lastHalfH + 8)
+        worst = max(worst, abs(fx), abs(fy))
+    assert jumps >= 2 and worst <= 1.0, 'fixed view: %d re-centres, aircraft at most %.2f of half the map' % (jumps, worst)
+    print('  fixed view: %d re-centres over 20 km at z%d, aircraft at most %.2f of half the map from the centre' % (jumps, widget.tz, worst))
+    render('map_fixed_%s.png' % tag, 2)
+    st['armed'] = False; st['lat'], st['lon'] = HOME
+    for _ in range(5): step(0.2)
+    widget.zoomMode = 0
+    print('fixed tile view OK')
     sys.exit(0)
 render('main_%s.png' % tag, 1)
 render('map_north_%s.png' % tag, 2)
@@ -1217,6 +1246,17 @@ widget.page = 3 if not NATIVE else 2
 wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
 assert widget.page == 4, 'summary joins the cycle with "Flight stats page" On'
 widget.statsPage = 0
+
+# RTN turns the page back, ENTER on (Marcin, X18 2026-12-12)
+widget.page = 2
+wt['event'](widget, consts['EVT_KEY'], consts['KEY_RTN_BREAK'], 0, 0)
+assert widget.page == 1, 'RTN from the map: main page, not %s' % widget.page
+wt['event'](widget, consts['EVT_KEY'], consts['KEY_RTN_BREAK'], 0, 0)
+last = widget.page
+assert last != 1, 'RTN from the main page: the last page of the cycle'
+wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
+assert widget.page == 1, 'ENTER from the last page (%s): main page, not %s' % (last, widget.page)
+print('RTN previous page OK (main <- map, main -> %s)' % last)
 
 st['armed'] = True                        # arming closes it, back to the main page
 for _ in range(5): step(0.2)
@@ -1532,10 +1572,23 @@ if not NATIVE and not TILES:
     assert S.lat is None and S.lon is None, '0,0 is no position (%s, %s)' % (S.lat, S.lon)
     widget.page = 2
     cv = Canvas(); drawn.clear(); wt['paint'](widget)
-    assert 'NO GPS' in [t for t, c, x in drawn], 'map says NO GPS'
     txt = [t for t, c, x in drawn]
+    assert any(x.startswith('WAITING FOR GPS FIX') for x in txt), 'fix type 1: map says WAITING FOR GPS FIX %s' % txt[-8:]
     assert 'LAST' in txt and '%.6f' % la in txt and '%.6f' % lo in txt, 'last position on the map page %s' % txt[-8:]
     cv.img.save(os.path.join(OUT, 'map_nofix_%s.png' % tag))
+    # a GPS without a 3D fix that sends a position anyway (Marcin, X18, 1.1.0h: the aircraft
+    # jumped around the world and the radio froze): ignored, the map stays on the last good one
+    st['lat'], st['lon'], st['fix'] = -33.86, 151.21, 1
+    for _ in range(6): step(0.2)
+    assert S.lat is None and S.lon is None, 'no 3D fix: position ignored (%s, %s)' % (S.lat, S.lon)
+    cv = Canvas(); drawn.clear(); wt['paint'](widget)
+    txt = [t for t, c, x in drawn]
+    assert 'LAST' in txt and '%.6f' % la in txt, 'no-fix junk keeps the last position %s' % txt[-8:]
+    # fix type 0: no GPS detected
+    st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 0
+    for _ in range(6): step(0.2)
+    cv = Canvas(); drawn.clear(); wt['paint'](widget)
+    assert 'NO GPS' in [t for t, c, x in drawn], 'fix type 0: map says NO GPS'
     st['lat'], st['lon'], st['fix'] = keep_pos
     for _ in range(6): step(0.2)
     assert S.lat is not None
@@ -3107,7 +3160,11 @@ assert widget.page == 7, ('tools page in the cycle when On', widget.page)
 # order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
 widget.paramsPage = 1
 KEY('KEY_RTN_BREAK')
-assert widget.page == 6, ('TOOLS -> PARAMS', widget.page)
+assert widget.page not in (6, 7), ('RTN on TOOLS -> previous page (2026-12-12)', widget.page)
+print('RTN on TOOLS -> page %s OK' % widget.page)
+widget.page = 7
+KEY('KEY_ENTER_BREAK')
+assert widget.page == 6, ('TOOLS -> PARAMS (ENTER)', widget.page)
 for _ in range(3): step(0.2)
 for _ in range(2):   # a row open: RTN goes to the tab column first
     KEY('KEY_RTN_BREAK')

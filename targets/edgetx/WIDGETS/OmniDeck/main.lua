@@ -161,7 +161,7 @@ local function event(w, evt, touch)
   elseif evt == EVT_VIRTUAL_PREV then
     UI.event(w, E.EVT_KEY, E.KEY_ROTARY_LEFT)
   elseif EVT_VIRTUAL_EXIT and evt == EVT_VIRTUAL_EXIT then
-    -- short RTN (long RTN leaves full screen): only the PARAMS and TOOLS pages use it
+    -- short RTN (long RTN leaves full screen): the page before; PARAMS and TOOLS use it themselves
     UI.event(w, E.EVT_KEY, E.KEY_RTN_BREAK)
   end
 end
