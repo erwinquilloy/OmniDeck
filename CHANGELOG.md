@@ -24,14 +24,16 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **TOOLS:** Baro / airspeed zero, Compass (nose north) and Reboot, disarmed. Level, Accel and Gyro answer "not in this firmware": ArduPilot can't run them from a script. Use Stratos or mLRS cbridge for those.
 - **Missions:** download onto the map (checked every 60 s while disarmed through the script) and the mission editor's Send (disarmed).
 - ArduPilot stops its telemetry for 5 s after each parameter answer while disarmed: the screen's values may stand still that long, and the edges no longer flash red for it, on any page.
+- Needs a firmware with Lua scripting and the OSD parameter menu (most H7 / F7 builds). Boards without a card slot work when ArduPilot uses onboard flash as its card: copy the script with Mission Planner's MAVFtp.
 - Bench-tested on stock ArduPlane 4.7.3 over ELRS.
 
 ### PARAMS page
 
-- **Betaflight SLIDERS** (new first group): the Configurator's tuning sliders over MSP simplified tuning: PID sliders off / RP / RPY, master multiplier, P & I, D, FF, dynamic damping, I, pitch:roll D and P / I / FF, gyro and D-term filter sliders (on / off, multiplier). Shown as in Configurator (1.00 = default). A save sends all sliders and Betaflight works out the PIDs, feedforward and filters again; the other groups are read again. While the PID sliders are on, a PID changed by hand is overwritten at the next slider save. 71 Betaflight settings in all.
+- **Betaflight SLIDERS** (new first group): the Configurator's tuning sliders over MSP simplified tuning: PID sliders off / RP / RPY, master multiplier, P & I, D, FF, dynamic damping, I, pitch:roll D and P / I / FF, gyro and D-term filter sliders (on / off, multiplier). Shown as in Configurator (1.00 = default). A save sends all sliders and Betaflight works out the PIDs, feedforward and filters again; the other groups are read again. While the PID sliders are on, a PID changed by hand is overwritten at the next slider save. 71 Betaflight settings in all. Credit: [MomoBrut](https://github.com/MomoBrut).
 - **INAV EZ TUNE** (new group after MC PID): `ez_enabled`, response, damping, stability, aggressiveness, axis ratio, filter, rate, expo, snappiness. A change is applied at once (OmniDeck asks INAV for its PIDs, which makes it run EZ Tune) and the hover PIDs are read again. Hidden on a plane; on a VTOL it can be changed in multirotor mode only. 72 INAV settings in all.
 - Rows of the SLIDERS and EZ TUNE groups show their labels instead of the CLI names.
 - **Your `params.txt` is never replaced** by an update: the zips carry `params_starter.txt`, and the first time Params page = User finds no `params.txt`, OmniDeck makes it from the starter. Setting names in it can be up to 40 characters.
+- **Opens with nothing picked:** the open group shows, but no group is highlighted. ENTER turns to the next page and RTN to the previous one, as on TOOLS. The wheel highlights a group; RTN steps back one level at a time (editor, rows, groups, nothing picked, previous page). The button in the lower right reads **NEXT >** with nothing picked and **< BACK** in a group. Leaving the page and coming back starts with nothing picked again.
 - **PX4 over mLRS:** no "The flight controller doesn't answer" flash while the mLRS bridge is still waking up.
 - **INAV over S.Port / F.Port:** an INAV start-up read that never gets an answer no longer leaves the page empty (INAV 9.1 + F.Port); OmniDeck goes on without it. On the X20 family the settings also load faster: up to 4 request frames an update, and more time before a read is asked again.
 
@@ -49,21 +51,23 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **Home centred with tiles:** the auto zoom uses the whole map: it zooms out only when the aircraft nears the map's own edge, and back in sooner on the way home.
 - **Map view Fixed** (new, as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. North up.
 - **EdgeTX, aircraft centred:** the map slides on between position updates and eases onto each new one, instead of jumping. The main page minimap keeps the map page's tiles, so the map page no longer reloads them each time.
-- **No freeze without a GPS fix:** a GPS with no fix could send positions anywhere on Earth, and zooming in on the map page froze the radio (X18). Lines far off the map are now cut before drawing, and a position counts only with a 3D fix (ArduPilot) or 5 or more satellites (INAV, Betaflight). The map shows **NO GPS** with no GPS, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until the fix.
+- **No freeze without a GPS fix:** a GPS with no fix could send positions anywhere on Earth, and zooming in on the map page froze the radio (X18). Lines far off the map are now cut before drawing, and a position counts only with a 3D fix (ArduPilot) or 5 or more satellites (INAV, Betaflight). The map shows **NO GPS** with no GPS, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until the fix: white on a black box, a quarter of the map below the centre (clear of the aircraft and home), in a font sized to the screen.
+- **Zoom range:** a zoom folder with no tiles in it no longer widens the range that + and − can reach.
 
 ### Links and flight controllers
 
 - **PX4 over ExpressLRS / Crossfire** is recognised from PX4's own CRSF mode names. No ARMED from the start (PX4 sends no armed state over CRSF, so none is shown, and no flight summary or armed / battery call-outs). PX4 sends "Auto" for Hold, Takeoff, Land, Follow Me, Precision Land and Descend, and "Unknown" for Position Slow, Orbit and VTOL Takeoff: shown and spoken as sent. PARAMS says it needs mLRS cbridge; TOOLS has no tools for PX4.
 - **PX4 plane:** Position and Hold keep those names, as QGroundControl shows them.
 - **ExpressLRS MAVLink mode** is recognised: PARAMS and TOOLS say at once that they need Link Mode Normal or mLRS, and the sensor check shows "AP/PX4 (ELRS MAVLink mode)".
+- **No false PX4:** stock ArduCopter over ELRS with the OmniDeck script was taken for a PX4 (the STABILIZE mode text, read before the frame type arrived, looked like PX4's) and the PARAMS page showed the PX4 list. OmniDeck now waits for the frame type. PX4 over mLRS without cbridge is no longer called ExpressLRS MAVLink mode. Found and tested by [MomoBrut](https://github.com/MomoBrut).
 
 ### Keys
 
-- **RTN turns to the previous page**, as ENTER turns to the next: Main, Map, Messages, flight summary, sensor check and TOOLS. On EdgeTX a short RTN; a long RTN still leaves full screen. PARAMS keeps its own RTN (close what is open, then leave to the main page).
+- **RTN turns to the previous page** (credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm)), as ENTER turns to the next: Main, Map, Messages, flight summary, sensor check and TOOLS. On EdgeTX a short RTN; a long RTN still leaves full screen. On PARAMS and TOOLS, RTN first closes what is open, one level at a time, then turns to the previous page.
 
 ### mLRS
 
-- **INAV over mLRS** (Rx Ser Link Mode mspX, Tx Ser Port cbridge) needs **mLRS 1.5.01 or later on the Tx** module. On 1.5.00 the Tx turns MSP off on the CRSF bridge and the radio gets no telemetry at all. The receiver can stay on 1.5.00.
+- **INAV over mLRS** (Rx Ser Link Mode mspX, Tx Ser Port cbridge) needs **mLRS 1.5.01 or later on the Tx** module. On 1.5.00 the Tx turns MSP off on the CRSF bridge and the radio gets no telemetry at all. The receiver can stay on 1.5.00: a 1.5.01 Tx binds it. mLRS 1.5.01 is a pre-release ([mLRS#560](https://github.com/olliw42/mLRS/pull/560)); the official 1.5.00, also as re-released, doesn't carry MSP over the bridge.
 
 ### Settings
 

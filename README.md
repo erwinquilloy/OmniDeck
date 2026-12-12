@@ -51,7 +51,7 @@
 Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md).
 
 - **Stock ArduPilot 4.7+ over ExpressLRS / Crossfire** ([the OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script)): a small Lua script on the flight controller's SD card gives stock ArduPilot what Stratos has over CRSF: the PARAMS page, the TOOLS page's Baro / airspeed zero, Compass and Reboot, the mission download and the mission editor's Send. No Stratos firmware needed. H7 / F7 boards.
-- **Betaflight SLIDERS** on the PARAMS page ([Betaflight settings](#betaflight-settings)): the Configurator's PID and filter sliders. A save makes Betaflight work out the PIDs and filters again, and the other groups are read again.
+- **Betaflight SLIDERS** on the PARAMS page ([Betaflight settings](#betaflight-settings)): the Configurator's PID and filter sliders. A save makes Betaflight work out the PIDs and filters again, and the other groups are read again. Credit: [MomoBrut](https://github.com/MomoBrut).
 - **INAV EZ TUNE** ([INAV settings](#inav-settings)): INAV's EZ Tune for multirotors, applied at once. Hidden on a plane; on a VTOL it can be changed in multirotor mode.
 - **Voice:** ArduPilot warnings are spoken (VTOL thrust loss, crash, critical battery, vibration compensation, landing complete, fence breached and cleared, Stratos's VTOL motor check), more flight modes (INAV Launch, Betaflight Autopilot and GPS Rescue, Rover Dock and Steering), and three new voices: Ava (US), Liam (Canada), Ryan (UK).
 - **Voice packs are a separate download** ([Install](#install)): extract them once at the card's root; OmniDeck updates leave them alone. The new call-outs need the voice packs from this release.
@@ -61,9 +61,13 @@ Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md)
 - **No red edges** while the PARAMS page or the mission download talks to stock ArduPilot over ExpressLRS (ArduPilot pauses its telemetry for 5 s after each parameter answer).
 - **Map view Fixed** ([Map](#map)): as in Yaapu, the map stands still and the aircraft moves over it; near an edge the map moves on ahead. On EdgeTX the aircraft-centred map also slides between position updates instead of jumping.
 - **No freeze without a GPS fix:** positions count only with a 3D fix (ArduPilot) or 5+ satellites (INAV, Betaflight), and the map shows **WAITING FOR GPS FIX** with the satellite count until then. Before, junk positions from a GPS without a fix could freeze the radio when zooming in.
-- **RTN turns to the previous page**, ENTER to the next ([Changing pages](#changing-pages)). On EdgeTX a short RTN; a long RTN still leaves full screen.
+- **RTN turns to the previous page**, ENTER to the next ([Changing pages](#changing-pages)). On EdgeTX a short RTN; a long RTN still leaves full screen. Credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm).
+- **PARAMS opens with nothing picked** ([Keys and touch](#keys-and-touch)): ENTER goes on to the next page and RTN back to the page before, as on TOOLS. Turn the wheel to pick a group; RTN steps back one level at a time. The button in the lower right reads **NEXT >** with nothing picked and **< BACK** in a group.
+- **WAITING FOR GPS FIX is easier to read:** white on a black box, a quarter of the map below the centre so the aircraft and home stay in view, in a font sized to the screen.
+- **Map zoom stays on levels that have tiles:** an empty zoom folder no longer widens the zoom range.
+- **PX4 detection** (tested by [MomoBrut](https://github.com/MomoBrut)): stock ArduCopter over ELRS with the OmniDeck script is no longer taken for PX4 (its STABILIZE mode text looked like PX4's), and PX4 over mLRS without cbridge is no longer called ExpressLRS MAVLink mode.
 - **INAV PARAMS over F.Port:** a start-up read INAV doesn't answer no longer leaves the page empty, and on the X20 family INAV settings load faster over S.Port / F.Port.
-- **INAV over mLRS** (mspX, Tx Ser Port = cbridge) needs **mLRS 1.5.01 or later on the Tx**: on 1.5.00 the radio gets no telemetry at all.
+- **INAV over mLRS** (mspX, Tx Ser Port = cbridge) needs **mLRS 1.5.01 or later on the Tx**: on 1.5.00 the radio gets no telemetry at all. See [mLRS versions](#mlrs-versions).
 - **The version** shows at the top of the settings (Ethos) and in the OmniDeck Setup title (EdgeTX).
 - **Your own lists:** setting names up to 40 characters (Betaflight's slider names).
 
@@ -146,12 +150,25 @@ The [PARAMS page](#params-page-parameter-editor), the [ArduPilot mission downloa
 
 ### Stock ArduPilot over ExpressLRS / Crossfire: the OmniDeck script
 
-For ArduPilot 4.7 or later without Stratos, on a flight controller that runs Lua scripts (2 MB flash: H7, F7; 1 MB F405 boards can't).
+A small Lua script for the flight controller that lets stock ArduPilot answer OmniDeck over ExpressLRS and Crossfire, without Stratos. It isn't needed with Stratos, over S.Port / F.Port, or over mLRS cbridge.
 
-1. Get `omnideck_params.lua`: in `OmniDeck_ArduPilot_script.zip` on the [releases page](https://github.com/erwinquilloy/OmniDeck/releases), or [from the source](https://github.com/erwinquilloy/OmniDeck/blob/main/ardupilot/omnideck_params.lua).
-2. Copy it to the flight controller's SD card, folder `APM/scripts` (make the folder if there is none).
-3. Set `SCR_ENABLE` = 1 and reboot. The Messages page then shows **OmniDeck params: CRSF mailbox NN**.
-4. ExpressLRS in **Link Mode Normal** (not MAVLink); Crossfire at 150 Hz. Keep the usual telemetry setup (`RC_OPTIONS` bit 8, CRSF passthrough).
+**Download:** `OmniDeck_ArduPilot_script.zip` from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases) (with a short README.txt), or [`omnideck_params.lua` from the source](https://github.com/erwinquilloy/OmniDeck/blob/main/ardupilot/omnideck_params.lua).
+
+**Requirements**
+
+- **ArduPilot 4.7 or later** (Plane, Copter, Rover). 4.6 and older can't add a CRSF menu from a script.
+- **A firmware with Lua scripting and ArduPilot's OSD parameter menu built in:** H7 and F7 boards with 2 MB flash. 1 MB F405 boards leave them out. Without them the messages say **OmniDeck params: no CRSF scripting in this firmware**.
+- **Storage for the script:** the SD card, or on a board without a card slot the onboard flash ArduPilot uses as its card (for example the Flywoo H743 Pro).
+- **The link:** ExpressLRS in **Link Mode Normal** (not MAVLink), or Crossfire at **150 Hz**. Keep the usual telemetry setup (`RC_OPTIONS` bit 8, CRSF passthrough).
+- **On the radio:** OmniDeck 1.1.0 or later, or the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0.
+
+**Install**
+
+1. Copy `APM/scripts/omnideck_params.lua` from the zip to the flight controller, folder `APM/scripts` (make the folder if there is none): with a card reader, or in Mission Planner › Config › **MAVFtp** (the only way on a board with onboard storage).
+2. Set `SCR_ENABLE` = 1, write the parameters and reboot.
+3. Check the messages (OmniDeck's Messages page, or the GCS): **OmniDeck params: CRSF mailbox NN** means it runs.
+
+If that line doesn't show: check `SCR_ENABLE` and the folder (`APM/scripts`, not `scripts`), and reboot once more. **CRSF menu failed** or **CRSF entry failed** means ArduPilot refused the script's CRSF menu: check that the receiver is set up as CRSF on that serial port.
 
 OmniDeck finds the script by itself: the first PARAMS read waits a few seconds, then values come about 0.2 s each. What it carries:
 
@@ -322,6 +339,18 @@ What reaches the radio decides what OmniDeck can show. Six ways in:
 | ELRS | Telemetry ratio **1:8 or more often** (1:4, 1:2). |
 | TBS Crossfire | **Dynamic** or **150 Hz forced**. At 50 Hz the telemetry runs seconds late with any flight controller, and Dynamic drops to 50 Hz far out ([why](#ardupilot-over-tbs-crossfire-at-50-hz)). |
 | mLRS, F.Port | The defaults work. |
+
+### mLRS versions
+
+| What | mLRS on the Tx module | Receiver |
+|---|---|---|
+| ArduPilot: PARAMS and missions (Tx Ser Port = cbridge) | 1.4.04 or later | one the Tx binds to |
+| PX4: PARAMS (Tx Ser Port = cbridge) | 1.4.04 or later | one the Tx binds to |
+| PX4: flight mode names in the top bar | 1.5.01 or later ([PX4 flight modes](#flight-modes)) | one the Tx binds to |
+| INAV over MSP: Rx Ser Link Mode = **mspX**, Tx Ser Port = **cbridge** | **1.5.01 or later** | 1.5.00 is fine |
+
+- **mLRS 1.5.01** is a pre-release on the [mLRS releases page](https://github.com/olliw42/mLRS/releases) (2026-11-29 or later). It has MSP over the CRSF bridge ([mLRS#560](https://github.com/olliw42/mLRS/pull/560)); 1.5.00, also as re-released, doesn't. Only the Tx module needs it: a 1.5.01 Tx binds a 1.5.00 receiver.
+- **The symptom on 1.5.00:** INAV with Tx Ser Port = cbridge gives **no telemetry at all** on the radio, because the 1.5.00 Tx turns MSP off on the bridge. Update the Tx to 1.5.01; until then a Tx Ser Port other than cbridge brings the telemetry back, without PARAMS.
 
 ## PX4
 
@@ -507,7 +536,7 @@ INAV in ANGL mode with no pitot: the speed box is green because the tape shows g
 
 ## Changing pages
 
-Tap the screen or press ENTER for the next page, RTN for the page before (EdgeTX: a short press; a long one leaves full screen). PARAMS keeps its own RTN ([keys](#keys-and-touch)). The wheel zooms the map and scrolls the messages. On EdgeTX this works in full screen.
+Tap the screen or press ENTER for the next page, RTN for the page before (EdgeTX: a short press; a long one leaves full screen). On PARAMS and TOOLS, RTN first steps back out of a group or a choice, then turns the page ([keys](#keys-and-touch)). The wheel zooms the map and scrolls the messages. On EdgeTX this works in full screen.
 
 A **Page switch** turns the pages with a switch on the radio, also when OmniDeck is not full screen: on Ethos in the widget settings, on EdgeTX in OmniDeck Setup. **Page switch action** picks how:
 
@@ -539,13 +568,15 @@ The **flight summary** opens by itself on disarm (if **Flight summary on disarm*
 - **Trail** in yellow. The **H** badge marks home; off the map it waits on the edge with the distance.
 - **Bottom bar:** the aircraft's latitude and longitude.
 - **Map view** and **Map orientation** settings: aircraft-centred, home-centred or fixed, north up or heading up. A tiled map is always north up. **Fixed** (as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. Always north up.
-- **No GPS fix:** the map shows **NO GPS** when no GPS is detected, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until a 3D fix (ArduPilot) or 5 satellites (INAV, Betaflight). Positions from before the fix are not used.
+- **No GPS fix:** the map shows **NO GPS** when no GPS is detected, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until a 3D fix (ArduPilot) or 5 satellites (INAV, Betaflight), on a black box below the centre so the aircraft and home stay in view. Positions from before the fix are not used.
 - **EDIT** (lower right, with **ArduPilot mission download** On and an ArduPilot flight controller): opens the [mission editor](#mission-editor) on EdgeTX colour radios and the Ethos X20 family.
 
 | | |
 |---|---|
 | ![Aircraft-centred map](docs/screens/map_aircraft.png) | ![Telemetry lost](docs/screens/telemetry_lost.png) |
 | Aircraft-centred, north up, home off to the south. | Telemetry lost: red frame, NO TELEMETRY, last position kept. |
+| ![Waiting for a GPS fix](docs/screens/map_nofix.png) | |
+| No fix yet: WAITING FOR GPS FIX with the satellite count, below the centre. | |
 
 ## Messages
 
@@ -608,7 +639,7 @@ TOOLS page credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm).
 
 ## PARAMS page (parameter editor)
 
-![PARAMS page, FLIGHT group](docs/screens/params.png)
+![PARAMS page on opening: nothing picked, NEXT > in the lower right](docs/screens/params.png)
 
 Read and change flight controller settings from the radio at the field, without a laptop: ArduPilot (ArduPlane, ArduCopter and Rover, each with its own list), [PX4](#px4-parameters) over mLRS, [INAV](#inav-settings) 9.1 or later and [Betaflight](#betaflight-settings) 4.5, 2025.12 or 2026.6. Turn it on with **Params page**: **Auto** shows the built-in list for the flight controller and vehicle, **User** [your own list](#your-own-list-paramstxt-params-page--user) (Off by default); the page then joins the page cycle whenever the flight controller is one of them. It works on every colour radio: Ethos X20 family, X18, and EdgeTX. Check [what you need](#parameters-and-missions-what-you-need) first: over S.Port and F.Port any ArduPilot answers; over ELRS and Crossfire it needs ArduPlane Stratos v2.2.1 or later, or stock ArduPilot 4.7+ with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script); over mLRS, the cbridge setting (and only that for PX4). On black-and-white radios use the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor).
 
@@ -670,14 +701,18 @@ VTOL and Q PID show only on a quadplane (`Q_ENABLE` 1). Choice parameters such a
 
 ### Keys and touch
 
+The page opens with **nothing picked**: the open group shows, but no group is highlighted, as on the TOOLS page.
+
 | Where | Wheel | ENTER | RTN | Touch |
 |---|---|---|---|---|
-| Group column (left) | Moves the highlight. Nothing is opened or read | Opens the group, cursor on its first row | Next page | Tap a group to open it |
-| Rows (right) | Moves the cursor, inside the open group | Opens the editor for that row | Back to the group column | Tap a row to edit it |
+| Nothing picked (on opening) | Highlights the open group | Next page | Previous page | **NEXT >**: next page. Tap a group to open it |
+| Group column (left) | Moves the highlight. Nothing is opened or read | Opens the group, cursor on its first row | Back to nothing picked | **< BACK**: nothing picked. Tap a group to open it |
+| Rows (right) | Moves the cursor, inside the open group | Opens the editor for that row | Back to the group column | **< BACK**: nothing picked. Tap a row to edit it |
 | Editor | Changes the value by its step | Saves | Back, without saving | **-**, **+** (hold to repeat), **Back**, **Save** (X18: also **-10**, **+10**) |
 
-- **< BACK** in the lower right does the same as RTN. When a group has more rows than fit, up and down arrows appear left of it; groups that fit show none.
-- A tap that hits no button does nothing, so the page is never left by a missed tap. Leave it with RTN or BACK: once from the group column, twice from a group's rows. Only the "doesn't answer" screen, which has no buttons, turns the page on a tap.
+- **RTN steps back one level at a time:** editor, rows, group column, nothing picked, then the previous page. Coming back to the page, nothing is picked again.
+- The button in the lower right reads **NEXT >** with nothing picked and **< BACK** in a group. When a group has more rows than fit, up and down arrows appear left of it; groups that fit show none.
+- A tap that hits no button or row does nothing, so the page is never left by a missed tap. Only the "doesn't answer" screen, which has no buttons, turns the page on a tap; there ENTER is the next page and RTN the previous one.
 - The bottom line shows the keys for where you are.
 - **Leaving the page drops a change you didn't save:** turn the page (RTN, a page switch, the summary at disarm) with the editor open and the value is thrown away; coming back shows the flight controller's value. A Save already pressed still goes through.
 - **Big steps:** the X18 has **-10 / +10** buttons and the X20 and EdgeTX a row above - + (where it fits). They move **ten steps of that row**, and are labelled with the real jump: -500 / +500 on a 50 ms step, -5 / +5 on a 0.5 m step; on a step-1 row they read -10 / +10.
@@ -918,7 +953,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 Without tiles you get a vector map with range rings. For satellite or street maps, OmniDeck reads the tile folders used by the [ETHOS Mapping Widget](https://github.com/b14ckyy/ETHOSMappingWidget-Revisited), so tiles made for it, and Yaapu's Google tiles, work as they are. You don't need the Mapping Widget itself.
 
 1. On a PC open the [High Resolution Map Generator](https://martinovem.github.io/High-Resolution-Map-Generator/) in Chrome or Edge.
-2. Set **Output Target** to **b14ckyy ETHOS Mapping Widget**.
+2. Set **Output Target** to **b14ckyy ETHOS Mapping Widget**. On EdgeTX copy the result to `IMAGES` instead of `bitmaps` (below). INAV Configurator 10 has the same generator in its **Map Generator** tab. An **OmniDeck** target that writes the EdgeTX path by itself is proposed for both ([generator#9](https://github.com/MartinovEm/High-Resolution-Map-Generator/pull/9), [inav-configurator#2881](https://github.com/iNavFlight/inav-configurator/pull/2881)).
 3. Pick the provider and map type, for example Google Satellite, and a zoom range such as 12 to 17. Draw a box larger than the area you fly in.
 4. Save or extract the result. It is a `maps` folder with provider, type and zoom folders inside.
 5. Copy that `maps` folder to the path for your radio below. Capitals matter: `GOOGLE/Satellite`, not `google/satellite`.
@@ -951,6 +986,7 @@ IMAGES/yaapu/maps/                 Yaapu Google tiles
 One tile: `/IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/27470/15200.jpg`. In OmniDeck Setup › **Map tiles**: Auto (first set found), Off, or a set by name.
 
 - JPG tiles load fastest; PNG works too.
+- **Zoom range:** + and − stop at the lowest and highest zoom folders that hold tiles; an empty zoom folder is skipped.
 - **Ethos:** after a zoom change the whole screen of tiles is loaded and drawn at once (one longer frame), with **ZOOM n** over the map for a second, as in Yaapu. While flying, new tiles are queued nearest the aircraft first.
 - **EdgeTX:** after a zoom change the old zoom stays on screen, stretched, until every tile of the new one has loaded; then it switches at once. Two tiles load per update, and the tiles one past each edge load ahead so the next row is ready before it scrolls in.
 
@@ -1098,7 +1134,8 @@ OmniDeck is written by Erwin Quilloy. It builds on what these projects worked ou
 - **[iNav OpenTX Telemetry Widget](https://github.com/iNavFlight/OpenTX-Telemetry-Widget)** (iNavFlight): how INAV flight time is counted, from arming.
 - **dashx Project:** reading Ethos's own telemetry-lost flag, so a lost link shows at once.
 - **[LeoBar (leobarua)](https://github.com/leobarua):** hardware.
-- **[Marcin J (jaroszmm)](https://github.com/jaroszmm):** contributor and tester, and credit for the TOOLS page.
+- **[Marcin J (jaroszmm)](https://github.com/jaroszmm):** contributor and tester, and credit for the TOOLS page and the RTN previous-page patch.
+- **[MomoBrut](https://github.com/MomoBrut):** tester, PX4 tests, and credit for the Betaflight SLIDERS patch.
 - **Testers:** thank you to everyone who tested the pre-release builds and sent feedback.
 - **Voices:** Aria and Guy are generated with Microsoft Edge text-to-speech voices.
 

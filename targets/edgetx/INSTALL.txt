@@ -66,15 +66,23 @@ WHAT'S NEW IN 1.1.0 (after 1.0.1)
 - No freeze without a GPS fix: a GPS with no fix could send positions anywhere on Earth, and
   zooming in on the map froze the radio. A position now counts only with a 3D fix (ArduPilot) or
   5+ satellites (INAV, Betaflight). The map shows NO GPS with no GPS, and WAITING FOR GPS FIX with
-  the satellite count (minimap: NO FIX) until the fix.
+  the satellite count (minimap: NO FIX) until the fix, on a black box below the centre, in a font
+  sized to the screen.
 - RTN turns to the previous page, ENTER to the next (Main, Map, Messages, summary, sensor check,
-  TOOLS): a short RTN; a long RTN still leaves full screen. PARAMS keeps its own RTN (close what
-  is open, then back to the main page).
+  TOOLS): a short RTN; a long RTN still leaves full screen. On PARAMS and TOOLS, RTN first
+  closes what is open, then turns the page.
+- PARAMS opens with nothing picked: ENTER = next page, RTN = previous page, as on TOOLS. The
+  wheel highlights a group; RTN steps back one level at a time. The button in the lower right
+  reads NEXT > with nothing picked and < BACK in a group.
+- No false PX4: stock ArduCopter over ELRS with the OmniDeck script was taken for a PX4 (PARAMS
+  showed the PX4 list). PX4 over mLRS without cbridge is no longer called ELRS MAVLink mode.
+- Map: an empty zoom folder no longer widens the zoom range.
 - PARAMS, INAV over S.Port / F.Port: a start-up read INAV doesn't answer no longer leaves the page
   empty (INAV 9.1 + F.Port).
 - INAV over mLRS (Rx Ser Link Mode mspX, Tx Ser Port cbridge) needs mLRS 1.5.01 or later on the
   Tx module: on 1.5.00 the Tx turns MSP off on the bridge and the radio gets no telemetry at all.
-  The receiver can stay on 1.5.00.
+  The receiver can stay on 1.5.00 (a 1.5.01 Tx binds it). 1.5.01 is a pre-release on the mLRS
+  releases page; the official 1.5.00 doesn't have it.
 - The OmniDeck version shows in the OmniDeck Setup title.
 
 WHAT'S NEW IN 1.0.1 (after 1.0.0)
