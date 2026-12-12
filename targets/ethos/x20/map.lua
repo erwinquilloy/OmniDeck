@@ -711,7 +711,12 @@ function M.draw(x, y, w, h, s, o)
     -- Betaflight send no fix type, so any satellite count)
     local waiting = s.fix == 1 or s.fix == 2 or (s.fc ~= "ArduPilot" and s.sats ~= nil)
     local txt = "NO GPS"
-    if waiting then txt = o.mini and "NO FIX" or ("WAITING FOR GPS FIX" .. (s.sats and ("  " .. s.sats .. " sats") or "")) end
+    local nsat = s.sats and ("  " .. s.sats .. " sats") or ""
+    if s.fix ~= nil and s.fix >= 3 then
+      -- 3D fix but no position yet: over CRSF the position comes on its own, after the fix
+      -- (MK3 + ArduPilot over ELRS read NO GPS with "3D 6" in the top bar, user 2026-12-12)
+      txt = o.mini and "NO POSITION" or ("WAITING FOR POSITION" .. nsat)
+    elseif waiting then txt = o.mini and "NO FIX" or ("WAITING FOR GPS FIX" .. nsat) end
     -- on a black box: white text alone was hard to read over map tiles; a quarter of the map
     -- below the centre, clear of the aircraft / home there (user 2026-12-12)
     -- font by the map's height (X20 / MK3 map page: large; X18 / MK2: standard), one size down

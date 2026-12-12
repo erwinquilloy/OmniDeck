@@ -1594,6 +1594,18 @@ if not NATIVE and not TILES:
     cv = Canvas(); drawn.clear(); wt['paint'](widget)
     txt = [t for t, c, x in drawn]
     assert 'LAST' in txt and '%.6f' % la in txt, 'no-fix junk keeps the last position %s' % txt[-8:]
+    # 3D fix, 6 satellites, the position not here yet (0,0): WAITING FOR POSITION, not NO GPS
+    # (user's MK3 + ArduPilot over ELRS, 2026-12-12)
+    st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 3
+    _sats0, st['sats'] = st['sats'], 6
+    for _ in range(6): step(0.2)
+    assert S.lat is None, '0,0 with a 3D fix is still no position (%s)' % S.lat
+    cv = Canvas(); drawn.clear(); wt['paint'](widget)
+    txt = [t for t, c, x in drawn]
+    assert any(x.startswith('WAITING FOR POSITION') and '6 sats' in x for x in txt), '3D fix, no position %s' % txt[-8:]
+    assert not any(x == 'NO GPS' for x in txt), 'no NO GPS with a 3D fix %s' % txt[-8:]
+    cv.img.save(os.path.join(OUT, 'map_nopos_%s.png' % tag))
+    st['sats'] = _sats0
     # fix type 0: no GPS detected
     st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 0
     for _ in range(6): step(0.2)
