@@ -63,8 +63,9 @@ WHAT'S NEW IN 1.1.0 (after 1.0.1)
 - No freeze without a GPS fix: a GPS with no fix could send positions anywhere on Earth, and
   zooming in on the map froze the radio. A position now counts only with a 3D fix (ArduPilot) or
   5+ satellites (INAV, Betaflight). The map shows NO GPS with no GPS, and WAITING FOR GPS FIX with
-  the satellite count (minimap: NO FIX) until the fix, on a black box below the centre, in a font
-  sized to the screen.
+  the satellite count (minimap: NO FIX) until the fix, then WAITING FOR POSITION (minimap: NO
+  POSITION) while a 3D fix has no position yet, on a black box below the centre, in a font sized
+  to the screen.
 - RTN turns to the previous page, ENTER to the next (Main, Map, Messages, summary, sensor check,
   TOOLS). On PARAMS and TOOLS, RTN first closes what is open, then turns the page.
 - PARAMS opens with nothing picked: ENTER = next page, RTN = previous page, as on TOOLS. The
