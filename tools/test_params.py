@@ -149,6 +149,9 @@ if NEW:
         """highlight a tab, ENTER (opened, read), RTN: the page stays on that tab"""
         hi_to(tab); P.key(S, 'enter'); P.key(S, 'back')
 
+# the page opens with nothing picked, as TOOLS (user 2026-12-12): no group highlighted
+check('opens with nothing picked: no group highlighted', P._focus() == 'none' and P._hi() is None)
+
 # 2 Q_ENABLE then the list reads; missing params become n/a without hanging
 state['busy'] = True
 run(40)
@@ -171,7 +174,12 @@ else:
     check('RTN in the rows: back to the tab column, highlight on the open tab', P._focus() == 'tabs' and P._hi() == 'FLIGHT')
     hi_to('TECS')
     check('wheel on the tabs: highlight moves, FLIGHT stays open', P._hi() == 'TECS' and P._tab() == 'FLIGHT')
-    check('RTN in the tab column turns the page', P.key(S, 'back') == 'next' and P._focus() == 'tabs')
+    check('RTN in the tab column: nothing picked, FLIGHT still shown', P.key(S, 'back') is True and P._focus() == 'none' and P._hi() is None and P._tab() == 'FLIGHT')
+    check('nothing picked: ENTER = next page', P.key(S, 'enter') == 'next' and P._focus() == 'none')
+    check('nothing picked: RTN = previous page', P.key(S, 'back') == 'prev' and P._focus() == 'none')
+    P.key(S, 'right')
+    check('wheel from nothing picked: highlight on the open group, not moved', P._focus() == 'tabs' and P._hi() == 'FLIGHT')
+    hi_to('TECS')
     P.key(S, 'enter')
     check('ENTER on a tab: opens it, cursor on its first row', P._focus() == 'rows' and P._tab() == 'TECS' and P._row() == rows_of('TECS')[0])
     for _ in range(80): P.key(S, 'right')
@@ -195,6 +203,9 @@ check('one PARAM_SET only', ap.sets == 1)
 check('read-back shows "Saved and verified"', P.phase() == 'Saved and verified')
 P.key(S, 'enter')                          # unchanged now: closes
 check('ENTER on a saved value closes the editor', not P.editing())
+if NEW:
+    P.leave()
+    check('page left and back: nothing picked, TECS still shown', P._focus() == 'none' and P._hi() is None and P._tab() == 'TECS')
 
 # 3 a PID gain (float) by its doc step, then ARMING_SKIPCHK bits
 def select(name):
@@ -454,7 +465,7 @@ P3.key(SC, 'right'); P3.key(SC, 'enter'); runc(3)
 check('CRSF: save AIRSPEED_CRUISE +0.5, "Saved and verified"', abs(ap.p['AIRSPEED_CRUISE'] - (b0 + 0.5)) < 1e-6 and P3.phase() == 'Saved and verified')
 P3.key(SC, 'back'); P3.key(SC, 'back')
 if NEW:
-    check('CRSF: RTN twice from the rows turns the page', P3._focus() == 'tabs' and P3.key(SC, 'back') == 'next')
+    check('CRSF: RTN from the rows: groups, nothing picked, then the page before', P3._focus() == 'tabs' and P3.key(SC, 'back') is True and P3._focus() == 'none' and P3.key(SC, 'back') == 'prev')
 else:
     check('CRSF: ENTER with no row picked turns the page', P3.key(SC, 'enter') == 'next')
 # a flight controller that never answers (upstream ArduPilot over ELRS, mLRS, ELRS MAVLink mode)

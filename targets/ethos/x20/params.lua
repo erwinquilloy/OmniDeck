@@ -1125,7 +1125,7 @@ local function mspReply(cmd, b, err)
     BFX.mod.forVersion(mnr)
     LIST, BFX.blk = BFX.mod.rows, {}
     vals, vbytes, edit = {}, {}, nil
-    sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+    sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "none", nil, nil
     rebuild()
     IN.state = "version"
     return
@@ -1472,7 +1472,7 @@ end
 local sel, top, grp = 0, 0, nil   -- selected row in vis (0 none), list scroll, group shown
 -- two columns (Marcin 2026-11-15): the cursor is on the tabs (the wheel moves a highlight, nothing
 -- is opened or read until ENTER) or on the open tab's rows (the wheel stays inside that tab)
-local focus, tabCur, lastSel = "tabs", nil, nil
+local focus, tabCur, lastSel = "none", nil, nil
 local bitCur = 1
 local saveReq = nil
 local msgAt = 0
@@ -1505,7 +1505,7 @@ function P.reset()
   P.PX.TYPE, P.PX.L, P.PX.job = {}, {}, nil
   edit, draft, editBase, phase, saveReq = nil, nil, nil, "", nil
   sel, top, grp, link, prev, rxSt = 0, 0, nil, nil, nil, nil
-  focus, tabCur, lastSel = "tabs", nil, nil
+  focus, tabCur, lastSel = "none", nil, nil
   mvSt, mvSkip = 0, 0
   IN.state, IN.variant, IN.ver, IN.meta, IN.profile, IN.plat, IN.vlink = "off", nil, nil, {}, nil, nil, nil
   if P.ezHide then P.ezHide = false rebuild() end
@@ -1621,7 +1621,7 @@ local function nextRead(rowsShown)
       if h ~= (P.ezHide == true) then
         P.ezHide = h
         rebuild()
-        if sel > #vis then sel, top, focus = 0, 0, "tabs" end
+        if sel > #vis then sel, top, focus = 0, 0, "none" end
       end
     end
   elseif qOn == nil then return "Q_ENABLE" end
@@ -2128,7 +2128,7 @@ local function service(s, pageOpen)
       -- ArduPilot <-> INAV: the other list, nothing read yet
       LIST = want == "MSP" and ILIST or APLIST
       vals, vbytes, qOn, edit = {}, {}, nil, nil
-      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "none", nil, nil
       rebuild()
     end
     if want == "MSP" then
@@ -2150,7 +2150,7 @@ local function service(s, pageOpen)
     if not l then return end
     if LIST ~= l and (l.user or LIST.user) then
       LIST, vals, vbytes, edit = l, {}, {}, nil
-      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "none", nil, nil
       rebuild()
       P.UL.say(l)
     end
@@ -2177,7 +2177,7 @@ local function service(s, pageOpen)
       LIST = want
       -- PX4 has no Q_ENABLE (ArduPilot's quadplane switch): never asked, no Q rows
       vals, vbytes, qOn, edit, P.PX.TYPE = {}, {}, false, nil, {}
-      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "none", nil, nil
       out, pend = {}, nil
       rebuild()
       return
@@ -2192,7 +2192,7 @@ local function service(s, pageOpen)
       vals, vbytes, edit = {}, {}, nil
       if want == APLIST or want.plane then qOn = nil else qOn = false end
       P.UL.say(want)
-      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "tabs", nil, nil
+      sel, top, grp, focus, tabCur, lastSel = 0, 0, nil, "none", nil, nil
       out, pend = {}, nil
       rebuild()
       return
@@ -2767,7 +2767,8 @@ function P.paint(w, W, H, s, u, ctx)
     lcd.drawText(6, by, status)
   else
     lcd.color(C.dim)
-    local hint = focus == "tabs" and "Wheel: pick group   ENTER: open   RTN: next page" or "ENTER: edit   RTN: groups"
+    local hint = (focus == "none" and "Wheel: pick group   ENTER: next page   RTN: previous page")
+      or (focus == "tabs" and "Wheel: pick group   ENTER: open   RTN: done") or "ENTER: edit   RTN: groups"
     if edit then
       hint = edit[10] == "bits" and "Wheel: move   ENTER: CHECK/SKIP or button   RTN: back"
         or "Wheel: change   ENTER: save   RTN: back"
@@ -2830,22 +2831,36 @@ local function openTab(g)
   if rs[1] then sel, focus = rs[1], "rows" else sel, focus = 0, "tabs" end
 end
 
--- RTN / BACK: rows -> the tab column (highlight on the open tab), tab column -> next page
-local function goBack()
-  if focus == "rows" then
+-- RTN: rows -> the tab column (highlight on the open tab) -> nothing picked -> the page before,
+-- as on TOOLS (user 2026-12-12). The BACK button (tap) skips the tab highlight: rows -> nothing.
+local function goBack(tap)
+  if focus == "rows" and not tap then
     grp = curGroup()
     focus, tabCur, sel = "tabs", grp, 0
     return true
   end
-  return "next"
+  if focus ~= "none" then
+    grp = curGroup()
+    focus, tabCur, sel = "none", nil, 0
+    return true
+  end
+  return "prev"
 end
 
 -- key: "left" | "right" | "enter" | "back"; returns true (used), false (not), or "next" (turn the page)
 function P.key(s, key)
   -- "doesn't answer" and the like: ENTER or RTN turns the page
-  if blocked(s) then return (key == "enter" or key == "back") and "next" or false end
+  if blocked(s) then return key == "enter" and "next" or key == "back" and "prev" or false end
   if edit then return editKey(s, key) end
   local d = key == "right" and 1 or key == "left" and -1 or 0
+  -- nothing picked (the page opens so, user 2026-12-12): ENTER the next page, RTN the one before;
+  -- the wheel puts the highlight on the open group (FLIGHT at first), then moves it
+  if focus == "none" then
+    if d ~= 0 then focus, tabCur = "tabs", curGroup() return true end
+    if key == "enter" then return "next" end
+    if key == "back" then return "prev" end
+    return false
+  end
   if focus == "tabs" then
     -- the wheel only moves the highlight: nothing is opened or read until ENTER
     local cur = tabCur or curGroup()
@@ -2904,7 +2919,7 @@ function P.tap(s, x, y)
   -- a tap next to the buttons does nothing (user 2026-11-15: a near-miss on an arrow turned the
   -- page); the page is left with RTN or BACK only, twice from the rows
   if not b then return true end
-  if b.k == "back" then return goBack() end
+  if b.k == "back" then return goBack(true) end
   if b.k == "rowup" then top = math.max(0, top - 1) return true end
   if b.k == "rowdn" then top = math.min(b.i, top + 1) return true end
   if b.k == "grp" then openTab(b.i) return true end
@@ -2958,6 +2973,9 @@ function P.leave()
   HOLD.cur = nil
   if saveReq or (pend and pend.set) then return end
   if edit then edit, draft, editBase, phase = nil, nil, nil, "" end
+  -- coming back: nothing picked again (the open group stays shown)
+  grp = curGroup()
+  focus, tabCur, sel = "none", nil, 0
 end
 
 function P.editing() return edit ~= nil end

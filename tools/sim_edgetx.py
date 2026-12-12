@@ -1328,15 +1328,23 @@ else:
         _ap_pump(); frame()
         assert not PRa.editing(), 'editor closed after the page was left'
         assert abs(_ap.p['AIRSPEED_CRUISE'] - 20.0) < 1e-6, ('nothing saved', _ap.p['AIRSPEED_CRUISE'])
-        # BACK in a tab: one tap goes to the tab column only, the page stays
+        # coming back: nothing picked (user 2026-12-12); a tap on a group opens it again
+        assert PRa._focus() == 'none' and PRa._hi() is None, ('back on PARAMS: nothing picked', PRa._focus())
+        _mk3tap(_pbox('grp', PRa._tab())); step(0.3)
         assert PRa._focus() == 'rows', PRa._focus()
+        # BACK in a tab: one tap = one step (rows -> nothing picked), the page stays
         _mk3tap(_pbox('back')); step(0.3)
-        assert wd.page == 6 and PRa._focus() == 'tabs', ('one BACK tap = one step back', wd.page, PRa._focus())
+        assert wd.page == 6 and PRa._focus() == 'none', ('one BACK tap = one step back', wd.page, PRa._focus())
         print('MK3 FIRST+BREAK+TAP: one step per tap, BACK once; unsaved edit dropped on leaving OK')
         PRa = _b = None   # let the PARAMS module be freed (checked below)
         print('params page S.Port: read, edit, save verified OK')
-    frame(G.EVT_VIRTUAL_EXIT)
-    assert wd.page == 1, 'RTN in the tab column leaves the params page, page %s' % wd.page
+    # RTN steps out (rows -> groups -> nothing picked), then goes to the page before (user 2026-12-12)
+    _w6 = wd.page; UIm.prevPage(wd); _want = wd.page; wd.page = _w6
+    for _ in range(4):
+        if wd.page != 6: break
+        frame(G.EVT_VIRTUAL_EXIT)
+    assert wd.page == _want and _want != 6, ('RTN with nothing picked: the page before', wd.page, _want)
+    wd.page = 1; frame()   # (the main page: TOOLS would keep the PARAMS code loaded)
     if wd.apMission != 1:
         # the PARAMS code leaves memory 10 s after the page is left, and comes back when opened
         _memf = L.eval('function() collectgarbage("collect") return collectgarbage("count") end')
@@ -1755,6 +1763,21 @@ if not NATIVE and not SPORT:
     st['armed'] = True; st['mode'] = 5; native.pop('FM', None); step(0.2, 5)
     assert not S.px4 and S.mode == 'FBWA', 'back to ArduPilot %s %s' % (S.px4, S.mode)
     print('PX4 mode over mLRS OK')
+    # stock ArduPilot copter over ELRS before its frame type (0x5007 id 1): STABILIZE sends "STAB"
+    # on mode 0, also a PX4 name; it latched PX4 (MomoBrut, 1.1.0i, 2026-12-12). No guess until then.
+    st['noframe'] = True; step(0.2, 5); S.frame = None   # (frames already queued drain first)
+    st['mode'] = 0; native['FM'] = 'STAB'; step(0.2, 25)
+    assert not S.px4, 'ArduPilot copter STAB before the frame type taken for PX4'
+    st['noframe'] = False; st['frame'] = 2; step(0.2, 15)
+    assert not S.px4, 'ArduPilot copter STAB (frame 2) taken for PX4'
+    st['noframe'] = True; step(0.2, 5); S.frame = None
+    native['FM'] = 'POSI'; step(0.2, 25)
+    assert not S.px4, 'PX4 guessed before the frame type'
+    st['noframe'] = False; step(0.2, 15)
+    assert S.px4 and S.mode == 'Position', 'PX4 over mLRS once the frame type came: %s %s' % (S.px4, S.mode)
+    st['frame'] = 1; st['mode'] = 5; native.pop('FM', None); step(0.2, 5)
+    assert not S.px4, 'back to ArduPilot'
+    print('PX4 guess waits for the frame type OK')
 
 # ---- PX4 PARAMS over the mLRS bridge (OD_PX4=copter|plane|vtol): mLRS sends its passthrough (the
 # usual feed) plus the aircraft's MAVLink in 0x82 bridge frames; tools/fake_px4.py answers as PX4 1.17.
@@ -2237,7 +2260,7 @@ if not OTX:
         frame(G.EVT_VIRTUAL_ENTER)
         if wd.page == 7: break
     assert wd.page == 7, ('tools page in the cycle when On', wd.page)
-    # order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
+    # order: sensor check, TOOLS, PARAMS, main
     wd.paramsPage = 1
     frame(G.EVT_VIRTUAL_EXIT)
     assert wd.page not in (6, 7), ('RTN on TOOLS -> previous page (2026-12-12)', wd.page)
@@ -2246,10 +2269,12 @@ if not OTX:
     frame(G.EVT_VIRTUAL_ENTER)
     assert wd.page == 6, ('TOOLS -> PARAMS (ENTER)', wd.page)
     for _ in range(3): _tpump(1)
-    for _ in range(2):   # a row open: RTN goes to the tab column first
-        frame(G.EVT_VIRTUAL_EXIT)
-        if wd.page != 6: break
-    assert wd.page == 1, ('RTN on PARAMS -> main page', wd.page)
+    frame(G.EVT_VIRTUAL_EXIT)   # PARAMS opens with nothing picked: RTN = the page before (user 2026-12-12)
+    assert wd.page == 7, ('RTN on PARAMS -> TOOLS, the page before', wd.page)
+    frame(G.EVT_VIRTUAL_ENTER); assert wd.page == 6
+    frame(G.EVT_VIRTUAL_ENTER)   # nothing picked: ENTER = the next page (main)
+    assert wd.page == 1, ('ENTER on PARAMS with nothing picked -> main page', wd.page)
+    print('PARAMS nothing picked: RTN -> TOOLS, ENTER -> main OK')
     wd.paramsPage, wd.page = 0, 7
     G._MAXN['refresh'] = 0
     _pt = None

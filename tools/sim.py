@@ -1197,6 +1197,11 @@ print('input checks OK')
 getV = L.execute('''return function(W, name) for i = 1, 300 do local n, v = debug.getupvalue(W.wakeup0 or W.wakeup, i)
     if n == nil then break end if n == name then return v end end end''')
 FS = getV(wt, 'FS')
+# ui.lua's prevPage (an upvalue of event): the page RTN goes to (test harness)
+_prevF = L.execute('''return function(W, w) local f = W.event0 or W.event
+  for i = 1, 300 do local n, v = debug.getupvalue(f, i) if n == nil then break end
+    if n == "prevPage" then return v(w) end end error("no prevPage upvalue") end''')
+def UIm_prev(w): _prevF(wt, w)
 wt_alive = getV(wt, 'T').alive
 assert FS.last() is None, 'no summary before the first disarm'
 widget.page = 2
@@ -1628,6 +1633,17 @@ if not NATIVE:
     assert S.elrsMav, 'ELRS MAVLink mode not detected after 4 frame-type frames in a row'
     p5007(4, 2200)
     assert not S.elrsMav, 'ELRS MAVLink mode kept after an ArduPilot battery-capacity frame'
+    # mLRS with PX4 (or ArduPilot with BATT_CAPACITY 0): mLRS sends id 4 only from BATT_CAPACITY, so
+    # only id 1, every 4th HEARTBEAT (4 s; passthrough_protocol.h). Not ELRS MAVLink mode, which sends
+    # id 1 with every HEARTBEAT (1 s): PARAMS must keep saying "PX4 parameters need mLRS cbridge".
+    for _ in range(6):
+        sim_time[0] += 4.0; p5007(1, 2)
+    assert not S.elrsMav, 'mLRS frame type every 4 s taken for ELRS MAVLink mode'
+    for _ in range(4):
+        sim_time[0] += 1.0; p5007(1, 2)
+    assert S.elrsMav, 'ELRS MAVLink mode at 1 Hz not detected'
+    p5007(4, 2200); p5007(1, 1)
+    assert not S.elrsMav
     print('ELRS MAVLink mode detection OK')
 
 # ArduPilot over CRSF (ELRS) sends no 0x0800 in passthrough, only the native CRSF GPS frame:
@@ -2023,6 +2039,22 @@ if not NATIVE:
         st['armed'] = True; st['mode'] = 5; st.pop('cfm'); hear(5)
         assert not Tm.s.px4 and Tm.s.mode == 'FBWA', 'back to ArduPilot %s %s' % (Tm.s.px4, Tm.s.mode)
         print('PX4 mode over mLRS OK')
+        # stock ArduPilot copter over ELRS before its frame type (0x5007 id 1) arrived: STABILIZE sends
+        # "STAB" on mode 0, also a PX4 name. It latched PX4 and PARAMS showed the PX4 page (MomoBrut,
+        # 1.1.0i, 2026-12-12): no PX4 guess until the frame type is known.
+        Tm.s.frame = None; st['noframe'] = True; st['mode'] = 0; st['cfm'] = 'STAB'
+        hear(25)
+        assert not Tm.s.px4, 'ArduPilot copter STAB before the frame type taken for PX4'
+        st['noframe'] = False; st['frame'] = 2; hear(15)
+        assert not Tm.s.px4, 'ArduPilot copter STAB (frame 2) taken for PX4'
+        Tm.s.frame = None; st['noframe'] = True; st['cfm'] = 'POSI'
+        hear(25)
+        assert not Tm.s.px4, 'PX4 guessed before the frame type'
+        st['noframe'] = False; hear(15)
+        assert Tm.s.px4 and Tm.s.mode == 'Position', 'PX4 over mLRS once the frame type came: %s %s' % (Tm.s.px4, Tm.s.mode)
+        st['frame'] = 1; st['mode'] = 5; st.pop('cfm'); hear(5)
+        assert not Tm.s.px4, 'back to ArduPilot'
+        print('PX4 guess waits for the frame type OK')
         hear(15)                                       # let the mode callouts finish
     st['mah'] = 3800                               # 24 % of 5000
     assert hear() == ['bat25'], 'battery %s' % played
@@ -2804,8 +2836,13 @@ else:
         print('params page S.Port: armed view-only, read, edit, save verified OK')
     if not NATIVE: widget.page = 6   # (the re-arm above can open the flight summary first)
     _pg0 = widget.page
-    _r = wt['event'](widget, consts['EVT_KEY'], consts['KEY_RTN_BREAK' if NEWNAV else 'KEY_ENTER_BREAK'], 0, 0)
-    assert widget.page == 1, ('RTN in the tab column (X18: ENTER, no row) leaves the params page', _pg0, widget.page, _r)
+    # RTN steps out (groups -> nothing picked), then goes to the page before (user 2026-12-12)
+    _w6 = widget.page; UIm_prev(widget); _want = widget.page; widget.page = _w6
+    for _ in range(4):
+        if widget.page != _w6: break
+        _r = wt['event'](widget, consts['EVT_KEY'], consts['KEY_RTN_BREAK'], 0, 0)
+    assert widget.page == _want and _want != _w6, ('RTN with nothing picked: the page before', _pg0, widget.page, _want)
+    widget.page = 1; step(0.2)   # (the main page: TOOLS would keep the PARAMS code loaded)
     if widget.apMission != 1:
         # the PARAMS code leaves memory 10 s after the page is left, and comes back when opened
         _mem = lambda: L.eval('function() collectgarbage("collect") return collectgarbage("count") end')()
@@ -3157,7 +3194,7 @@ for _ in range(10):
     wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
     if widget.page == 7: break
 assert widget.page == 7, ('tools page in the cycle when On', widget.page)
-# order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
+# order: sensor check, TOOLS, PARAMS, main
 widget.paramsPage = 1
 KEY('KEY_RTN_BREAK')
 assert widget.page not in (6, 7), ('RTN on TOOLS -> previous page (2026-12-12)', widget.page)
@@ -3166,10 +3203,13 @@ widget.page = 7
 KEY('KEY_ENTER_BREAK')
 assert widget.page == 6, ('TOOLS -> PARAMS (ENTER)', widget.page)
 for _ in range(3): step(0.2)
-for _ in range(2):   # a row open: RTN goes to the tab column first
-    KEY('KEY_RTN_BREAK')
-    if widget.page != 6: break
-assert widget.page == 1, ('RTN on PARAMS -> main page', widget.page)
+assert _PRx(wt)._focus() == 'none' and _PRx(wt)._hi() is None, ('PARAMS opens with nothing picked', _PRx(wt)._focus())
+KEY('KEY_RTN_BREAK')   # nothing picked: RTN = the page before (user 2026-12-12)
+assert widget.page == 7, ('RTN on PARAMS -> TOOLS, the page before', widget.page)
+KEY('KEY_ENTER_BREAK'); assert widget.page == 6
+KEY('KEY_ENTER_BREAK')   # nothing picked: ENTER = the next page (main)
+assert widget.page == 1, ('ENTER on PARAMS with nothing picked -> main page', widget.page)
+print('PARAMS nothing picked: RTN -> TOOLS, ENTER -> main OK')
 widget.paramsPage, widget.page = 0, 7
 for _ in range(60):
     step(0.2)
