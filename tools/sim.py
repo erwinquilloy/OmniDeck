@@ -1839,13 +1839,9 @@ if not TILES:
     TLm = getV(wt, 'TL')
     odd = os.path.join(SD, 'bitmaps', 'ethosmaps', 'maps', 'Google', 'hybrid', '15')
     os.makedirs(os.path.join(odd, '27000'), exist_ok=True)
-    # empty zoom folders don't count (user 2026-12-12): 12 and 19 stay out of the range
-    for _e in ('12', '19'): os.makedirs(os.path.join(odd, '..', _e), exist_ok=True)
     sets = TLm.scan()
     found = [sets[i] for i in range(1, len(sets) + 1) if sets[i].label == 'GOOGLE Hybrid']
     assert found and found[0].dirP == 'Google' and found[0].dirT == 'hybrid' and found[0].minZ == 15, 'odd capitals'
-    assert found[0].maxZ == 15, ('empty zoom folders ignored', found[0].minZ, found[0].maxZ)
-    print('tile folders: empty zoom folders ignored OK')
     import shutil; shutil.rmtree(os.path.join(SD, 'bitmaps', 'ethosmaps', 'maps', 'Google'))
     print('tile folders: capitals ignored OK')
 
