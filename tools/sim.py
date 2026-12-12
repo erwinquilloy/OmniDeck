@@ -3160,7 +3160,11 @@ assert widget.page == 7, ('tools page in the cycle when On', widget.page)
 # order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
 widget.paramsPage = 1
 KEY('KEY_RTN_BREAK')
-assert widget.page == 6, ('TOOLS -> PARAMS', widget.page)
+assert widget.page not in (6, 7), ('RTN on TOOLS -> previous page (2026-12-12)', widget.page)
+print('RTN on TOOLS -> page %s OK' % widget.page)
+widget.page = 7
+KEY('KEY_ENTER_BREAK')
+assert widget.page == 6, ('TOOLS -> PARAMS (ENTER)', widget.page)
 for _ in range(3): step(0.2)
 for _ in range(2):   # a row open: RTN goes to the tab column first
     KEY('KEY_RTN_BREAK')

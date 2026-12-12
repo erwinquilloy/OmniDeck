@@ -1809,6 +1809,7 @@ local function event(w, category, value, x, y)
       local r = tools().key(paramsFor(w), T.s, k)
       lcd.invalidate()
       if r == "next" then nextPage(w) return true end
+      if r == "prev" then prevPage(w) return true end
       return r == true
     end
   end

@@ -2240,7 +2240,11 @@ if not OTX:
     # order: sensor check, TOOLS, PARAMS, main - RTN on PARAMS goes to the main page (user 2026-12-05)
     wd.paramsPage = 1
     frame(G.EVT_VIRTUAL_EXIT)
-    assert wd.page == 6, ('TOOLS -> PARAMS', wd.page)
+    assert wd.page not in (6, 7), ('RTN on TOOLS -> previous page (2026-12-12)', wd.page)
+    print('RTN on TOOLS -> page %s OK' % wd.page)
+    wd.page = 7
+    frame(G.EVT_VIRTUAL_ENTER)
+    assert wd.page == 6, ('TOOLS -> PARAMS (ENTER)', wd.page)
     for _ in range(3): _tpump(1)
     for _ in range(2):   # a row open: RTN goes to the tab column first
         frame(G.EVT_VIRTUAL_EXIT)
