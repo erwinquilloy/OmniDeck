@@ -58,12 +58,10 @@ local function listDir(path)
   return out
 end
 
--- an empty zoom folder doesn't count: it widened the zoom range to levels with no tiles
--- (user 2026-12-12). One listing per folder, once per scan (a few hundred names at most).
 local function zoomsIn(path, zs)
   for _, n in ipairs(listDir(path)) do
     local z = tonumber(n)
-    if z and z == floor(z) and z >= 1 and z <= 20 and not zs[z] and #listDir(path .. "/" .. n) > 0 then zs[z] = true end
+    if z and z == floor(z) and z >= 1 and z <= 20 then zs[z] = true end
   end
 end
 
