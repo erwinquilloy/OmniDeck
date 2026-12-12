@@ -59,13 +59,18 @@ Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md)
 - **Map tiles zoom without filling in tile by tile:** on Ethos, as in Yaapu, the whole screen of tiles loads at once after a zoom change, with **ZOOM n** over the map for a second; on EdgeTX the old zoom stays until the new one has loaded, and the tiles just past the screen's edge load ahead. **Home centred:** the map zooms out only when the aircraft nears its edge, so more of the screen is used.
 - **PX4 over ExpressLRS / Crossfire** is recognised from PX4's own CRSF mode names: no false ARMED, and PARAMS and TOOLS say what they need. **ExpressLRS MAVLink mode** is recognised: PARAMS and TOOLS say to use Link Mode Normal or mLRS.
 - **No red edges** while the PARAMS page or the mission download talks to stock ArduPilot over ExpressLRS (ArduPilot pauses its telemetry for 5 s after each parameter answer).
+- **Map view Fixed** ([Map](#map)): as in Yaapu, the map stands still and the aircraft moves over it; near an edge the map moves on ahead. On EdgeTX the aircraft-centred map also slides between position updates instead of jumping.
+- **No freeze without a GPS fix:** positions count only with a 3D fix (ArduPilot) or 5+ satellites (INAV, Betaflight), and the map shows **WAITING FOR GPS FIX** with the satellite count until then. Before, junk positions from a GPS without a fix could freeze the radio when zooming in.
+- **RTN turns to the previous page**, ENTER to the next ([Changing pages](#changing-pages)). On EdgeTX a short RTN; a long RTN still leaves full screen.
+- **INAV PARAMS over F.Port:** a start-up read INAV doesn't answer no longer leaves the page empty, and on the X20 family INAV settings load faster over S.Port / F.Port.
+- **INAV over mLRS** (mspX, Tx Ser Port = cbridge) needs **mLRS 1.5.01 or later on the Tx**: on 1.5.00 the radio gets no telemetry at all.
 - **The version** shows at the top of the settings (Ethos) and in the OmniDeck Setup title (EdgeTX).
 - **Your own lists:** setting names up to 40 characters (Betaflight's slider names).
 
 ## What it does
 
 - **Avionics:** artificial horizon with pitch ladder and roll scale, speed and altitude tapes, heading tape with a home marker, vertical speed bar.
-- **Map:** vector map with range rings, flight trail, home and waypoints, or satellite and street tiles from the SD card. Aircraft-centred or home-centred, north up or heading up.
+- **Map:** vector map with range rings, flight trail, home and waypoints, or satellite and street tiles from the SD card. Aircraft-centred, home-centred or fixed (as in Yaapu), north up or heading up.
 - **Data blocks:** distance to home and total distance, flight time, altitude, airspeed and ground speed, battery gauge (pack or average cell voltage), mAh used, current, throttle and live efficiency.
 - **Status messages** from ArduPilot and PX4 with severity colours and a beep. A repeated message shows once with a count.
 - **Ready to arm** while disarmed, and voice call-outs for flight modes, arming, battery, failsafes and GPS.
@@ -178,7 +183,7 @@ The PARAMS page talks MSP to INAV and Betaflight, over the same telemetry link:
 
 | Flight controller | Versions | Links |
 |---|---|---|
-| INAV | 9.1.0 or later | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz, S.Port / F.Port. mLRS (Tx Ser Port = cbridge, Rx Ser Link Mode = mspX) needs MSP over the CRSF bridge, merged for the next mLRS release ([mLRS#560](https://github.com/olliw42/mLRS/pull/560)). Until it is out, a custom mLRS Tx build is available on request |
+| INAV | 9.1.0 or later | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz, S.Port / F.Port. mLRS (Tx Ser Port = cbridge, Rx Ser Link Mode = mspX) needs **mLRS 1.5.01 or later on the Tx** (MSP over the CRSF bridge, [mLRS#560](https://github.com/olliw42/mLRS/pull/560)); on 1.5.00 the Tx turns MSP off on the bridge and the radio gets no telemetry at all. The receiver can stay on 1.5.00 |
 | Betaflight | 4.5, 2025.12 and 2026.6 | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz, S.Port / F.Port. 2026.6 checked on a quad over ExpressLRS |
 
 - **INAV 7 and 8** can't carry the setting commands over the radio link, and **INAV 9.0.x** answers them without the values (fixed in 9.1.0): the page says "Parameters need INAV 9.1 or later".
@@ -502,7 +507,7 @@ INAV in ANGL mode with no pitot: the speed box is green because the tape shows g
 
 ## Changing pages
 
-Tap the screen or press ENTER for the next page. The wheel zooms the map and scrolls the messages. On EdgeTX this works in full screen.
+Tap the screen or press ENTER for the next page, RTN for the page before (EdgeTX: a short press; a long one leaves full screen). PARAMS keeps its own RTN ([keys](#keys-and-touch)). The wheel zooms the map and scrolls the messages. On EdgeTX this works in full screen.
 
 A **Page switch** turns the pages with a switch on the radio, also when OmniDeck is not full screen: on Ethos in the widget settings, on EdgeTX in OmniDeck Setup. **Page switch action** picks how:
 
@@ -533,7 +538,8 @@ The **flight summary** opens by itself on disarm (if **Flight summary on disarm*
 - **Range rings** with their distances. The map zooms itself; + and − or the wheel zoom by hand. A tap near a button or in the gap between them counts as that button; a tap elsewhere on the map changes page.
 - **Trail** in yellow. The **H** badge marks home; off the map it waits on the edge with the distance.
 - **Bottom bar:** the aircraft's latitude and longitude.
-- **Map view** and **Map orientation** settings: aircraft-centred or home-centred, north up or heading up. A tiled map is always north up.
+- **Map view** and **Map orientation** settings: aircraft-centred, home-centred or fixed, north up or heading up. A tiled map is always north up. **Fixed** (as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. Always north up.
+- **No GPS fix:** the map shows **NO GPS** when no GPS is detected, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until a 3D fix (ArduPilot) or 5 satellites (INAV, Betaflight). Positions from before the fix are not used.
 - **EDIT** (lower right, with **ArduPilot mission download** On and an ArduPilot flight controller): opens the [mission editor](#mission-editor) on EdgeTX colour radios and the Ethos X20 family.
 
 | | |
@@ -586,7 +592,7 @@ One tap does what a stick command or a ground station button does, at the field 
 
 - **ArduPilot links:** stock ArduPilot over S.Port / F.Port: Baro and Reboot. Stock ArduPilot 4.7+ over ExpressLRS / Crossfire with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script): Baro, Compass and Reboot (Level, Accel and Gyro say "not in this firmware"). [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) v2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS with Tx Ser Port = cbridge: all of them on any ArduPilot.
 - **INAV and Betaflight links:** the same as their PARAMS page, [listed here](#parameters-and-missions-what-you-need) (MSP). Not over MAVLink.
-- **A tap anywhere but a button** turns to the next page, as on the other pages. RTN works too.
+- **A tap anywhere but a button** turns to the next page, as on the other pages. With nothing picked, ENTER goes on to PARAMS and RTN back to the page before.
 - **Locked while armed.** Reboot and Compass ask for a second tap. Once a reboot has gone out, the page closes to the main page while the flight controller restarts; a refused one stays, with the reason.
 
 **Calibration progress.** INAV and Betaflight don't say themselves when a calibration is done, so the page follows it:
@@ -881,7 +887,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | Battery block shows | Battery voltage · Average cell | Average cell: the gauge shows the cell voltage and a small line the pack (BATT 15.8V); otherwise the other way round (AVE CELL 3.95V). The cell count comes from **Battery cells**, or from the voltage. |
 | **Map** | | |
 | Map orientation | North up · Heading up | A tiled map is always north up. |
-| Map view | Aircraft centred · Home centred | Home centred zooms out when the aircraft nears the map's edge, and back in on the way home. |
+| Map view | Aircraft centred · Home centred · Fixed | Home centred zooms out when the aircraft nears the map's edge, and back in on the way home. Fixed: the map stands still and moves on ahead when the aircraft nears its edge (as in Yaapu), north up. |
 | Zoom source (Ethos) · Map zoom control (EdgeTX) | A pot, slider or switch | Optional manual zoom. |
 | Map tiles | Off · the tile sets found on the card | EdgeTX also has Auto, the first set found. |
 | Flight trail | On · Off | Ethos has a button to clear the trail and learned waypoints. |

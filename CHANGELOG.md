@@ -33,6 +33,7 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - Rows of the SLIDERS and EZ TUNE groups show their labels instead of the CLI names.
 - **Your `params.txt` is never replaced** by an update: the zips carry `params_starter.txt`, and the first time Params page = User finds no `params.txt`, OmniDeck makes it from the starter. Setting names in it can be up to 40 characters.
 - **PX4 over mLRS:** no "The flight controller doesn't answer" flash while the mLRS bridge is still waking up.
+- **INAV over S.Port / F.Port:** an INAV start-up read that never gets an answer no longer leaves the page empty (INAV 9.1 + F.Port); OmniDeck goes on without it. On the X20 family the settings also load faster: up to 4 request frames an update, and more time before a read is asked again.
 
 ### Voice
 
@@ -46,12 +47,23 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **Ethos:** after a zoom change the whole screen of tiles is loaded and drawn at once, with "ZOOM n" over the map for a second, as in Yaapu.
 - **EdgeTX:** after a zoom change the old zoom stays, stretched, until the new one has loaded; no blinking when the zoom changes again before that, and no several-step jump on the auto zoom-out. Tiles one past each edge load ahead.
 - **Home centred with tiles:** the auto zoom uses the whole map: it zooms out only when the aircraft nears the map's own edge, and back in sooner on the way home.
+- **Map view Fixed** (new, as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. North up.
+- **EdgeTX, aircraft centred:** the map slides on between position updates and eases onto each new one, instead of jumping. The main page minimap keeps the map page's tiles, so the map page no longer reloads them each time.
+- **No freeze without a GPS fix:** a GPS with no fix could send positions anywhere on Earth, and zooming in on the map page froze the radio (X18). Lines far off the map are now cut before drawing, and a position counts only with a 3D fix (ArduPilot) or 5 or more satellites (INAV, Betaflight). The map shows **NO GPS** with no GPS, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until the fix.
 
 ### Links and flight controllers
 
 - **PX4 over ExpressLRS / Crossfire** is recognised from PX4's own CRSF mode names. No ARMED from the start (PX4 sends no armed state over CRSF, so none is shown, and no flight summary or armed / battery call-outs). PX4 sends "Auto" for Hold, Takeoff, Land, Follow Me, Precision Land and Descend, and "Unknown" for Position Slow, Orbit and VTOL Takeoff: shown and spoken as sent. PARAMS says it needs mLRS cbridge; TOOLS has no tools for PX4.
 - **PX4 plane:** Position and Hold keep those names, as QGroundControl shows them.
 - **ExpressLRS MAVLink mode** is recognised: PARAMS and TOOLS say at once that they need Link Mode Normal or mLRS, and the sensor check shows "AP/PX4 (ELRS MAVLink mode)".
+
+### Keys
+
+- **RTN turns to the previous page**, as ENTER turns to the next: Main, Map, Messages, flight summary, sensor check and TOOLS. On EdgeTX a short RTN; a long RTN still leaves full screen. PARAMS keeps its own RTN (close what is open, then leave to the main page).
+
+### mLRS
+
+- **INAV over mLRS** (Rx Ser Link Mode mspX, Tx Ser Port cbridge) needs **mLRS 1.5.01 or later on the Tx** module. On 1.5.00 the Tx turns MSP off on the CRSF bridge and the radio gets no telemetry at all. The receiver can stay on 1.5.00.
 
 ### Settings
 
