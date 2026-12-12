@@ -2818,7 +2818,7 @@ else:
         assert not _PRx(wt).editing(), 'editor closed after the page was left'
         assert abs(_ap.p['AIRSPEED_CRUISE'] - 20.0) < 1e-6, ('nothing saved', _ap.p['AIRSPEED_CRUISE'])
         print('Ethos PARAMS: unsaved edit dropped on leaving the page OK')
-        KEY('KEY_RTN_BREAK')                          # editor already closed: rows -> tab column
+        # (re-entered: nothing picked, so no RTN here, it would turn to the previous page; _goto's wheel picks the group)
         _goto('ARMING_SKIPCHK', True)
         for _ in range(10): step(0.2)
         wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0)
