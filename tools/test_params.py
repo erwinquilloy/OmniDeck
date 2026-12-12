@@ -672,6 +672,7 @@ class MailboxFC:
     def __init__(self, ap, script=True, lite=False):
         self.ap, self.script, self.lite = ap, script, lite
         self.out, self.frames, self.crash, self.events, self.ms = [], [], [], [], 0
+        self.ftimes = []
         self.armed, self.cmds, self.cmd_res = False, [], 0
         # mission: (command, frame, x, y, z, param1, param2, param3); item 0 = home
         self.mission = [(16, 0, -353600000, 1491600000, 0.0, 0.0, 0.0, 0.0),
@@ -764,6 +765,7 @@ class MailboxFC:
         d = [int(data[i]) for i in range(1, len(data) + 1)]
         cmd = int(cmd)
         self.frames.append((cmd, d))
+        self.ftimes.append(state['t'])
         if cmd == 0x2C and d[:2] == [0xC8, 0xEA]:
             i, chunk = d[2], d[3]
             if 2 <= i <= 19: self.crash.append(i); return True
@@ -817,6 +819,28 @@ check('mailbox: requests are MAVlite in a 0x2D write C8 EA 21 len msgid ... (%d)
       _mbw and all(d[3] == len(d) - 5 and d[4] in (20, 23) for d in _mbw))
 check('mailbox: few MAVlite frames before it was found (%d)' % len(_lite), len(_lite) <= 3)
 check('mailbox: all rows read (idle, no bad frames)', 'idle' in Pm.debug() and Pm.stats.bad == 0)
+# stock ArduPilot's fast parameter window (AP_CRSF_Telem::adjust_packet_weight): a request opens
+# 5 s with no telemetry, the next request after it closes opens the next one. The writes must
+# leave about 1 s free after each window so the radio's sensors don't go stale
+_wt0 = [t for (c, d), t in zip(mb.frames, mb.ftimes) if c == 0x2D]
+check('mailbox: no write in the last 0.5 s of a window (real load, %d writes)' % len(_wt0),
+      all(not (_wt0[0] + 4.5 <= t < _wt0[0] + 6) for t in _wt0))
+# steady reads every 0.2 s (hardware: ~0.2 s a row) for 20 s, through the same P.MB.hold() pushOne uses
+_wt, _t0, Pm.MB.winAt = [], state['t'], None
+while state['t'] < _t0 + 20:
+    if not Pm.MB.hold(): _wt.append(state['t']); state['t'] += 0.2
+    else: state['t'] += 0.05
+_win, _gaps = [], []
+for t in _wt:
+    if not _win or t > _win[-1] + 5: _win.append(t)
+for w in _win[:-1]:
+    _nx = [t for t in _wt if t > w + 5]
+    if _nx: _gaps.append(_nx[0] - (w + 5))
+check('mailbox: ~1 s telemetry after each 5 s ArduPilot parameter window (%d windows, shortest gap %.2f s)'
+      % (len(_win), min(_gaps) if _gaps else -1), len(_win) >= 2 and _gaps and min(_gaps) >= 0.9)
+check('mailbox: no write in the last 0.5 s of a window', all(not (w + 4.5 <= t < w + 5) for w in _win for t in _wt))
+print('   mailbox: %d reads in 20 s with the pause (%d without)' % (len(_wt), 100))
+Pm.MB.winAt = None
 _tab = next(tb for tb in TAB_OF if 'AIRSPEED_CRUISE' in TAB_OF[tb]) if TAB_OF else None
 assert goto_new('AIRSPEED_CRUISE', Pm)
 runm(3)
@@ -921,6 +945,7 @@ Ps, Ss, runs = mailbox_run(mb3, 30)
 check('Stratos + script: MAVlite answers, no mailbox writes (%d)' % len([1 for c, d in mb3.frames if c == 0x2D]),
       Ps.MB.lite and not any(c == 0x2D for c, d in mb3.frames) and Ps.stats.rx > 0)
 check('Stratos + script: no OSD parameter slot read', not mb3.crash)
+check('Stratos + script: the mailbox pause never runs', Ps.MB.winAt is None)
 
 print('\n%s: %d failed' % (tgt + (' lua54' if '--lua54' in sys.argv else ' lua52'), len(fails)))
 sys.exit(1 if fails else 0)
