@@ -52,7 +52,6 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **Map view Fixed** (new, as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. North up.
 - **EdgeTX, aircraft centred:** the map slides on between position updates and eases onto each new one, instead of jumping. The main page minimap keeps the map page's tiles, so the map page no longer reloads them each time.
 - **No freeze without a GPS fix:** a GPS with no fix could send positions anywhere on Earth, and zooming in on the map page froze the radio (X18). Lines far off the map are now cut before drawing, and a position counts only with a 3D fix (ArduPilot) or 5 or more satellites (INAV, Betaflight). The map shows **NO GPS** with no GPS, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until the fix: white on a black box, a quarter of the map below the centre (clear of the aircraft and home), in a font sized to the screen.
-- **Zoom range:** a zoom folder with no tiles in it no longer widens the range that + and − can reach.
 
 ### Links and flight controllers
 

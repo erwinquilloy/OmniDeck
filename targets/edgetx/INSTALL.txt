@@ -76,7 +76,6 @@ WHAT'S NEW IN 1.1.0 (after 1.0.1)
   reads NEXT > with nothing picked and < BACK in a group.
 - No false PX4: stock ArduCopter over ELRS with the OmniDeck script was taken for a PX4 (PARAMS
   showed the PX4 list). PX4 over mLRS without cbridge is no longer called ELRS MAVLink mode.
-- Map: an empty zoom folder no longer widens the zoom range.
 - PARAMS, INAV over S.Port / F.Port: a start-up read INAV doesn't answer no longer leaves the page
   empty (INAV 9.1 + F.Port).
 - INAV over mLRS (Rx Ser Link Mode mspX, Tx Ser Port cbridge) needs mLRS 1.5.01 or later on the

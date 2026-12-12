@@ -64,7 +64,6 @@ Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md)
 - **RTN turns to the previous page**, ENTER to the next ([Changing pages](#changing-pages)). On EdgeTX a short RTN; a long RTN still leaves full screen. Credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm).
 - **PARAMS opens with nothing picked** ([Keys and touch](#keys-and-touch)): ENTER goes on to the next page and RTN back to the page before, as on TOOLS. Turn the wheel to pick a group; RTN steps back one level at a time. The button in the lower right reads **NEXT >** with nothing picked and **< BACK** in a group.
 - **WAITING FOR GPS FIX is easier to read:** white on a black box, a quarter of the map below the centre so the aircraft and home stay in view, in a font sized to the screen.
-- **Map zoom stays on levels that have tiles:** an empty zoom folder no longer widens the zoom range.
 - **PX4 detection** (tested by [MomoBrut](https://github.com/MomoBrut)): stock ArduCopter over ELRS with the OmniDeck script is no longer taken for PX4 (its STABILIZE mode text looked like PX4's), and PX4 over mLRS without cbridge is no longer called ExpressLRS MAVLink mode.
 - **INAV PARAMS over F.Port:** a start-up read INAV doesn't answer no longer leaves the page empty, and on the X20 family INAV settings load faster over S.Port / F.Port.
 - **INAV over mLRS** (mspX, Tx Ser Port = cbridge) needs **mLRS 1.5.01 or later on the Tx**: on 1.5.00 the radio gets no telemetry at all. See [mLRS versions](#mlrs-versions).
@@ -986,7 +985,7 @@ IMAGES/yaapu/maps/                 Yaapu Google tiles
 One tile: `/IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/27470/15200.jpg`. In OmniDeck Setup › **Map tiles**: Auto (first set found), Off, or a set by name.
 
 - JPG tiles load fastest; PNG works too.
-- **Zoom range:** + and − stop at the lowest and highest zoom folders that hold tiles; an empty zoom folder is skipped.
+- **Zoom range:** + and − stop at the lowest and highest zoom folders on the card. Delete empty zoom folders, or they count too.
 - **Ethos:** after a zoom change the whole screen of tiles is loaded and drawn at once (one longer frame), with **ZOOM n** over the map for a second, as in Yaapu. While flying, new tiles are queued nearest the aircraft first.
 - **EdgeTX:** after a zoom change the old zoom stays on screen, stretched, until every tile of the new one has loaded; then it switches at once. Two tiles load per update, and the tiles one past each edge load ahead so the next row is ready before it scrolls in.
 
