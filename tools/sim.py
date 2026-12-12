@@ -1534,10 +1534,12 @@ else:
         for _ in range(42): step(1)
         assert chips() == ['READY TO ARM'], 'ready again %s' % chips()
     # no PreArm heard, but the GPS has no 3D fix: not ready straight away (bench report 2026-11-02)
-    st['fix'] = 1
+    _sats0 = st['sats']
+    st['fix'], st['sats'] = 1, 4           # a believable count without a fix (the doc screenshots)
     step(0.2); step(0.2)
     assert chips() == ['NOT READY: NO GPS FIX'], 'no fix %s' % chips()
     render('main_nofix_%s.png' % tag, 1)
+    st['sats'] = _sats0
     st['fix'] = 0                          # no GPS fitted: ArduPilot doesn't need one
     step(0.2); step(0.2)
     assert chips() == ['READY TO ARM'], 'no GPS fitted %s' % chips()
@@ -1573,6 +1575,7 @@ if not NATIVE and not TILES:
     la, lo = S.lat, S.lon
     keep_pos = (st['lat'], st['lon'], st.get('fix', 3))
     st['lat'], st['lon'], st['fix'] = 0.0, 0.0, 1
+    _sats0, st['sats'] = st['sats'], 4
     for _ in range(6): step(0.2)
     assert S.lat is None and S.lon is None, '0,0 is no position (%s, %s)' % (S.lat, S.lon)
     widget.page = 2
@@ -1581,6 +1584,8 @@ if not NATIVE and not TILES:
     assert any(x.startswith('WAITING FOR GPS FIX') for x in txt), 'fix type 1: map says WAITING FOR GPS FIX %s' % txt[-8:]
     assert 'LAST' in txt and '%.6f' % la in txt and '%.6f' % lo in txt, 'last position on the map page %s' % txt[-8:]
     cv.img.save(os.path.join(OUT, 'map_nofix_%s.png' % tag))
+    assert any('4 sats' in x for x in txt), 'map shows the 4 satellites %s' % txt[-8:]
+    st['sats'] = _sats0
     # a GPS without a 3D fix that sends a position anyway (Marcin, X18, 1.1.0h: the aircraft
     # jumped around the world and the radio froze): ignored, the map stays on the last good one
     st['lat'], st['lon'], st['fix'] = -33.86, 151.21, 1
