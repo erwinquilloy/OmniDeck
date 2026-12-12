@@ -1833,10 +1833,14 @@ if not TILES:
 if not TILES:
     TLm = getV(wt, 'TL')
     odd = os.path.join(SD, 'bitmaps', 'ethosmaps', 'maps', 'Google', 'hybrid', '15')
-    os.makedirs(odd, exist_ok=True)
+    os.makedirs(os.path.join(odd, '27000'), exist_ok=True)
+    # empty zoom folders don't count (user 2026-12-12): 12 and 19 stay out of the range
+    for _e in ('12', '19'): os.makedirs(os.path.join(odd, '..', _e), exist_ok=True)
     sets = TLm.scan()
     found = [sets[i] for i in range(1, len(sets) + 1) if sets[i].label == 'GOOGLE Hybrid']
     assert found and found[0].dirP == 'Google' and found[0].dirT == 'hybrid' and found[0].minZ == 15, 'odd capitals'
+    assert found[0].maxZ == 15, ('empty zoom folders ignored', found[0].minZ, found[0].maxZ)
+    print('tile folders: empty zoom folders ignored OK')
     import shutil; shutil.rmtree(os.path.join(SD, 'bitmaps', 'ethosmaps', 'maps', 'Google'))
     print('tile folders: capitals ignored OK')
 
@@ -3210,6 +3214,23 @@ KEY('KEY_ENTER_BREAK'); assert widget.page == 6
 KEY('KEY_ENTER_BREAK')   # nothing picked: ENTER = the next page (main)
 assert widget.page == 1, ('ENTER on PARAMS with nothing picked -> main page', widget.page)
 print('PARAMS nothing picked: RTN -> TOOLS, ENTER -> main OK')
+# the on-screen button: < BACK in a group (one step, to nothing picked), NEXT > with nothing picked
+# (the next page, as ENTER: main); RTN keys unchanged (user 2026-12-12)
+def _pbtn(k):
+    for b in _PRx(wt)._boxes().values():
+        if b.k == k: return b
+    raise AssertionError('no %s box' % k)
+widget.page = 7; KEY('KEY_ENTER_BREAK'); assert widget.page == 6
+for _ in range(3): step(0.2)
+KEY('KEY_ROTARY_RIGHT'); KEY('KEY_ENTER_BREAK')          # highlight the open group, open it
+assert _PRx(wt)._focus() == 'rows', _PRx(wt)._focus()
+render('params_back_btn_%dx%d.png' % (W, H), 6)
+_b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
+assert widget.page == 6 and _PRx(wt)._focus() == 'none', ('BACK in a group: nothing picked, page stays', widget.page, _PRx(wt)._focus())
+render('params_next_btn_%dx%d.png' % (W, H), 6)
+_b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
+assert widget.page == 1, ('NEXT with nothing picked -> the next page (main)', widget.page)
+print('PARAMS button: BACK one step, NEXT -> next page OK')
 widget.paramsPage, widget.page = 0, 7
 for _ in range(60):
     step(0.2)

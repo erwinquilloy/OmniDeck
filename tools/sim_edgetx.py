@@ -1335,6 +1335,10 @@ else:
         # BACK in a tab: one tap = one step (rows -> nothing picked), the page stays
         _mk3tap(_pbox('back')); step(0.3)
         assert wd.page == 6 and PRa._focus() == 'none', ('one BACK tap = one step back', wd.page, PRa._focus())
+        frame()   # (painted again: the button now reads NEXT >)
+        _mk3tap(_pbox('back')); step(0.3)
+        assert wd.page == 1, ('NEXT with nothing picked -> the next page (main)', wd.page)
+        wd.page = 6; frame()
         print('MK3 FIRST+BREAK+TAP: one step per tap, BACK once; unsaved edit dropped on leaving OK')
         PRa = _b = None   # let the PARAMS module be freed (checked below)
         print('params page S.Port: read, edit, save verified OK')
