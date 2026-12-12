@@ -611,15 +611,31 @@ function M.draw(x, y, w, h, s, o)
     arrow(acx, acy, hdg + rot, o.mini and 8 or 13, C.own, C.ownEdge)
   end
   if s.lat == nil then
-    lcd.color(C.text)
-    lcd.font(o.mini and FONT_XS or FONT_S)
     -- NO GPS: none detected (ArduPilot fix type 0, or no satellite count from INAV / Betaflight).
     -- NO FIX: a GPS without a 3D fix yet, 0 satellites included (ArduPilot fix 1 / 2; INAV and
     -- Betaflight send no fix type, so any satellite count)
     local waiting = s.fix == 1 or s.fix == 2 or (s.fc ~= "ArduPilot" and s.sats ~= nil)
     local txt = "NO GPS"
     if waiting then txt = o.mini and "NO FIX" or ("WAITING FOR GPS FIX" .. (s.sats and ("  " .. s.sats .. " sats") or "")) end
-    lcd.drawText(I(cx), I(cy + (o.mini and 10 or 18)), txt, CENTERED)
+    -- on a black box: white text alone was hard to read over map tiles; a quarter of the map
+    -- below the centre, clear of the aircraft / home there (user 2026-12-12)
+    -- font by the map's height (X20 / MK3 map page: large; X18 / MK2: standard), one size down
+    -- while it doesn't fit between the edges and the zoom buttons (user 2026-12-12)
+    local fonts = o.mini and { h >= 150 and FONT_S or FONT_XS, FONT_XS }
+      or { h >= 350 and FONT_L or FONT_STD, FONT_STD, FONT_S }
+    local maxW = w - 2 * (o.mini and 6 or math.max(48, I(math.min(w, h) * 0.17)) + 14)
+    local tw, th
+    for _, f in ipairs(fonts) do
+      lcd.font(f)
+      tw, th = lcd.getTextSize(txt)
+      if tw <= maxW then break end
+    end
+    local ty = I(cy + h * 0.25)
+    local px, py = math.max(3, I(th * 0.4)), math.max(1, I(th * 0.15))
+    lcd.color(C.ownEdge)
+    lcd.drawFilledRectangle(I(cx - tw / 2 - px), ty - py, I(tw + 2 * px), I(th + 2 * py))
+    lcd.color(C.text)
+    lcd.drawText(I(cx), ty, txt, CENTERED)
   end
 
   -- zoom controls (full map): + and - only, square and big enough for a thumb (test43; the PLANE /

@@ -1814,7 +1814,6 @@ tapAt = function(w, sx, sy, x, y)
   if w.page == PAGE_PARAMS then
     local r = paramsFor(w).tap(T.s, x, y)
     lcd.invalidate()
-    if r == "prev" then prevPage(w) return true end
     if r ~= "next" then return true end
   end
   if w.page == PAGE_TOOLS then
