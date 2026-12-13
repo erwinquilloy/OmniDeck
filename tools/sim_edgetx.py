@@ -56,6 +56,15 @@ if os.environ.get('OD_PANEL') is not None:
 if os.environ.get('OD_BATTMAIN') is not None:
     with open(sd_path('/WIDGETS/OmniDeck/Sim_Plane.cfg'), 'w') as _f: _f.write('battMain=%s\nvoice=Aria\n' % os.environ['OD_BATTMAIN'])
 
+# OD_LAYOUT=2 / 3: OmniDeck Setup "Main page layout" Layout 2 (layout2.lua) / Layout 3
+if os.environ.get('OD_LAYOUT') is not None:
+    with open(sd_path('/WIDGETS/OmniDeck/Sim_Plane.cfg'), 'w') as _f: _f.write('layout=%s\nvoice=Aria\n' % os.environ['OD_LAYOUT'])
+
+# OD_CFG=<file>: start from a radio's own model settings file (as copied from its card)
+if os.environ.get('OD_CFG'):
+    import shutil as _sh
+    _sh.copyfile(os.environ['OD_CFG'], sd_path('/WIDGETS/OmniDeck/Sim_Plane.cfg'))
+
 # ------------------------------------------------------------------ drawing
 # approximate EdgeTX colour-screen font heights at 480x272 (pixels)
 FONT_PX = {0: 15, 0x200: 12, 0x300: 20, 0x400: 28, 0x500: 48, 0x600: 9}
@@ -582,6 +591,36 @@ if OTX_PANELS or ETX_PANELS:
     out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
     img.save(out, optimize=True)
     print('wrote', out, img.size, 'opaque px', sum(1 for p in img.getdata() if p[3]))
+    if ETX_PANELS:
+        # Layout 2: its fixed layer (page background, boxes, bar outlines, labels), and the
+        # overlay for its narrower HUD
+        cv = Canvas(W, H)
+        px, py, pw, ph = UIm.exportL2(wd, W, H)
+        img = cv.img.crop((int(px), int(py), int(px + pw), int(py + ph))).convert('RGB')
+        out = os.path.join(pdir, 'l2_%dx%d.png' % (W, H))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
+        cv = Canvas(W, H)
+        hx, hy, hw, hh = UIm.exportL2Hud(wd, W, H)
+        img = cv.img.crop((int(hx), int(hy), int(hx + hw), int(hy + hh))).convert('RGBA')
+        img.putdata([(0, 0, 0, 0) if p[:3] == (255, 0, 255) else p for p in img.getdata()])
+        out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
+        # Layout 3: Layout 1's blocks without AS / GS beside a HUD as narrow as Layout 2's
+        cv = Canvas(W, H)
+        px, py, pw, ph = UIm.exportPanel(wd, W, H, True)
+        img = cv.img.crop((int(px), int(py), int(px + pw), int(py + ph))).convert('RGB')
+        out = os.path.join(pdir, 'panel3_%dx%d.png' % (W, H))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
+        cv = Canvas(W, H)
+        hx, hy, hw, hh = UIm.exportHud(wd, W, H, True)
+        img = cv.img.crop((int(hx), int(hy), int(hx + hw), int(hy + hh))).convert('RGBA')
+        img.putdata([(0, 0, 0, 0) if p[:3] == (255, 0, 255) else p for p in img.getdata()])
+        out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
     sys.exit(0)
 S = UIm.T.s
 print('decoded: fc %s link %s mode %s armed %s alt %s gspd %s aspd %s volt %s sats %s lq %s rssi %s' % (
@@ -701,6 +740,9 @@ def render(name, page):
 
 for page, name in ((1, 'main'), (2, 'map'), (3, 'msgs')):
     render('etx_%s_%s.png' % (name, tag), page)
+# --shots: the screenshots above only, no tests (layout work)
+if '--shots' in sys.argv:
+    sys.exit(0)
 # near wings level the roll pointer meets the heading box: the box must stay on top (as drawn live)
 _r, _p = st['roll'], st['pitch']
 for rl in (0, 3, -3):
@@ -761,9 +803,12 @@ del TEXTS[:]
 frame()
 txt = list(TEXTS)
 S = UIm.T.s
-assert 'HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt, 'blocks %s' % txt
+L2SIM = os.environ.get('OD_LAYOUT') == '2'   # Layout 2 has no ALT / AS / GS blocks (the HUD has both)
+assert L2SIM or ('HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt), 'blocks %s' % txt
 assert not any(t.startswith('MAX AS') or t.startswith('MAX GS') for t in txt), 'no max-speed blocks %s' % txt
-if S.aspd is not None:
+if L2SIM:
+    pass
+elif S.aspd is not None:
     assert any(t.startswith('AS / GS ') for t in txt), 'AS / GS block %s' % txt
 else:
     assert any(t.startswith('GS ') for t in txt), 'GS block %s' % txt
@@ -2572,10 +2617,10 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
         open(cfgp, 'a').write('tileSet=' + name + '\n')
         CALL('update', widget_def['update'], wd, options)
         assert (wd.tileSet or '') == want, 'tileSet %r -> %r, got %r' % (name, want, wd.tileSet)
-    # in the tool: row 10 (Map tiles), Auto -> Off -> the set found on the card
+    # in the tool: row 11 (Map tiles; row 3 is Main page layout), Auto -> Off -> the set found on the card
     open(cfgp, 'a').write('tileSet=*' + chr(10))
     st3 = setup(); st3.init(); st3.run(0)
-    for e in ['EVT_VIRTUAL_NEXT'] * 9 + ['EVT_VIRTUAL_ENTER', 'EVT_VIRTUAL_NEXT', 'EVT_VIRTUAL_NEXT', 'EVT_VIRTUAL_ENTER']:
+    for e in ['EVT_VIRTUAL_NEXT'] * 10 + ['EVT_VIRTUAL_ENTER', 'EVT_VIRTUAL_NEXT', 'EVT_VIRTUAL_NEXT', 'EVT_VIRTUAL_ENTER']:
         st3.run(G_[e])
     txt3 = open(cfgp).read()
     assert 'tileSet=GOOGLE Satellite' in txt3, 'tool lists and saves the tile set: %s' % txt3

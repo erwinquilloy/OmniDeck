@@ -700,6 +700,8 @@ MAP TILES are not in either package. Put them on the same drive as scripts/omnid
 UPDATING: install the newer Suite zip, or copy the new scripts folder over the old one (your
 voices in scripts/omnideck/audio/ stay: the SD-card zip has none to replace them). Either
 way, then delete any .luac files in scripts/omnideck/, x18/ and x20/ (old compiled copies).
+A Lua error ("attempt to index a nil value" or similar) right after an update means the radio
+kept an old or half-made compiled copy: delete those .luac files and restart the radio.
 Your params.txt stays either way: no package carries it (they carry params_starter.txt).
    From test 41 or earlier: in scripts/omnideck/ also delete the old .lua and .luac files
    (audio.lua, hud.lua, map.lua, mission.lua, mspclient.lua, summary.lua, telem.lua, tiles.lua,

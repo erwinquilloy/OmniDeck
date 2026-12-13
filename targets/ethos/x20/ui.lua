@@ -182,6 +182,11 @@ local function unitsBuild(w)
       local ok = f and f.effSpd and f.effSpd >= EFF_MIN_MPS
       return effVal(ok and f.effAmps * 1000 / (f.effSpd * 3.6) or nil, f and f.effVolts) .. " " .. e.lbl
     end,
+    -- the number alone (main page Blitz: the unit is on its label)
+    effNum = function(f)
+      local ok = f and f.effSpd and f.effSpd >= EFF_MIN_MPS
+      return effVal(ok and f.effAmps * 1000 / (f.effSpd * 3.6) or nil, f and f.effVolts)
+    end,
   }
 end
 local function units(w)
@@ -238,6 +243,7 @@ local function create()
     tileSet = "", tz = nil, missionFile = "", inavWp = 0, sumAuto = 1, voice = "off", batCap = 0, effUnit = 0, beep = 1,
     logoFile = "omnideck.png",   -- main page logo (test41)
     topPanel = 0,                -- main page top-right panel: see panelMode() (test42)
+    layout = 3,                  -- main page: 3 Neo, 1 OG, 2 Blitz (1.1.0)
     msgPage = 0, statsPage = 0, checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0, toolsPage = 0,   -- page cycle (test42): see pageOn()
     lowVolt = 0, critVolt = 0, cells = 0, lowAlt = 0, battMain = 0,   -- alarms: V per cell x 100, cells (0 auto), altitude unit; 0 = off
     -- runtime
@@ -518,8 +524,12 @@ local blockItems = { {}, {}, {}, {}, { gauge = true }, {}, {}, {} }   -- the 8 b
 -- OpenTX: six blocks, without ALT and AS / GS (the HUD has both): its Lua budget is
 -- half of EdgeTX's, and the rest get taller blocks (2 x 3)
 local otxBlocks = { blockItems[1], blockItems[2], blockItems[5], blockItems[6], blockItems[7], blockItems[8] }
--- layer: nil = all, "fixed" / "live" as for tile()
-local function tiles(x, y, w, h, s, u, fVal, fLbl, layer)
+-- Neo (main page layout 3): the same 8 blocks, larger fonts. Under the (smaller) map ALT | AS / GS,
+-- BATTERY | USED, CURR | THR; HOME | FLIGHT TIME in a row under the (shorter) HUD
+local l3Row = { 0, 0, 0, 0 }   -- pageMain fills it in place
+local l3Pos = { false, false, { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 }, { 0, 2 }, { 1, 2 } }
+-- layer: nil = all, "fixed" / "live" as for tile(); l3: Neo's row under the HUD { x, y, w, h }
+local function tiles(x, y, w, h, s, u, fVal, fLbl, layer, l3)
   if OTX and layer == nil then
     local bmp = panelBitmap(u)
     if bmp then lcd.drawBitmap(I(x), I(y), bmp) layer = "live" end
@@ -571,13 +581,38 @@ local function tiles(x, y, w, h, s, u, fVal, fLbl, layer)
   it[4], it[5] = math.min(1, math.abs(s.thr or 0) / 100), u.eff(f)
   if OTX then items = otxBlocks end
   local cols = 2
-  local rows = math.ceil(#items / cols)
+  local rows = l3 and 3 or math.ceil(#items / cols)
   local gap = 3
-  local tw, th = (w - gap) / cols, (h - (rows - 1) * gap) / rows
+  local tw0, th0 = (w - gap) / cols, (h - (rows - 1) * gap) / rows
   for i, it in ipairs(items) do
     local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
-    local tx, ty = x + c * (tw + gap), y + r * (th + gap)
-    if it.gauge then
+    local tw, th = tw0, th0
+    local tx, ty = x + c * (tw0 + gap), y + r * (th0 + gap)
+    if l3 then
+      local p = l3Pos[i]
+      if p then
+        tx, ty = x + p[1] * (tw0 + gap), y + p[2] * (th0 + gap)
+      else   -- HOME, FLIGHT TIME: the row under the HUD
+        tw, th = (l3[3] - gap) / 2, l3[4]
+        tx, ty = l3[1] + (i - 1) * (tw + gap), l3[2]
+      end
+    end
+    if l3 and i == 1 then
+      -- Neo, HOME: the note (TOT, distance flown) on a line of its own under the value
+      lcd.color(COL.tile)
+      lcd.drawFilledRectangle(I(tx), I(ty), I(tw), I(th))
+      lcd.font(fLbl)
+      local _, lh = lcd.getTextSize("A")
+      lcd.font(fVal)
+      local _, vh = lcd.getTextSize("0")
+      local top, bot = ty + 2 + lh * 0.8, ty + th - lh * 0.8
+      lcd.color(COL.txt)
+      lcd.drawText(I(tx + tw / 2), I((top + bot) / 2 - vh * 0.5), it[2], CENTERED)
+      lcd.font(fLbl)
+      lcd.color(COL.dim)
+      lcd.drawText(I(tx + 4), I(ty + 2), it[1])
+      if it[5] then lcd.drawText(I(tx + tw / 2), I(ty + th - lh + 1), it[5], CENTERED) end
+    elseif it.gauge then
       if not layer then battGauge(tx, ty, tw, th, s, fVal, u.alarmV, false, false, fLbl, u)
       elseif layer == "live" then battGauge(tx, ty, tw, th, s, fVal, u.alarmV, true)
       else battGauge(tx, ty, tw, th, s, fVal, nil, false, true) end   -- export: outline only
@@ -718,15 +753,46 @@ local function errorBanner(W, H)
 end
 
 -- main page layout, shared with the OpenTX panel bitmap export so both line up exactly
-local function mainLayout(W, H)
+-- the blocks' value and label fonts; Neo's taller blocks: one size up (outdoor reading, tester
+-- 2026-12-13)
+local function blockFonts(H, l3)
+  local fBig, _, fSmall = fontFor(H)
+  if l3 then
+    if H >= 400 then return FONT_XL, FONT_S end
+    return FONT_L, FONT_XS
+  end
+  return fBig, fSmall
+end
+
+-- Neo's row under the HUD: at least HOME's three lines (label, value, TOT), once per height
+local l3Min = {}
+local function l3RowMin(H)
+  local v = l3Min[H]
+  if v == nil then
+    local fVal, fLbl = blockFonts(H, true)
+    lcd.font(fLbl)
+    local _, lh = lcd.getTextSize("A")
+    lcd.font(fVal)
+    local _, vh = lcd.getTextSize("0")
+    v = 2 * R(lh * 0.7) + R(vh * 0.7) + 8
+    l3Min[H] = v
+  end
+  return v
+end
+
+-- l3: Neo (main page layout 3): a narrower, shorter HUD with HOME and FLIGHT TIME under it, a
+-- smaller map
+local function mainLayout(W, H, l3)
   local barH = R(H * 0.09)
   local msgH = R(H * 0.075)
   local bodyY, bodyH = barH, H - barH - msgH
-  local hudW = R(W * 0.56)
+  local hudW = R(W * (l3 and 0.42 or 0.56))
   local rx, rw = hudW + 3, W - hudW - 3
   -- OpenTX: no minimap (the Map page has the map); the data blocks take the whole panel
-  local mapH = OTX and 0 or math.min(rw, R(bodyH * 0.46))
-  return barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH
+  local mapH = OTX and 0 or math.min(rw, R(bodyH * (l3 and 0.36 or 0.46)))
+  local hudH = bodyH
+  if l3 then hudH = bodyH - math.max(R((bodyH - mapH - 3 - 2 * 3) / 3), l3RowMin(H)) - 3 end
+  return barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH, hudH
 end
 
 -- Ethos on a screen 480 px wide or less (X18): no minimap on the main page, a logo in its place.
@@ -821,7 +887,8 @@ end
 
 local function pageMain(w, W, H, s, u)
   local fBig, fMid, fSmall = fontFor(H)
-  local barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH = mainLayout(W, H)
+  local l3 = w.layout == 3   -- Neo: narrow, shorter HUD; smaller map
+  local barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH, hudH = mainLayout(W, H, l3)
   -- map first: on EdgeTX a tile can hang over the map's edge, and what follows covers it
   local pm = panelMode(w, W)
   if pm == "arrow" then homePanel(rx, bodyY, rw, mapH, s)
@@ -832,10 +899,33 @@ local function pageMain(w, W, H, s, u)
   lcd.drawFilledRectangle(hudW, bodyY, 3, bodyH)
   lcd.drawFilledRectangle(rx, bodyY + mapH, rw, bodyH - mapH)
   safe("bar", topBar, w, 0, 0, W, barH, s, u, H)
-  safe("hud", HUD.draw, 0, bodyY, hudW, bodyH, s, u)
-  if s.armed == false and T.alive() then safe("arm", HUD.armStatus, 0, bodyY, hudW, bodyH, s) end
-  safe("tiles", tiles, rx, bodyY + mapH + 3, rw, bodyH - mapH - 3, s, u, fBig, fSmall)
+  local row = nil   -- Neo: the row of blocks under the HUD
+  if l3 then
+    row = l3Row
+    row[1], row[2], row[3], row[4] = 0, bodyY + hudH + 3, hudW, bodyH - hudH - 3
+    lcd.drawFilledRectangle(0, bodyY + hudH, hudW, 3)
+  end
+  -- Neo: the HUD's fonts and tape widths as OG's (its full-size box)
+  if l3 then safe("hud", HUD.draw, 0, bodyY, hudW, hudH, s, u, nil, R(W * 0.56), bodyH)
+  else safe("hud", HUD.draw, 0, bodyY, hudW, hudH, s, u) end
+  if s.armed == false and T.alive() then safe("arm", HUD.armStatus, 0, bodyY, hudW, hudH, s) end
+  local fVal, fLbl = blockFonts(H, l3)
+  safe("tiles", tiles, rx, bodyY + mapH + 3, rw, bodyH - mapH - 3, s, u, fVal, fLbl, nil, row)
   safe("msg", msgLine, 0, H - msgH, W, msgH, s, fMid)
+end
+
+-- Blitz (main page layout 2): layout2.lua, loaded the first time it is shown
+local L2 = nil
+local function layout2()
+  if not L2 then
+    L2 = assert(loadfile((OD_DIR or "") .. "layout2.lua"))()
+    L2.init({ COL = COL, HUD = HUD, T = T, FS = FS, topBar = topBar, msgLine = msgLine, fontFor = fontFor,
+              safe = safe, battLeft = battLeft })
+  end
+  return L2
+end
+local function pageMain2(w, W, H, s, u)
+  layout2().draw(w, W, H, s, u)
 end
 
 -- tools/sim_edgetx.py --otx-panels: the blocks' fixed layer over the panel colour, at the main
@@ -1386,6 +1476,7 @@ local function paint(w)
   elseif w.page == PAGE_CHECK then safe("check", pageCheck, w, W, H, s, u)
   elseif w.page == PAGE_PARAMS then safe("params", function() paramsFor(w).paint(w, W, H, s, u, PR_CTX) end)
   elseif w.page == PAGE_TOOLS then safe("tools", function() tools().paint(paramsFor(w), w, W, H, s, u, PR_CTX) end)
+  elseif w.layout == 2 then safe("main", pageMain2, w, W, H, s, u)
   else safe("main", pageMain, w, W, H, s, u) end
   lostFrame(W, H)
   errorBanner(W, H)
