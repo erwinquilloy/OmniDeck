@@ -16,6 +16,16 @@ OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-
 
 Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and EdgeTX colour radios.
 
+### Main page layouts (new)
+
+Three main page layouts, set per model in the settings under **Main page layout**:
+
+- **Neo**, the new default: a narrower HUD with HOME and FLIGHT TIME under it, a smaller minimap and six larger data blocks with bigger figures, for reading outdoors.
+- **OG**: the main page as it was in 1.0.x.
+- **Blitz**: no minimap; link, speeds and battery as bars, with red marks at the flight's highest current and speeds and lowest cell voltage.
+
+A model set up before 1.1.0 opens in Neo: pick OG to keep the old look.
+
 ### Stock ArduPilot over ExpressLRS / Crossfire (new)
 
 - **The OmniDeck script** for ArduPilot 4.7 or later without Stratos: [`omnideck_params.lua`](https://github.com/erwinquilloy/OmniDeck/blob/main/ardupilot/omnideck_params.lua), also as `OmniDeck_ArduPilot_script.zip`. Copy it to `APM/scripts` on the flight controller's SD card, set `SCR_ENABLE` = 1 and reboot; the messages show "OmniDeck params: CRSF mailbox NN". Needs 2 MB flash (H7 / F7). ExpressLRS in Link Mode Normal.
@@ -26,6 +36,7 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - ArduPilot stops its telemetry for 5 s after each parameter answer while disarmed: the screen's values may stand still that long, and the edges no longer flash red for it, on any page.
 - Needs a firmware with Lua scripting and the OSD parameter menu (most H7 / F7 builds). Boards without a card slot work when ArduPilot uses onboard flash as its card: copy the script with Mission Planner's MAVFtp.
 - Bench-tested on stock ArduPlane 4.7.3 over ELRS.
+- **No red edges** while the PARAMS page or the mission download talks to stock ArduPilot over ExpressLRS: ArduPilot pauses its telemetry for 5 s after each parameter answer, so OmniDeck now leaves it a gap every few seconds.
 
 ### PARAMS page
 

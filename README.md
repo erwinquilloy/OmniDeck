@@ -12,9 +12,9 @@
 - **Mission editor** ([details](#mission-editor)): download the ArduPilot mission onto the map, add or change waypoints on the radio and send it back. INAV missions download onto the map too.
 - **Stick commands on buttons** ([TOOLS page](#tools-page)): calibrate the accelerometer and compass (with progress for INAV's six sides), switch PID, rate and battery profiles, trim the accelerometer, save, reboot. On ArduPilot: level, accel, gyro, baro / airspeed zero and compass, as a ground station's buttons do.
 
-![Main page in flight](docs/screens/main.png)
+![Main page in flight (Neo layout)](docs/screens/main_neo.png)
 
-**Status:** 1.1.0, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.1: **stock ArduPilot 4.7+ over ExpressLRS / Crossfire** with the [OmniDeck flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) (parameters, TOOLS, mission download and Send, no Stratos needed), Betaflight's **tuning sliders** and INAV's **EZ Tune** on the PARAMS page, spoken ArduPilot warnings and three more voices (voice packs are now a separate download), Yaapu-style map tile zoom, and your `params.txt` is never replaced by an update. Summary in [What's new in 1.1.0](#whats-new-in-110); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios, and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0, a parameter tool that also runs on black-and-white radios (the same lists, sliders, EZ Tune and FC script). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
+**Status:** 1.1.0, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.1: **three main page layouts** (Neo, OG, Blitz), **stock ArduPilot 4.7+ over ExpressLRS / Crossfire** with the [OmniDeck flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) (parameters, TOOLS, mission download and Send, no Stratos needed), Betaflight's **tuning sliders** and INAV's **EZ Tune** on the PARAMS page, spoken ArduPilot warnings and three more voices (voice packs are now a separate download), Yaapu-style map tile zoom, and your `params.txt` is never replaced by an update. Summary in [What's new in 1.1.0](#whats-new-in-110); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios, and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0, a parameter tool that also runs on black-and-white radios (the same lists, sliders, EZ Tune and FC script). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
 
 **Chat:** questions, ideas and flight reports on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp).
 
@@ -50,6 +50,7 @@
 
 Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md).
 
+- **Three main page layouts** ([Main page layouts](#main-page-layouts)), set per model under **Main page layout**: **Neo**, the new default, with bigger figures for reading in sunlight; **OG**, the main page as it was; **Blitz**, with no minimap and bars for the link, speeds and battery. Your other settings stay as they are; a model that had OG before now opens in Neo until you pick OG.
 - **Stock ArduPilot 4.7+ over ExpressLRS / Crossfire** ([the OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script)): a small Lua script on the flight controller's SD card gives stock ArduPilot what Stratos has over CRSF: the PARAMS page, the TOOLS page's Baro / airspeed zero, Compass and Reboot, the mission download and the mission editor's Send. No Stratos firmware needed. H7 / F7 boards.
 - **Betaflight SLIDERS** on the PARAMS page ([Betaflight settings](#betaflight-settings)): the Configurator's PID and filter sliders. A save makes Betaflight work out the PIDs and filters again, and the other groups are read again. Credit: [MomoBrut](https://github.com/MomoBrut).
 - **INAV EZ TUNE** ([INAV settings](#inav-settings)): INAV's EZ Tune for multirotors, applied at once. Hidden on a plane; on a VTOL it can be changed in multirotor mode.
@@ -280,7 +281,7 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 4. Add **OmniDeck** to a screen with a **full-screen** layout. In a smaller slot it shows only the minimap.
 5. Long-press the widget and choose **Configure widget** for the [settings](#settings).
 
-**Updating:** install the newer Suite zip, or copy the `scripts` folder from the `_update` zip over the old one. Either way, then delete any `.luac` files in `scripts/omnideck/` and its `x18/`, `x20/` folders so the radio compiles the new code. Your `params.txt` stays: the packages carry only `params_starter.txt` (since 1.1.0; don't copy an older zip over it). Coming from test 41 or older: delete the old loose `.lua` files in `scripts/omnideck/` (audio, hud, map, mission, mspclient, summary, telem, tiles, ui) but keep the new `main.lua` and the folders. `lastpos.txt` is no longer used.
+**Updating:** install the newer Suite zip, or copy the `scripts` folder from the `_update` zip over the old one. Either way, then delete any `.luac` files in `scripts/omnideck/` and its `x18/`, `x20/` folders so the radio compiles the new code (a Lua error such as "attempt to index a nil value" right after an update means one was left: delete them and restart). Your `params.txt` stays: the packages carry only `params_starter.txt` (since 1.1.0; don't copy an older zip over it). Coming from test 41 or older: delete the old loose `.lua` files in `scripts/omnideck/` (audio, hud, map, mission, mspclient, summary, telem, tiles, ui) but keep the new `main.lua` and the folders. `lastpos.txt` is no longer used.
 
 ### EdgeTX
 
@@ -313,7 +314,7 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 - **App mode layout**: press and hold the widget screen. The EdgeTX button in the corner goes away, and a screen tap or the scroll wheel's centre button changes pages. To get back to the EdgeTX menus, hold RTN until the EdgeTX button appears again. [Video](https://youtu.be/JLlAgr9WBSo)
 - Not in front, a one-zone screen still shows the full display (a small zone only the minimap), and a [page switch](#changing-pages) still turns the pages.
 
-**Updating:** delete the `.luac` files in `WIDGETS/OmniDeck/` first, then copy the folders from the `_update` zip. Your settings stay in `WIDGETS/OmniDeck/<model name>.cfg`; settings new in 1.0.0 start Off. Your `params.txt` stays (since 1.1.0 the package carries only `params_starter.txt`).
+**Updating:** copy the folders from the `_update` zip, then delete the `.luac` files in `WIDGETS/OmniDeck/` and `OmniDeck Setup.luac`, `OmniDeck Check.luac` in `SCRIPTS/TOOLS/`, and restart the radio. They are the radio's compiled copies; it makes new ones from the new files. Delete them after copying: a copy compiled while files were still being copied can show `ERROR in create(): ... attempt to index a nil value` (delete them again and restart). Your settings stay in `WIDGETS/OmniDeck/<model name>.cfg`; settings new in 1.0.0 start Off. Your `params.txt` stays (since 1.1.0 the package carries only `params_starter.txt`).
 
 **Not in the widget list?** Run **SYS › Tools › OmniDeck Check**: it loads the widget the way EdgeTX does and shows the exact error.
 
@@ -468,7 +469,28 @@ The PARAMS page reads and sets PX4 parameters through the mLRS bridge (Tx Ser Po
 
 ## Main page and HUD
 
-Yellow pins mark the top bar and the HUD, blue pins the top-right panel and the data blocks.
+### Main page layouts
+
+Setting **Main page layout**, saved per model: **Neo** (the default), **OG** or **Blitz**. The top bar, the HUD and the message line are the same in all three.
+
+| Neo | OG | Blitz |
+|---|---|---|
+| ![Neo layout](docs/screens/main_neo.png) | ![OG layout](docs/screens/main.png) | ![Blitz layout](docs/screens/main_blitz.png) |
+
+- **Neo** (new in 1.1.0, the default): the HUD a little narrower and shorter, with HOME (and TOT) and FLIGHT TIME in a row under it; a smaller top-right panel and six taller data blocks with bigger figures, for reading outdoors.
+- **OG:** the main page of 1.0.x, unchanged. The callouts below are on OG.
+- **Blitz** (new in 1.1.0): no top-right panel. Four columns: **LINK** (LQ and RSSI as bars), the HUD with **AS** and **GS** as bars under it, **FLIGHT** (flight time, ALT with VS, HOME with TOT, efficiency) and **battery** (average cell or pack voltage, capacity LEFT and CURR as bars, mAh used and the pack voltage). A red line on a bar marks the flight's highest current and speeds, and its lowest cell voltage.
+
+| | |
+|---|---|
+| ![Neo on the X18](docs/screens/main_neo_x18.png) | ![Blitz on the X18](docs/screens/main_blitz_x18.png) |
+| Neo on the X18 (480 x 320), with the OmniDeck logo panel. | Blitz on the X18. |
+
+The EdgeTX look is in [On EdgeTX](#on-edgetx).
+
+### Callouts
+
+Yellow pins mark the top bar and the HUD, blue pins the top-right panel and the data blocks. The layout here is OG; Neo and Blitz show the same items in other places.
 
 ![Main page with numbered callouts](docs/screens/main_annotated.png)
 
@@ -884,11 +906,21 @@ With Betaflight 4.5, 2025.12 or 2026.6 the page reads and changes 71 settings of
 
 | | | |
 |---|---|---|
-| ![EdgeTX main](docs/screens/edgetx_main.png) | ![EdgeTX map](docs/screens/edgetx_map.png) | ![EdgeTX summary](docs/screens/edgetx_summary.png) |
+| ![EdgeTX main, Neo](docs/screens/edgetx_main_neo.png) | ![EdgeTX map](docs/screens/edgetx_map.png) | ![EdgeTX summary](docs/screens/edgetx_summary.png) |
 
 The same pages, drawn a little lighter: the main-page minimap has no trail or mission (the Map page has both), the tapes label every other step and the pitch ladder is labelled on one side.
 
-![EdgeTX main page on 800 x 480](docs/screens/edgetx_main_800x480.png)
+All three [main page layouts](#main-page-layouts) are on EdgeTX too. Neo is the first picture above; OG and Blitz on a TX16S MK2 (480 x 272):
+
+| | |
+|---|---|
+| ![EdgeTX main, OG](docs/screens/edgetx_main.png) | ![EdgeTX main, Blitz](docs/screens/edgetx_main_blitz.png) |
+
+On 800 x 480 (TX16S MK3, TX15): Neo, OG and Blitz.
+
+| Neo | OG | Blitz |
+|---|---|---|
+| ![EdgeTX Neo on 800 x 480](docs/screens/edgetx_main_neo_800x480.png) | ![EdgeTX OG on 800 x 480](docs/screens/edgetx_main_800x480.png) | ![EdgeTX Blitz on 800 x 480](docs/screens/edgetx_main_blitz_800x480.png) |
 
 The PARAMS page and the mission editor work the same on EdgeTX, in full screen. The editor's buttons fit the 480 x 272 screen of the TX16S MK2.
 
@@ -932,6 +964,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | Efficiency units | Wh/km · mAh/km · Wh/mi · mAh/mi | Shown in the THR block and the summary. |
 | **Main page** | | |
 | Start page | Main · Map | |
+| Main page layout | Neo · OG · Blitz | Neo by default. See [Main page layouts](#main-page-layouts). |
 | Main page top-right panel (Ethos) · Top-right panel (EdgeTX) | Minimap · Home arrow · Radar · OmniDeck logo · Logo file / Stratos logo | See [Top-right panel choices](#top-right-panel-choices). |
 | Logo file (Ethos) | None · PNGs in `logos/` | For the Logo file panel. It fills the panel, proportions kept. |
 | Battery block shows | Battery voltage · Average cell | Average cell: the gauge shows the cell voltage and a small line the pack (BATT 15.8V); otherwise the other way round (AVE CELL 3.95V). The cell count comes from **Battery cells**, or from the voltage. |
@@ -968,7 +1001,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 Without tiles you get a vector map with range rings. For satellite or street maps, OmniDeck reads the tile folders used by the [ETHOS Mapping Widget](https://github.com/b14ckyy/ETHOSMappingWidget-Revisited), so tiles made for it, and Yaapu's Google tiles, work as they are. You don't need the Mapping Widget itself.
 
 1. On a PC open the [High Resolution Map Generator](https://martinovem.github.io/High-Resolution-Map-Generator/) in Chrome or Edge.
-2. Set **Output Target** to **b14ckyy ETHOS Mapping Widget**. On EdgeTX copy the result to `IMAGES` instead of `bitmaps` (below). INAV Configurator 10 has the same generator in its **Map Generator** tab. An **OmniDeck** target that writes the EdgeTX path by itself is proposed for both ([generator#9](https://github.com/MartinovEm/High-Resolution-Map-Generator/pull/9), [inav-configurator#2881](https://github.com/iNavFlight/inav-configurator/pull/2881)).
+2. Set **Output Target** to **b14ckyy ETHOS Mapping Widget**. On EdgeTX copy the result to `IMAGES` instead of `bitmaps` (below). INAV Configurator 10 has the same generator in its **Map Generator** tab. An **OmniDeck** target that writes the EdgeTX path by itself (its EdgeTX ZIP starts with `IMAGES/`: extract it at the card root) is proposed for both ([generator#9](https://github.com/MartinovEm/High-Resolution-Map-Generator/pull/9), [inav-configurator#2881](https://github.com/iNavFlight/inav-configurator/pull/2881)).
 3. Pick the provider and map type, for example Google Satellite, and a zoom range such as 12 to 17. Draw a box larger than the area you fly in.
 4. Save or extract the result. It is a `maps` folder with provider, type and zoom folders inside.
 5. Copy that `maps` folder to the path for your radio below. Capitals matter: `GOOGLE/Satellite`, not `google/satellite`.
