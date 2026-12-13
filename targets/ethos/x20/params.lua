@@ -200,6 +200,16 @@ function P.MB.reset()
   P.MB.state, P.MB.box, P.MB.lite, P.MB.at, P.MB.q, P.MB.id, P.MB.folder, P.MB.foundAt = nil, nil, false, -100, nil, nil, nil, nil
   P.MB.sentAt = nil
 end
+-- stock ArduPilot stops ALL its CRSF telemetry for 5 s from a parameter request while disarmed
+-- (AP_CRSF_Telem fast parameter window, opened again by the next request): mailbox writes copy that
+-- window and wait from 4.5 s to 6 s, so the sensors get about 1 s of telemetry every 6 s.
+-- Mailbox only: Stratos (MAVlite) never comes here
+function P.MB.hold()
+  local t = P.MB.winAt and os.clock() - P.MB.winAt or 99
+  if t >= 4.5 and t < 6 then return true end
+  if t >= 5 then P.MB.winAt = os.clock() end
+  return false
+end
 function P.MB.ask(id, chunk)
   P.MB.id, P.MB.chunk, P.MB.at = id, chunk, os.clock()
   if chunk == 0 then P.MB.buf = {} end
@@ -342,6 +352,7 @@ local function pushOne()
   local ch = out[1]
   if not ch then return end
   if ch.crsf then
+    if ch.cmd == 0x2D and P.MB.hold() then return end
     local ok, r = pcall(function() return tx:pushFrame(ch.cmd or 0x80, ch.crsf) end)
     if ok and r ~= false then
       table.remove(out, 1)
