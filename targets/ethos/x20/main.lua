@@ -35,6 +35,10 @@ local function configure(w)
   line = form.addLine("Start page")
   form.addChoiceField(line, nil, { { "Main", 1 }, { "Map", 2 } },
     function() return w.startPage end, function(v) w.startPage = v end)
+  -- main page layout (1.1.0): numbers as saved, names as shown; Neo is the default
+  line = form.addLine("Main page layout")
+  form.addChoiceField(line, nil, { { "Neo", 3 }, { "OG", 1 }, { "Blitz", 2 } },
+    function() return w.layout end, function(v) w.layout = v end)
   -- the panel at the top right of the main page, above the data blocks (test42)
   -- page switch (user 2026-11-27): a switch turns the pages, also when the widget is not full screen
   line = form.addLine("Page switch")
@@ -218,6 +222,8 @@ local SETTINGS = {
   { "pageSource", "src" }, { "pageSwMode", "n", 2 },
   -- added for the TOOLS page (1.0.1h), at the end for the same reason
   { "toolsPage", "n", 0 },
+  -- added for the main page layouts (1.1.0), at the end for the same reason: 3 Neo, 1 OG, 2 Blitz
+  { "layout", "n", 3 },
 }
 
 local function isSource(v) return type(v) == "userdata" end

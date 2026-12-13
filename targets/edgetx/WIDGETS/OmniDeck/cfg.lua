@@ -20,6 +20,10 @@ C.ITEMS = {
   { "effUnit", "Efficiency units", { { 0, "Wh/km" }, { 1, "mAh/km" }, { 2, "Wh/mi" }, { 3, "mAh/mi" } } },
   -- main page
   { "startPage", "Start page", { { 1, "Main" }, { 2, "Map" } } },
+  -- per model, as every setting here. The numbers stay as saved in the files; the names are
+  -- the ones shown: 3 Neo (default; narrower HUD, smaller minimap, bigger blocks), 1 OG (the
+  -- original), 2 Blitz (no minimap; link, HUD, flight and battery columns, layout2.lua)
+  { "layout", "Main page layout", { { 3, "Neo" }, { 1, "OG" }, { 2, "Blitz" } } },
   -- the panel at the top right of the main page, above the data blocks (test42; etx3 had
   -- "panel": 0 minimap, 1 radar, 2 OmniDeck logo, 3 Stratos logo, carried over in C.read)
   { "topPanel", "Top-right panel", { { 0, "Minimap" }, { 1, "Home arrow" }, { 2, "Radar" }, { 3, "OmniDeck logo" },
@@ -64,7 +68,7 @@ C.ITEMS = {
 }
 
 C.DEFAULTS = { linkMode = 0, voice = "", beep = 1, spdUnit = 0, altUnit = 0, effUnit = 0, orient = 0,
-               zoomMode = 0, zoomSrc = "", tileSet = "*", trail = 1, startPage = 1, pageSwitch = "", pageSwMode = 0, sumAuto = 1, batCap = 0, lowVolt = 0, critVolt = 0,
+               zoomMode = 0, zoomSrc = "", tileSet = "*", trail = 1, startPage = 1, layout = 3, pageSwitch = "", pageSwMode = 0, sumAuto = 1, batCap = 0, lowVolt = 0, critVolt = 0,
                cells = 0, lowAlt = 0, inavWp = 0, panel = -1, topPanel = -1, msgPage = 0, statsPage = 0,
                checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0, battMain = 0, toolsPage = 0 }
 

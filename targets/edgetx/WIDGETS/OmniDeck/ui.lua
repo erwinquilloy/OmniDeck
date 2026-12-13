@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.0o"
+local VERSION = "1.1.0"
 
 local function need(name) return assert(loadfile(name))() end
 local T = need("telem.lua")
@@ -180,6 +180,11 @@ local function unitsBuild(w)
     eff = function(f)
       local ok = f and f.effSpd and f.effSpd >= EFF_MIN_MPS
       return effVal(ok and f.effAmps * 1000 / (f.effSpd * 3.6) or nil, f and f.effVolts) .. " " .. e.lbl
+    end,
+    -- the number alone (main page Layout 2: the unit is on its label)
+    effNum = function(f)
+      local ok = f and f.effSpd and f.effSpd >= EFF_MIN_MPS
+      return effVal(ok and f.effAmps * 1000 / (f.effSpd * 3.6) or nil, f and f.effVolts)
     end,
   }
 end
@@ -542,13 +547,14 @@ local flightClock = { sec = nil, txt = "--" }   -- FLIGHT TIME text, remade when
 -- per screen size and speed unit, made by tools/sim_edgetx.py --otx-panels from this same code;
 -- one drawBitmap instead of about 20 drawing calls. Missing file: the blocks are drawn in full.
 local panelBmps = {}
-local function panelBitmap(u)
+local function panelBitmap(u, l3)
   local W, H = lcd.getWindowSize()
   -- EdgeTX: shapes only (labels stay live text), so one bitmap per screen size, in fixed/
-  local key = OTX and (W .. "x" .. H .. "_" .. string.gsub(u.spdLbl, "[^%w]", "")) or (W .. "x" .. H)
+  -- (Layout 3: its own, panel3_)
+  local key = OTX and (W .. "x" .. H .. "_" .. string.gsub(u.spdLbl, "[^%w]", "")) or ((l3 and "3_" or "_") .. W .. "x" .. H)
   local b = panelBmps[key]
   if b == nil then
-    local ok, bmp = pcall(lcd.loadBitmap, (OD_ROOT or "") .. (OTX and "otx/panel_" or "fixed/panel_") .. key .. ".png")
+    local ok, bmp = pcall(lcd.loadBitmap, (OD_ROOT or "") .. (OTX and ("otx/panel_" .. key) or ("fixed/panel" .. key)) .. ".png")
     b = (ok and bmp) or false
     panelBmps[key] = b
   end
@@ -558,10 +564,15 @@ local blockItems = { {}, {}, {}, {}, { gauge = true }, {}, {}, {} }   -- the 8 b
 -- OpenTX: six blocks, without ALT and AS / GS (the HUD has both): its Lua budget is
 -- half of EdgeTX's, and the rest get taller blocks (2 x 3)
 local otxBlocks = { blockItems[1], blockItems[2], blockItems[5], blockItems[6], blockItems[7], blockItems[8] }
--- layer: nil = all, "fixed" / "live" as for tile()
-local function tiles(x, y, w, h, s, u, fVal, fLbl, layer)
+-- Layout 3 (EdgeTX): the same 8 blocks, larger fonts. Under the (smaller) map ALT | AS / GS,
+-- BATTERY | USED, CURR | THR; HOME | FLIGHT TIME in a row under the (shorter) HUD
+local l3Row = { 0, 0, 0, 0 }   -- pageMain fills it in place
+local l3Pos = { false, false, { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 }, { 0, 2 }, { 1, 2 } }
+-- layer: nil = all, "fixed" / "live" as for tile(); l3: Layout 3's row under the HUD
+-- { x, y, w, h } (its blocks are drawn whole: the panel bitmap covers the right side only)
+local function tiles(x, y, w, h, s, u, fVal, fLbl, layer, l3)
   if layer == nil then
-    local bmp = panelBitmap(u)
+    local bmp = panelBitmap(u, l3)
     -- EdgeTX: over the bitmap the blocks draw without background / bar track ("nobg"), labels
     -- live; OpenTX: its own live layer (tileLive)
     if bmp then lcd.drawBitmap(I(x), I(y), bmp) layer = OTX and "live" or "nobg" end
@@ -613,21 +624,53 @@ local function tiles(x, y, w, h, s, u, fVal, fLbl, layer)
   it[4], it[5] = math.min(1, math.abs(s.thr or 0) / 100), u.eff(f)
   if OTX then items = otxBlocks end
   local cols = 2
-  local rows = math.ceil(#items / cols)
+  local rows = l3 and 3 or math.ceil(#items / cols)
   local gap = 3
-  local tw, th = (w - gap) / cols, (h - (rows - 1) * gap) / rows
+  local tw0, th0 = (w - gap) / cols, (h - (rows - 1) * gap) / rows
   for i, it in ipairs(items) do
     local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
-    local tx, ty = x + c * (tw + gap), y + r * (th + gap)
-    if it.gauge then
-      if not layer then battGauge(tx, ty, tw, th, s, fVal, u.alarmV, false, false, fLbl, u)
-      elseif layer == "live" or layer == "nobg" then battGauge(tx, ty, tw, th, s, fVal, u.alarmV, true, false, fLbl, u)
+    local tw, th = tw0, th0
+    local tx, ty = x + c * (tw0 + gap), y + r * (th0 + gap)
+    local ly = layer
+    if l3 then
+      local p = l3Pos[i]
+      if p then
+        tx, ty = x + p[1] * (tw0 + gap), y + p[2] * (th0 + gap)
+      else   -- under the HUD: drawn whole over the page; left out of the bitmap export
+        tw, th = (l3[3] - gap) / 2, l3[4]
+        tx, ty = l3[1] + (i - 1) * (tw + gap), l3[2]
+        ly = (layer == "fixed") and "skip" or nil
+      end
+    end
+    if ly == "skip" then
+      -- nothing: the export leaves the row under the HUD out
+    elseif l3 and i == 1 then
+      -- Layout 3, HOME: the note (TOT, distance flown) on a line of its own under the value;
+      -- the value keeps its place before there is one
+      lcd.color(COL.tile)
+      lcd.drawFilledRectangle(I(tx), I(ty), I(tw), I(th))
+      lcd.font(fLbl)
+      local _, lh = lcd.getTextSize("A")
+      lcd.font(fVal)
+      local _, vh = lcd.getTextSize("0")
+      -- glyph tops / bottoms at about 70 % of the line height: the label under the top edge,
+      -- the note on the bottom edge, the value centred between them
+      local top, bot = ty + 2 + lh * 0.8, ty + th - lh * 0.8
+      lcd.color(COL.txt)
+      lcd.drawText(I(tx + tw / 2), I((top + bot) / 2 - vh * 0.5), it[2], CENTERED)
+      lcd.font(fLbl)
+      lcd.color(COL.dim)
+      lcd.drawText(I(tx + 4), I(ty + 2), it[1])
+      if it[5] then lcd.drawText(I(tx + tw / 2), I(ty + th - lh + 1), it[5], CENTERED) end
+    elseif it.gauge then
+      if not ly then battGauge(tx, ty, tw, th, s, fVal, u.alarmV, false, false, fLbl, u)
+      elseif ly == "live" or ly == "nobg" then battGauge(tx, ty, tw, th, s, fVal, u.alarmV, true, false, fLbl, u)
       else battGauge(tx, ty, tw, th, s, fVal, nil, false, true, fLbl) end   -- export: outline only
     else
       local inset = 0
-      if not layer then tile(tx, ty, tw, th, it[1], it[2], it[3], fVal, fLbl, it[4], it[5], inset)
-      elseif layer == "nobg" then tile(tx, ty, tw, th, it[1], it[2], it[3], fVal, fLbl, it[4], it[5], inset, true)
-      elseif layer == "live" then tileLive(tx, ty, tw, th, it[1], it[2], it[3], fVal, fLbl, it[4], it[5], inset)
+      if not ly then tile(tx, ty, tw, th, it[1], it[2], it[3], fVal, fLbl, it[4], it[5], inset)
+      elseif ly == "nobg" then tile(tx, ty, tw, th, it[1], it[2], it[3], fVal, fLbl, it[4], it[5], inset, true)
+      elseif ly == "live" then tileLive(tx, ty, tw, th, it[1], it[2], it[3], fVal, fLbl, it[4], it[5], inset)
       else tile(tx, ty, tw, th, it[1], "", nil, fVal, fLbl, it[4] and 0, nil, 0) end   -- export
     end
   end
@@ -749,15 +792,50 @@ local function errorBanner(W, H)
 end
 
 -- main page layout, shared with the OpenTX panel bitmap export so both line up exactly
-local function mainLayout(W, H)
+-- the blocks' value and label fonts; Layout 3's taller blocks: one size up, labels and notes
+-- never the tiny font (outdoor reading, tester 2026-12-13)
+local function blockFonts(H, l3)
+  if l3 then
+    if H >= 400 then return FONT_XL, FONT_S end
+    return FONT_L, FONT_XS
+  end
+  local fBig, _, fSmall = fontFor(H)
+  -- 800x480 (TX16S MK3): the XXS labels, as at 480x272 (EdgeTX's XS line there is 23 px of a 52 px block)
+  return fBig, H >= 400 and FONT_XXS or fSmall
+end
+
+-- Layout 3's row under the HUD: at least HOME's three lines (label, value, TOT), once per height
+local l3Min = {}
+local function l3RowMin(H)
+  local v = l3Min[H]
+  if v == nil then
+    local fVal, fLbl = blockFonts(H, true)
+    lcd.font(fLbl)
+    local _, lh = lcd.getTextSize("A")
+    lcd.font(fVal)
+    local _, vh = lcd.getTextSize("0")
+    -- glyphs are about 70 % of EdgeTX's line height (the rest is spacing)
+    v = 2 * R(lh * 0.7) + R(vh * 0.7) + 8
+    l3Min[H] = v
+  end
+  return v
+end
+
+-- l3: Layout 3, the HUD as narrow as Layout 2's
+local function mainLayout(W, H, l3)
   local barH = R(H * 0.09)
   local msgH = R(H * 0.075)
   local bodyY, bodyH = barH, H - barH - msgH
-  local hudW = R(W * 0.56)
+  local hudW = R(W * (l3 and 0.42 or 0.56))
   local rx, rw = hudW + 3, W - hudW - 3
   -- OpenTX: no minimap (the Map page has the map); the data blocks take the whole panel
-  local mapH = OTX and 0 or math.min(rw, R(bodyH * 0.46))
-  return barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH
+  -- Layout 3: a smaller map, for taller blocks
+  local mapH = OTX and 0 or math.min(rw, R(bodyH * (l3 and 0.36 or 0.46)))
+  -- Layout 3: a row of blocks under the HUD (HOME, FLIGHT TIME), as tall as the three rows of
+  -- blocks under the map
+  local hudH = bodyH
+  if l3 then hudH = bodyH - math.max(R((bodyH - mapH - 3 - 2 * 3) / 3), l3RowMin(H)) - 3 end
+  return barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH, hudH
 end
 
 -- Ethos on a screen 480 px wide or less (X18): no minimap on the main page, a logo in its place.
@@ -860,7 +938,8 @@ end
 
 local function pageMain(w, W, H, s, u)
   local fBig, fMid, fSmall = fontFor(H)
-  local barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH = mainLayout(W, H)
+  local l3 = w.layout == 3 and not OTX   -- Layout 3: narrow, shorter HUD; smaller map
+  local barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH, hudH = mainLayout(W, H, l3)
   -- map first: on EdgeTX a tile can hang over the map's edge, and what follows covers it
   local pm = panelMode(w)
   if pm == "arrow" then homePanel(rx, bodyY, rw, mapH, s)
@@ -871,33 +950,64 @@ local function pageMain(w, W, H, s, u)
   lcd.drawFilledRectangle(hudW, bodyY, 3, bodyH)
   lcd.drawFilledRectangle(rx, bodyY + mapH, rw, bodyH - mapH)
   safe("bar", topBar, w, 0, 0, W, barH, s, u, H)
-  safe("hud", HUD.draw, 0, bodyY, hudW, bodyH, s, u)
-  if s.armed == false and T.alive() then safe("arm", HUD.armStatus, 0, bodyY, hudW, bodyH, s) end
-  -- 800x480 (TX16S MK3): the XXS labels, as at 480x272 (EdgeTX's XS line there is 23 px of a 52 px block)
-  safe("tiles", tiles, rx, bodyY + mapH + 3, rw, bodyH - mapH - 3, s, u, fBig, H >= 400 and FONT_XXS or fSmall)
+  local row = nil   -- Layout 3: the row of blocks under the HUD
+  if l3 then
+    row = l3Row
+    row[1], row[2], row[3], row[4] = 0, bodyY + hudH + 3, hudW, bodyH - hudH - 3
+    lcd.drawFilledRectangle(0, bodyY + hudH, hudW, 3)
+  end
+  -- Layout 3: the HUD's fonts and tape widths as Layout 1's (its full-size box)
+  if l3 then safe("hud", HUD.draw, 0, bodyY, hudW, hudH, s, u, nil, R(W * 0.56), bodyH)
+  else safe("hud", HUD.draw, 0, bodyY, hudW, hudH, s, u) end
+  if s.armed == false and T.alive() then safe("arm", HUD.armStatus, 0, bodyY, hudW, hudH, s) end
+  local fVal, fLbl = blockFonts(H, l3)
+  safe("tiles", tiles, rx, bodyY + mapH + 3, rw, bodyH - mapH - 3, s, u, fVal, fLbl, nil, row)
   safe("msg", msgLine, 0, H - msgH, W, msgH, s, fMid)
+end
+
+-- Layout 2 (OmniDeck Setup "Main page layout"): layout2.lua, loaded the first time it is shown
+local L2 = nil
+local function layout2()
+  if not L2 then
+    L2 = need("layout2.lua")
+    L2.init({ COL = COL, HUD = HUD, T = T, FS = FS, topBar = topBar, msgLine = msgLine, fontFor = fontFor,
+              safe = safe, battLeft = battLeft })
+  end
+  return L2
+end
+local function pageMain2(w, W, H, s, u)
+  layout2().draw(w, W, H, s, u)
+end
+
+-- tools/sim_edgetx.py --etx-panels: Layout 2's fixed layer (returns its area), and its HUD box
+-- with the HUD's fixed layer drawn in it (returns the box)
+local function exportL2(w, W, H) return layout2().exportFixed(W, H) end
+local function exportL2Hud(w, W, H)
+  local x, y, hw, hh = layout2().hudBox(W, H)
+  HUD.drawFixed(x, y, hw, hh)
+  return x, y, hw, hh
 end
 
 -- tools/sim_edgetx.py --otx-panels: the blocks' fixed layer over the panel colour, at the main
 -- page's position; returns the area to cut out as the bitmap
-local function exportPanel(w, W, H)
-  local fBig, fMid, fSmall = fontFor(H)
-  local barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH = mainLayout(W, H)
+local function exportPanel(w, W, H, l3)
+  local fVal, fLbl = blockFonts(H, l3)
+  local barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH = mainLayout(W, H, l3)
   local x, y, pw, ph = rx, bodyY + mapH + 3, rw, bodyH - mapH - 3
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(x, y, pw, ph)
   exportShapes = not OTX            -- EdgeTX: shapes only, the labels stay live
-  tiles(x, y, pw, ph, T.s, units(w), fBig, H >= 400 and FONT_XXS or fSmall, "fixed")
+  tiles(x, y, pw, ph, T.s, units(w), fVal, fLbl, "fixed", l3 and l3Row or nil)
   exportShapes = false
   return x, y, pw, ph
 end
 
 -- the HUD's fixed layer alone, for the OpenTX overlay bitmap (tools/sim_edgetx.py --otx-panels);
 -- returns the HUD box
-local function exportHud(w, W, H)
-  local barH, msgH, bodyY, bodyH, hudW = mainLayout(W, H)
-  HUD.drawFixed(0, bodyY, hudW, bodyH)
-  return 0, bodyY, hudW, bodyH
+local function exportHud(w, W, H, l3)
+  local barH, msgH, bodyY, bodyH, hudW, _, _, _, hudH = mainLayout(W, H, l3)
+  HUD.drawFixed(0, bodyY, hudW, hudH)
+  return 0, bodyY, hudW, hudH
 end
 
 local function pageMap(w, W, H, s, u)
@@ -1431,6 +1541,7 @@ local function paint(w)
   elseif w.page == PAGE_CHECK then safe("check", pageCheck, w, W, H, s, u)
   elseif w.page == PAGE_PARAMS then safe("params", function() paramsFor(w).paint(w, W, H, s, u, PR_CTX) end)
   elseif w.page == PAGE_TOOLS then safe("tools", function() tools().paint(paramsFor(w), w, W, H, s, u, PR_CTX) end)
+  elseif w.layout == 2 and not OTX then safe("main", pageMain2, w, W, H, s, u)
   else safe("main", pageMain, w, W, H, s, u) end
   lostFrame(W, H)
   errorBanner(W, H)
@@ -1883,7 +1994,7 @@ end
 -- ---------------------------------------------------------------- exports
 return {
   VERSION = VERSION, create = create, paint = paint, wakeup = wakeup, event = event, nextPage = nextPage, prevPage = prevPage,
-  exportPanel = exportPanel, exportHud = exportHud,
+  exportPanel = exportPanel, exportHud = exportHud, exportL2 = exportL2, exportL2Hud = exportL2Hud,
   T = T, MAP = MAP, TL = TL, MI = MI, MSPC = MSPC, AU = AU, FS = FS, logoFiles = logoFiles,
   editor = function() return ED end,   -- test harness: the mission editor, once opened
   -- the settings list the tile sets on the card; the pages use the same list

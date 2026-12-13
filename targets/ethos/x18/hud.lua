@@ -447,8 +447,9 @@ local function overlayFor(w, h)
 end
 
 -- the layout both H.draw and H.drawFixed use
-local function hudLayout(w, h)
-  local big, med = h >= 350, h >= 240
+-- compact (main page Blitz): one font size down on a tall screen, for the narrower HUD
+local function hudLayout(w, h, compact)
+  local big, med = h >= 350 and not compact, h >= 240
   local font = big and FONT_STD or (med and FONT_S or FONT_XS)        -- ladders
   local boxFont = big and FONT_XL or (med and FONT_L or FONT_STD)     -- current speed/altitude
   local hdgFont = big and FONT_L or (med and FONT_STD or FONT_S)      -- current heading
@@ -468,9 +469,11 @@ function H.drawFixed(x, y, w, h)
 end
 
 -- u: { spd=fn(m/s)->display, spdLbl=, alt=fn(m)->display, altLbl= }
-function H.draw(x, y, w, h, s, u)
+-- refW, refH (main page Neo): fonts, tape width and heading strip as for a HUD of that size,
+-- drawn in the smaller box
+function H.draw(x, y, w, h, s, u, compact, refW, refH)
   -- bodies are ~400 px tall on 800x480 and ~270 px on 480x320
-  local big, med, font, boxFont, hdgFont, tapeW, headH, varW = hudLayout(w, h)
+  local big, med, font, boxFont, hdgFont, tapeW, headH, varW = hudLayout(refW or w, refH or h, compact)
   -- Ethos: the telemetry this draws from, checked once (EdgeTX / OpenTX: as it was)
   local roll, pitch, aspd, gspd, alt, vspd, yaw, homeBrg = s.roll, s.pitch, s.aspd, s.gspd, s.alt, s.vspd, s.yaw, s.homeBrg
   if not OD_LITE then

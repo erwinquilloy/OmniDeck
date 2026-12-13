@@ -691,6 +691,9 @@ if NATIVE: widget.batCap = 5000           # INAV and Betaflight send no capacity
 # 3 OmniDeck logo, 4 logo file)
 if os.environ.get('OD_PANEL'): widget.topPanel = int(os.environ['OD_PANEL'])
 if os.environ.get('OD_LOGO'): widget.logoFile = os.environ['OD_LOGO']   # e.g. stratos_title.png
+# OD_LAYOUT=n: the main page layout (1.1.0: 3 Neo, the default; 1 OG; 2 Blitz)
+if os.environ.get('OD_LAYOUT'): widget.layout = int(os.environ['OD_LAYOUT'])
+LAYOUT = int(os.environ.get('OD_LAYOUT', '3'))   # what the widget shows (create(): Neo)
 
 HOME = (43.49323, 142.88785)
 if os.environ.get('OD_HOME'): HOME = tuple(float(v) for v in os.environ['OD_HOME'].split(','))
@@ -1069,6 +1072,9 @@ if TILES:
 render('main_%s.png' % tag, 1)
 render('map_north_%s.png' % tag, 2)
 render('map_heading_%s.png' % tag, 2, orient=1)
+# --shots: the main and map screenshots only (docs, layout checks)
+if '--shots' in sys.argv:
+    sys.exit(0)
 MSGS = [("ArduPlane V4.7.1 (ArduCustom)", 6), ("EKF3 IMU0 is using GPS", 6), ("Throttle armed", 5),
         ("Mode FBWA", 6), ("Takeoff complete", 6), ("Mode AUTO", 6), ("Mission: 1 Takeoff", 6),
         ("Mission: 2 WP", 6), ("Reached waypoint #2 dist 18m", 6), ("Mission: 3 WP", 6),
@@ -1370,12 +1376,18 @@ for mah, left, col in ((0, 1, OK_COL), (500, 0.9, OK_COL), (2500, 0.5, OK_COL), 
     step(0.2); step(0.2)
     ops = main_drawn()
     if full is None: full = fill(col)
-    assert abs(fill(col) - full * left) <= 1, '%d mAh: fill %s of %s' % (mah, fill(col), full)
+    # Blitz: a vertical battery bar (this measures OG / Neo's horizontal gauge)
+    assert LAYOUT == 2 or abs(fill(col) - full * left) <= 1, '%d mAh: fill %s of %s' % (mah, fill(col), full)
     volts = [(t, x) for t, c, x in ops if t.endswith('V') and t not in ('TX %.1fV' % TX_VOLTS[0], SIM_MODEL)
              and not t.startswith(('AVE CELL ', 'BATT'))]
-    assert volts and all(t == '15.8V' and x > W * 0.56 for t, x in volts), 'voltage on the gauge only %s' % volts
+    # Blitz shows the pack voltage in its battery box too (and the cell voltage on top)
+    if LAYOUT != 2:
+        assert volts and all(t == '15.8V' and x > W * 0.56 for t, x in volts), 'voltage on the gauge only %s' % volts
+    else:
+        assert ('15.8V', ) in [(t, ) for t, x in volts], 'Blitz pack voltage %s' % volts
     # the block's label line: the average cell (4 cells auto from 15.8 V)
-    assert any(t == 'AVE CELL 3.95V' for t, c, x in ops), 'battery block label %s' % [t for t, c, x in ops if 'CELL' in t or t.startswith('BATT')]
+    # Blitz: AVE CELL as the label, 3.95V under it
+    assert any(t == 'AVE CELL 3.95V' for t, c, x in ops) or (LAYOUT == 2 and {'AVE CELL', '3.95V'} <= {t for t, c, x in ops}), 'battery block label %s' % [t for t, c, x in ops if 'CELL' in t or t.startswith('BATT')]
 st['mah'], st['curr'] = 0, 0              # no current sensor: never a full-looking gauge
 step(0.2); step(0.2)
 ops = main_drawn()
@@ -1392,6 +1404,7 @@ if NATIVE:
 ops = main_drawn()
 txt = [t for t, c, x in ops]
 # test42: the tapes are labelled with the unit alone; the blocks' second row is ALT | AS / GS
+# (LAYOUT == 2, Blitz: no blocks, its speeds are bars, no THR; those checks are for Neo and OG)
 assert 'km/h' in txt and 'm' in txt and not any(t.startswith('ALT ') or t.startswith('AS km') for t in txt), 'unit-only tape labels'
 assert not any(t.startswith('GSPD') for t in txt), 'no GSPD block'
 assert 'ALT' in txt and '%dm' % round(S.alt) in txt, 'ALT block %s' % txt
@@ -1405,23 +1418,23 @@ import re
 assert 'FLIGHT TIME' in txt and any(re.fullmatch(r'\d\d:\d\d', t) for t in txt), 'flight time block %s' % txt
 assert 'MAX GS km/h' not in txt and 'MAX AS km/h' not in txt, 'max speeds are on the summary only %s' % txt
 if S.aspd is not None:
-    assert 'AS / GS km/h' in txt and '%d / %d' % (round(S.aspd * 3.6), round(S.gspd * 3.6)) in txt, 'AS / GS block %s' % txt
+    assert LAYOUT == 2 or 'AS / GS km/h' in txt and '%d / %d' % (round(S.aspd * 3.6), round(S.gspd * 3.6)) in txt, 'AS / GS block %s' % txt
 else:
-    assert 'GS km/h' in txt and str(round(S.gspd * 3.6)) in txt, 'GS block %s' % txt
-assert f.maxCurr is None or not NOTES or 'MAX %.1fA' % f.maxCurr in txt, 'max current in the current block %s' % txt
-assert cv.img.getpixel((3, H // 3)) != (20, 20, 20), 'horizon shows through the speed tape'
+    assert LAYOUT == 2 or 'GS km/h' in txt and str(round(S.gspd * 3.6)) in txt, 'GS block %s' % txt
+assert LAYOUT == 2 or f.maxCurr is None or not NOTES or 'MAX %.1fA' % f.maxCurr in txt, 'max current in the current block %s' % txt
+assert LAYOUT == 2 or cv.img.getpixel((3, H // 3)) != (20, 20, 20), 'horizon shows through the speed tape'
 # test42: the vario strip has no background, the horizon shows through it (top of the strip,
 # away from the bar, which grows from the middle)
 _bodyY = round(H * 0.09); _bodyH = H - _bodyY - round(H * 0.075)
 _vy = _bodyY + max(18, math.floor(_bodyH * 0.08)) + 16 + 3
-assert cv.img.getpixel((round(W * 0.56) - 3, _vy)) != (20, 20, 20), 'horizon shows through the vario strip'
+assert LAYOUT == 2 or cv.img.getpixel((round(W * 0.56) - 3, _vy)) != (20, 20, 20), 'horizon shows through the vario strip'
 if NATIVE:
     # no airspeed: the tape's own value box is in the GS green, and no second GS box
     gs = [t for t, c, x in ops if c == GS_COL]
-    assert f.maxAspd is None and gs == [str(round(S.gspd * 3.6))], 'tape shows ground speed in green, no GS box %s' % gs
+    assert LAYOUT == 2 or f.maxAspd is None and gs == [str(round(S.gspd * 3.6))], 'tape shows ground speed in green, no GS box %s' % gs
 else:
     gs = [t for t, c, x in ops if c == GS_COL]
-    assert gs == [str(round(S.gspd * 3.6)), 'GS'] and float(gs[0]) != round(S.aspd * 3.6), 'GS box %s' % gs
+    assert LAYOUT == 2 or gs == [str(round(S.gspd * 3.6)), 'GS'] and float(gs[0]) != round(S.aspd * 3.6), 'GS box %s' % gs
     st['nogs'] = True
     for _ in range(30): step(0.2)
     ops = main_drawn()
@@ -1431,14 +1444,17 @@ else:
     assert S.gspd is not None, 'GS comes back'
 
 if f.effSpd is None:
-    assert not NOTES or '-- Wh/km' in txt, 'no efficiency without current %s' % txt
+    assert not NOTES or LAYOUT == 2 or '-- Wh/km' in txt, 'no efficiency without current %s' % txt
 else:
     wh = f.effAmps * f.effVolts / (f.effSpd * 3.6)
     assert 2 < wh < 4, 'efficiency %.2f Wh/km' % wh
     amps = f.effAmps * 1000 / (f.effSpd * 3.6)
     for unit, text in ((0, '%.2f Wh/km' % wh), (1, '%.2f mAh/km' % amps), (2, '%.2f Wh/mi' % (wh * 1.609344)), (3, '%.2f mAh/mi' % (amps * 1.609344))):
         widget.effUnit = unit
-        assert not NOTES or text in [t for t, c, x in main_drawn()], 'efficiency unit %d: want %s' % (unit, text)
+        _d = [t for t, c, x in main_drawn()]
+        # Blitz: the unit on the EFF label, the number under it
+        _num, _u = text.split(' ')
+        assert not NOTES or text in _d or (LAYOUT == 2 and _num in _d and 'EFF ' + _u in _d), 'efficiency unit %d: want %s' % (unit, text)
     widget.effUnit = 2
     do_write()
     assert saved('effUnit') == 2, 'efficiency unit saved'
@@ -1868,8 +1884,8 @@ def arrow_deg():
     assert len(pts) == 2 and pts[0][:2] == pts[1][:2] and pts[0][4:6] == pts[1][2:4], 'arrow: tip and notch shared %s' % pts
     tx, ty, nx, ny = pts[0][0], pts[0][1], pts[0][4], pts[0][5]
     return math.degrees(math.atan2(tx - nx, ny - ty)) % 360
-HUD_W = round(W * 0.56)
-HUD_TAPE = max(46, math.floor(HUD_W * 0.17))
+HUD_W = round(W * (0.42 if LAYOUT == 3 else 0.56))   # Neo: a narrower box, OG's tape width
+HUD_TAPE = max(46, math.floor(round(W * 0.56) * 0.17))
 HUD_CX = HUD_TAPE + 4 + (HUD_W - 2 * HUD_TAPE - (8 if (H - round(H * 0.09) - round(H * 0.075)) >= 240 else 6) - 8) / 2
 def h_x():
     xs = [x for t, c, x in main_drawn() if t == 'H']
@@ -1880,7 +1896,8 @@ lat0 = st['lat']
 st['lat'] = lat0 + 0.006                  # ~670 m north of where it stands: home ~670 m south
 st['armed'] = False
 step(0.2); step(0.2)
-assert arrow_deg() is None, 'Home arrow panel shows the logo before arming'
+# Blitz has no top-right panel (the setting is for Neo and OG): the arrow checks are skipped
+assert LAYOUT == 2 or arrow_deg() is None, 'Home arrow panel shows the logo before arming'
 # arm where it stood (INAV/BF set home where they arm), then fly the 670 m north again
 st['lat'] = lat0
 st['armed'] = True
@@ -1892,13 +1909,15 @@ for yaw in (0, 20, 340, 90, 200, 160):   # home is south (bearing ~180)
     step(0.2); step(0.2)
     got = arrow_deg()
     want = (S.homeBrg - S.yaw) % 360
-    assert got is not None and abs((got - want + 180) % 360 - 180) < 8, 'yaw %d: arrow %s, want %.0f' % (yaw, got, want)
+    assert LAYOUT == 2 or got is not None and abs((got - want + 180) % 360 - 180) < 8, 'yaw %d: arrow %s, want %.0f' % (yaw, got, want)
     rel = (want + 180) % 360 - 180
     hx = h_x()
     # test43: the strip's width is +-90 deg for the H; past 90 it parks on home's end, and it goes
     # only with home within 5 deg of the tail
     tw_h = 2 * (HUD_CX - HUD_TAPE - 4)
-    if abs(rel) <= 174:
+    if LAYOUT == 2:
+        pass   # Blitz: its own HUD box (the H position is checked on Neo and OG)
+    elif abs(rel) <= 174:
         assert hx is not None, 'yaw %d: H shown for home %.0f deg off the nose' % (yaw, rel)
         assert abs(rel) < 10 or (hx > HUD_CX) == (rel > 0), 'yaw %d: H on the side of home (%.0f, x %s)' % (yaw, rel, hx)
         want_x = HUD_CX + max(-90, min(90, rel)) * tw_h / 180
@@ -2194,6 +2213,7 @@ elif not SPORT:
     assert 'readytoarm' in hear(15), 'INAV ready %s' % played
     st.pop('fm')
 print('beep and ready-to-arm voice OK')
+# (Blitz colours its top value, the average cell of the 4S pack)
 # low voltage and low altitude ("Terrain, pull up") alarms
 AUm.setBeep(0); AUm.setVoice('Aria')
 st.pop('sm', None); st.pop('fm', None)   # earlier mode tests leave a forced mode behind
@@ -2204,12 +2224,12 @@ h = hear(30)                              # 6 s: past the 5 s hold
 assert 'lowvoltage' in h, 'low voltage alarm %s' % h
 assert 'lowvoltage' not in hear(50), 'not again within 30 s'
 ops = main_drawn()
-assert any(t == '%.1fV' % st['volt'] and c == (255, 190, 40) for t, c, x in ops), 'voltage amber on the gauge (low)'
+assert any((t == '%.1fV' % st['volt'] or (LAYOUT == 2 and t == '%.2fV' % (st['volt'] / 4))) and c == (255, 190, 40) for t, c, x in ops), 'voltage amber on the gauge (low)'
 widget.critVolt = 396                    # 3.96 V: the pack is critical now too
 h = hear(30)
 assert 'critvolt' in h and 'lowvoltage' not in h, 'critical takes over %s' % h
 ops = main_drawn()
-assert any(t == '%.1fV' % st['volt'] and c == (255, 70, 70) for t, c, x in ops), 'voltage red on the gauge (critical)'
+assert any((t == '%.1fV' % st['volt'] or (LAYOUT == 2 and t == '%.2fV' % (st['volt'] / 4))) and c == (255, 70, 70) for t, c, x in ops), 'voltage red on the gauge (critical)'
 assert hear(80).count('critvolt') == 1, 'critical repeats every 15 s (once in 16 s)'
 widget.lowVolt = 0; widget.critVolt = 0
 hear(10)
@@ -2298,9 +2318,9 @@ for stick, want in ((-1024, 0), (0, 50), (1024, 100), (410, 70)):
     txt = [t for t, c, x in drawn]
     S = getS()
     if NATIVE:
-        assert S.thr == want and 'THR' in txt and '%d%%' % want in txt, 'stick %d -> %s %s' % (stick, S.thr, txt[-12:])
+        assert S.thr == want and (LAYOUT == 2 or 'THR' in txt) and '%d%%' % want in txt, 'stick %d -> %s %s' % (stick, S.thr, txt[-12:])
     else:
-        assert 'THR' in txt and S.thr == st['thr'], 'ArduPilot THR %s (sent %s)' % (S.thr, st['thr'])
+        assert S.thr == st['thr'] and (LAYOUT == 2 or 'THR' in txt), 'ArduPilot THR %s (sent %s)' % (S.thr, st['thr'])
 print('throttle OK (%s)' % ('stick' if NATIVE else 'ArduPilot output'))
 
 # Flight stats page (user 2026-11-10): On = always in the page cycle, in flight too (the flight in

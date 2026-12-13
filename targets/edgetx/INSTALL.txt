@@ -1,4 +1,4 @@
-OmniDeck 1.1.0o for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1.0 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
@@ -672,9 +672,14 @@ INSTALL
    VOICE: the voices are a separate download (OmniDeck_Voice_EdgeTX.zip). Extract it at the ROOT
    of the SD card too: it adds WIDGETS/OmniDeck/audio/Aria and audio/Guy. Once is enough:
    OmniDeck updates leave that folder alone.
-   Updating an earlier test build: delete any .luac files in WIDGETS/OmniDeck/ first (the radio's
-   compiled copies of the old version). If you installed the build called AvMap, delete WIDGETS/AvMap.
+   UPDATING: after copying, delete every .luac file in WIDGETS/OmniDeck/ and the OmniDeck .luac
+   files in SCRIPTS/TOOLS/ (OmniDeck Setup.luac, OmniDeck Check.luac). They are the radio's
+   compiled copies; it makes new ones from the new files at the next start. If you installed the
+   build called AvMap, delete WIDGETS/AvMap.
 3. Eject the card and restart the radio.
+   "ERROR in create(): ... attempt to index a nil value (upvalue '?')" after an update: the radio
+   kept a compiled copy made while the files were still being copied. Delete the .luac files as
+   in step 2 and restart.
 4. Add a new screen for OmniDeck, with either layout:
    - a ONE-ZONE layout (no top bar, no sliders, no trims), then Setup widgets > pick OmniDeck
      for the zone, or
@@ -731,11 +736,13 @@ If an update ever runs out of time it skips the rest of that update's drawing in
 stopping, so a page may very rarely flash incomplete. Please report it if you see that.
 
 
-MAP TILES (experimental on EdgeTX, not tested yet)
+MAP TILES
 Make tiles with https://martinovem.github.io/High-Resolution-Map-Generator/ (Output Target:
 "b14ckyy ETHOS Mapping Widget", zoom 12 to 17 around your field), then put the "maps" folder at
     IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/...
-(note: IMAGES, not bitmaps as on Ethos). Yaapu's tiles in IMAGES/yaapu/maps/ are also found.
+(note: IMAGES, not bitmaps as on Ethos). The generator's "OmniDeck - EdgeTX" target, once
+released, makes a ZIP that already starts with IMAGES/: extract it at the root of the card.
+Yaapu's tiles in IMAGES/yaapu/maps/ are also found.
 Pick the set in OmniDeck Setup > Map tiles (Auto = the first set found, Off = vector map).
 You do NOT need the ETHOS Mapping Widget itself (it is an Ethos widget); only its tile layout.
 
