@@ -55,6 +55,8 @@ if WHO == 'omnideck':
     cfg += ('topPanel=%s\n' % args[args.index('--top') + 1]) if '--top' in args else ''
     # --page 2: start on the map page (the trail is drawn there, not on the main page)
     cfg += ('startPage=%s\n' % args[args.index('--page') + 1]) if '--page' in args else ''
+    # --layout N: the main page layout (3 Neo, 1 OG, 2 Blitz, 4 LR)
+    cfg += ('layout=%s\n' % args[args.index('--layout') + 1]) if '--layout' in args else ''
     if cfg:
         open(os.path.join(SD, 'WIDGETS', 'OmniDeck', 'Bench.cfg'), 'w').write(cfg)
 else:
@@ -101,7 +103,7 @@ G.bit32 = L.table_from({'extract': extract, 'band': band, 'bor': bor,
                         'bnot': lambda x: (~int(x)) & 0xFFFFFFFF,
                         'lshift': lambda x, n: (int(x) << int(n)) & 0xFFFFFFFF,
                         'rshift': lambda x, n: (int(x) & 0xFFFFFFFF) >> int(n),
-                        'bxor': lambda a, b: (int(a) ^ int(b)) & 0xFFFFFFFF})
+                        'bxor': lambda *a: __import__('functools').reduce(lambda x, y: x ^ int(y), a, 0) & 0xFFFFFFFF})
 G.getTime = lambda: int(sim_t[0] * 100)
 G.sportTelemetryPop = sport_pop
 G.crossfireTelemetryPop = crsf_pop
@@ -122,10 +124,10 @@ def lua_open(path, mode='r'):
 
 G.py_open = lua_open
 G.py_rgb = lambda r, g=None, b=None: (r or 0) if g is None else int(r) * 65536 + int(g) * 256 + int(b)
-G.py_size = lambda t, f=0: (len(str(t)) * 8, 16)
+G.py_size = lambda t, f=0, *_a: (len(str(t)) * 8, 16)
 G.py_zero = lambda *a: 0
-G.py_fread = lambda f, n=None: (f.read(int(n)) if n else f.read()) or ''
-G.py_fwrite = lambda f, t: f.write(str(t))
+G.py_fread = lambda f, n=None, *_a: (f.read(int(n)) if n else f.read()) or ''
+G.py_fwrite = lambda f, t, *_a: f.write(str(t))
 G.py_fclose = lambda f: f.close()
 G.py_exists = lambda p: os.path.exists(sd_path(p))
 G.py_src = lambda p: open(sd_path(p), encoding='latin-1').read() if os.path.exists(sd_path(p)) else None

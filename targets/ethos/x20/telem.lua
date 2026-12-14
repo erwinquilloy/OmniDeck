@@ -39,6 +39,7 @@ local function fresh() return {
   wpNum = nil, wpDist = nil, wpBrg = nil,
   windDir = nil, windSpd = nil,
   lq = nil, rssi = nil,
+  rpm1 = nil, rpm2 = nil, rpmAt = nil,   -- 0x500A RPM sensors 1 and 2 (rpm), os.clock() of the last
   frame = nil,     -- ArduPilot MAV_TYPE (0x5007 param 1)
   msgs = {},       -- { {text=, sev=, t=}, ... } newest last
   lastRx = -100,   -- os.clock() of the last decoded value
@@ -458,6 +459,13 @@ local function pt(appId, lo, hi)
     else
       s.pid1, s.elrsMav = 0, nil
     end
+  elseif appId == 0x500A then
+    -- RPM sensors 1 and 2: rpm x 0.1 as signed 16 bits each (AP_Frsky_SPort_Passthrough calc_rpm);
+    -- a sensor ArduPilot doesn't have is sent as 0
+    local r1, r2 = lo, hi
+    if r1 >= 32768 then r1 = r1 - 65536 end
+    if r2 >= 32768 then r2 = r2 - 65536 end
+    s.rpm1, s.rpm2, s.rpmAt = r1 * 10, r2 * 10, now()
   elseif appId == 0x500C then
     s.windDir = ext(lo, hi, 0, 7) * 3
     s.windSpd = ext(lo, hi, 8, 7) * (10 ^ ext(lo, hi, 7, 1)) / 10
@@ -1001,6 +1009,9 @@ local NATIVE = {
   -- X18 tester's R9 model (2026-11-03) and was taken as a dead link.
   lq    = { crsf = { "Rx Quality", "RQly" },
             sport = (not OD_LITE) and { { appId = 0xF010, subId = 0 } } or nil },
+  -- CRSF extras for the LR layout's blocks (ELRS / Crossfire): RX SNR in dB, TX power in mW
+  rsnr  = { crsf = { "Rx SNR", "RSNR" } },
+  tpwr  = { crsf = { "Tx Power", "TPWR" } },
   rssi  = { crsf = { "Rx RSSI1", "1RSS", "Rx RSSI2", "2RSS" },
             sport = (not OD_LITE) and { { appId = 0xF101, subId = 0 } }
                     or { { appId = 0xF101, subId = 0 }, { appId = 0xF010, subId = 0 } } },
@@ -1754,6 +1765,13 @@ end
 
 -- ArduPilot over CRSF (see SLOW_PT_S): past the first 3 s the link still counts while the radio
 -- does not report link quality 0, up to the wider window
+-- LR layout: a CRSF extra ("rsnr", "tpwr"), a number or nil
+function T.crsfExtra(key)
+  local v = srcVal(key, "crsf")
+  if type(v) ~= "number" or v ~= v then return nil end
+  return v
+end
+
 function T.alive()
   if telemActive() == false then return false end
   -- the 5 s telemetry pause after an answer of the OmniDeck script's mailbox (see crsfPop)

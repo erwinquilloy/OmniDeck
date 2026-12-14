@@ -620,8 +620,21 @@ local function tiles(x, y, w, h, s, u, fVal, fLbl, layer, l3)
   it[1], it[2], it[3], it[4] = "CURR", s.curr and string.format("%.1fA", s.curr) or "--", COL.txt, nil
   it[5] = (f and f.maxCurr) and string.format("MAX %.1fA", f.maxCurr) or nil
   it = items[8]
-  it[1], it[2], it[3] = "THR", s.thr and string.format("%d%%", s.thr) or "--", COL.txt
-  it[4], it[5] = math.min(1, math.abs(s.thr or 0) / 100), u.eff(f)
+  if u.thrBlock == 1 then
+    -- OmniDeck Setup "Throttle block shows" RPM: ArduPilot's RPM sensors (0x500A), the average of
+    -- the ones sending (a sensor ArduPilot doesn't have reads 0); throttle as the note and the bar
+    local r1, r2 = s.rpm1, s.rpm2
+    local rpm = nil
+    if s.rpmAt and os.clock() - s.rpmAt < 5 then
+      if r1 ~= 0 and r2 ~= 0 then rpm = (r1 + r2) / 2 elseif r2 ~= 0 then rpm = r2 else rpm = r1 end
+    end
+    it[1], it[2], it[3] = "RPM", rpm and string.format("%d", R(rpm)) or "--", COL.txt
+    it[5] = s.thr and string.format("THR %d%%", s.thr) or nil
+  else
+    it[1], it[2], it[3] = "THR", s.thr and string.format("%d%%", s.thr) or "--", COL.txt
+    it[5] = u.eff(f)
+  end
+  it[4] = math.min(1, math.abs(s.thr or 0) / 100)
   if OTX then items = otxBlocks end
   local cols = 2
   local rows = l3 and 3 or math.ceil(#items / cols)
@@ -936,16 +949,21 @@ local function homePanel(x, y, w, h, s)
   lcd.drawFilledTriangle(I(tx), I(ty), I(nx), I(ny), I(rx), I(ry))
 end
 
+-- the top-right panel (Setup "Top-right panel"), in the box given; LR draws it too
+local function topRight(w, x, y, pw, ph, s, u)
+  local pm = panelMode(w)
+  if pm == "arrow" then homePanel(x, y, pw, ph, s)
+  elseif pm == "logo" or pm == "omni" then logoPanel(x, y, pw, ph)
+  elseif pm == "radar" then safe("radar", MAP.radar, x, y, pw, ph, s, radarOpts(w, u))
+  elseif not OTX then safe("map", MAP.draw, x, y, pw, ph, s, mapOpts(w, true)) end
+end
+
 local function pageMain(w, W, H, s, u)
   local fBig, fMid, fSmall = fontFor(H)
   local l3 = w.layout == 3 and not OTX   -- Layout 3: narrow, shorter HUD; smaller map
   local barH, msgH, bodyY, bodyH, hudW, rx, rw, mapH, hudH = mainLayout(W, H, l3)
   -- map first: on EdgeTX a tile can hang over the map's edge, and what follows covers it
-  local pm = panelMode(w)
-  if pm == "arrow" then homePanel(rx, bodyY, rw, mapH, s)
-  elseif pm == "logo" or pm == "omni" then logoPanel(rx, bodyY, rw, mapH)
-  elseif pm == "radar" then safe("radar", MAP.radar, rx, bodyY, rw, mapH, s, radarOpts(w, u))
-  elseif not OTX then safe("map", MAP.draw, rx, bodyY, rw, mapH, s, mapOpts(w, true)) end
+  topRight(w, rx, bodyY, rw, mapH, s, u)
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(hudW, bodyY, 3, bodyH)
   lcd.drawFilledRectangle(rx, bodyY + mapH, rw, bodyH - mapH)
@@ -977,6 +995,26 @@ local function layout2()
 end
 local function pageMain2(w, W, H, s, u)
   layout2().draw(w, W, H, s, u)
+end
+
+-- Layout 4 "LR" (OmniDeck Setup "Main page layout"): layout4.lua, loaded the first time it is shown
+local L4 = nil
+local function layout4()
+  if not L4 then
+    L4 = need("layout4.lua")
+    L4.init({ COL = COL, HUD = HUD, T = T, FS = FS, topBar = topBar, msgLine = msgLine, fontFor = fontFor,
+              safe = safe, battLeft = battLeft, blockFonts = blockFonts, topRight = topRight })
+  end
+  return L4
+end
+local function pageMain4(w, W, H, s, u)
+  layout4().draw(w, W, H, s, u)
+end
+local function exportL4(w, W, H) return layout4().exportFixed(W, H) end
+local function exportL4Hud(w, W, H)
+  local x, y, hw, hh = layout4().hudBox(W, H)
+  HUD.drawFixed(x, y, hw, hh)
+  return x, y, hw, hh
 end
 
 -- tools/sim_edgetx.py --etx-panels: Layout 2's fixed layer (returns its area), and its HUD box
@@ -1525,6 +1563,7 @@ local function paint(w)
   u.alarmV, u.alarmA = w.alarmV, w.alarmA
   u.cells = (w.cells or 0) > 0 and w.cells or alarm.cells   -- battery block: the average cell
   u.battMain = w.battMain
+  u.thrBlock = w.thrBlock   -- THR block: throttle (0) or RPM (1)
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(0, 0, W, H)
   w.btns = nil
@@ -1542,6 +1581,7 @@ local function paint(w)
   elseif w.page == PAGE_PARAMS then safe("params", function() paramsFor(w).paint(w, W, H, s, u, PR_CTX) end)
   elseif w.page == PAGE_TOOLS then safe("tools", function() tools().paint(paramsFor(w), w, W, H, s, u, PR_CTX) end)
   elseif w.layout == 2 and not OTX then safe("main", pageMain2, w, W, H, s, u)
+  elseif w.layout == 4 and not OTX then safe("main", pageMain4, w, W, H, s, u)
   else safe("main", pageMain, w, W, H, s, u) end
   lostFrame(W, H)
   errorBanner(W, H)
@@ -1994,7 +2034,7 @@ end
 -- ---------------------------------------------------------------- exports
 return {
   VERSION = VERSION, create = create, paint = paint, wakeup = wakeup, event = event, nextPage = nextPage, prevPage = prevPage,
-  exportPanel = exportPanel, exportHud = exportHud, exportL2 = exportL2, exportL2Hud = exportL2Hud,
+  exportPanel = exportPanel, exportHud = exportHud, exportL2 = exportL2, exportL2Hud = exportL2Hud, exportL4 = exportL4, exportL4Hud = exportL4Hud,
   T = T, MAP = MAP, TL = TL, MI = MI, MSPC = MSPC, AU = AU, FS = FS, logoFiles = logoFiles,
   editor = function() return ED end,   -- test harness: the mission editor, once opened
   -- the settings list the tile sets on the card; the pages use the same list
