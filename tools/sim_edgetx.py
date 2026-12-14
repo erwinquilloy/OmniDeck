@@ -443,6 +443,7 @@ st = dict(lat=HOME[0], lon=HOME[1], hlat=HOME[0], hlon=HOME[1], mode=5, armed=Tr
           wdir=270, wspd=4.2, wpn=0, wpd=0, wpb=0)
 
 feed_n = [0]
+LINK_OVR = {}   # CRSF link sensors to override (diversity / mLRS test)
 def feed():
     feed_n[0] += 1
     if NATIVE:
@@ -456,11 +457,13 @@ def feed():
             for k in ('RxBt', 'Capa', 'Yaw'): native.pop(k, None)
         else:
             native.update({'FM': fm, 'RQly': 96, '1RSS': -72 - feed_n[0] % 2, 'RSNR': 9, 'TPWR': 250})
+            if not SPORT: native.update(LINK_OVR)
         units.update({'GSpd': 7, 'Alt': 9, 'VSpd': 5, 'Hdg': 20, 'Roll': 20, 'Ptch': 20})
         for n in native:
             if n not in sensor_list: sensor_list.append(n)
         return
     native.update({'RQly': 96, '1RSS': -72, 'RSNR': 9, 'TPWR': 250} if not SPORT else {'RSSI': 88})
+    if not SPORT: native.update(LINK_OVR)
     pk = packets(st)
     if SPORT:
         for a, v in pk: sport_q.append([0x1B, 0x10, a, v])
@@ -829,6 +832,19 @@ if L4SIM:
     for v in want:
         assert v in txt, ('LR block', v, txt)
     assert (not SPORT or txt.count('--') >= 2) and '300m' in txt, ('LR RSNR / TX PWR / minimap', txt)
+    if not SPORT:
+        # diversity: the better antenna is shown (2RSS -60 over 1RSS -72, MomoBrut 2026-12-14)
+        LINK_OVR['2RSS'] = -60
+        step(0.2, 5)
+        assert UIm.T.s.rssi == -60, ('better antenna', UIm.T.s.rssi)
+        # mLRS: RSNR "unknown" (-1) for 3 s+, its MAVLink LQ in 2RSS: 1RSS only, RSNR --
+        LINK_OVR.update({'RSNR': -1, '2RSS': -40})
+        step(0.2, 25)
+        del TEXTS[:]; frame(); _t2 = list(TEXTS)
+        assert UIm.T.s.rssi in (-72, -73) and '-1' not in _t2 and _t2.count('--') >= 1, ('mLRS link', UIm.T.s.rssi, _t2)
+        LINK_OVR.clear()
+        step(0.2, 5)
+        print('LR link: better antenna, mLRS RSNR -- OK')
 assert L2SIM or L4SIM or ('HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt), 'blocks %s' % txt
 assert not any(t.startswith('MAX AS') or t.startswith('MAX GS') for t in txt), 'no max-speed blocks %s' % txt
 if L2SIM or L4SIM:

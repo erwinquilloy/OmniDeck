@@ -39,23 +39,8 @@ local MAXLINE = lcd.RGB(255, 60, 60)
 
 function L.init(ctx) X = ctx end
 
--- CRSF extras (SNR, TX power) are read straight from the radio's sensors; looked up once,
--- again only after a model change (the widget is made again then)
-local crsfSrc = nil
-local function crsfVal(name)
-  if crsfSrc == nil then
-    crsfSrc = {}
-    for _, n in ipairs({ "RSNR", "TPWR" }) do
-      local ok, fi = pcall(getFieldInfo, n)
-      crsfSrc[n] = (ok and fi and fi.id) or false
-    end
-  end
-  local id = crsfSrc[name]
-  if not id then return nil end
-  local v = getValue(id)
-  if type(v) ~= "number" then return nil end
-  return v
-end
+-- CRSF extras (SNR, TX power): telem.lua's reader (by sensor name; on mLRS no SNR, TX power in mW)
+local function crsfVal(name) return X.T.crsfExtra(name) end
 
 -- text cache: remade only when the value changes
 local tx = {}
@@ -316,7 +301,7 @@ local function linkLive(g, s)
   lcd.drawText(I(l.b2 + l.bw / 2), I(l.ly + sh - 1), rs and fmt("rs", math.floor(rs), "%d") or "--", CENTERED)
   -- CRSF only: SNR and TX power (their labels too: the rows stay empty on other links)
   if s.link == "CRSF" then
-    local snr, pwr = crsfVal("RSNR"), crsfVal("TPWR")
+    local snr, pwr = crsfVal("rsnr"), crsfVal("tpwr")
     if snr or pwr then
       local ey = l.extraY
       lcd.color(LABEL)
