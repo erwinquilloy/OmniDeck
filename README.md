@@ -1018,11 +1018,13 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 Without tiles you get a vector map with range rings. For satellite or street maps, OmniDeck reads the tile folders used by the [ETHOS Mapping Widget](https://github.com/b14ckyy/ETHOSMappingWidget-Revisited), so tiles made for it, and Yaapu's Google tiles, work as they are. You don't need the Mapping Widget itself.
 
 1. On a PC open the [High Resolution Map Generator](https://martinovem.github.io/High-Resolution-Map-Generator/) in Chrome or Edge.
-2. Set **Output Target** to **b14ckyy ETHOS Mapping Widget**. On EdgeTX copy the result to `IMAGES` instead of `bitmaps` (below). INAV Configurator 10 has the same generator in its **Map Generator** tab. An **OmniDeck** target that writes the EdgeTX path by itself (its EdgeTX ZIP starts with `IMAGES/`: extract it at the card root) is proposed for both ([generator#9](https://github.com/MartinovEm/High-Resolution-Map-Generator/pull/9), [inav-configurator#2881](https://github.com/iNavFlight/inav-configurator/pull/2881)).
+2. Set **Output Target Widget** to **OmniDeck**, then **OmniDeck Sub-Target** to **OmniDeck - ETHOS** or **OmniDeck - EdgeTX**: the tiles go to the right folder for your radio by themselves. The **b14ckyy ETHOS Mapping Widget** target makes the same tiles for Ethos (on EdgeTX copy them to `IMAGES` instead of `bitmaps`). INAV Configurator 10 has the same generator in its **Map Generator** tab, with the b14ckyy target; the OmniDeck target is proposed there ([inav-configurator#2881](https://github.com/iNavFlight/inav-configurator/pull/2881)).
 3. Pick the provider and map type, for example Google Satellite, and a zoom range such as 12 to 17. Draw a box larger than the area you fly in.
-4. Save or extract the result. It is a `maps` folder with provider, type and zoom folders inside.
-5. Copy that `maps` folder to the path for your radio below. Capitals matter: `GOOGLE/Satellite`, not `google/satellite`.
+4. **Sync to SD Card** with the radio's card linked at its root, or download the ZIP. The OmniDeck - ETHOS ZIP starts with `ethosmaps/`: extract it into `bitmaps`. The OmniDeck - EdgeTX ZIP starts with `IMAGES/`: extract it at the card root.
+5. Check the paths below. Capitals matter: `GOOGLE/Satellite`, not `google/satellite`.
 6. Restart the radio and pick the set under **Map tiles**. Only sets found on the card are listed, with their zoom range.
+
+<img src="docs/screens/map_generator_omnideck.jpg" width="300" alt="The map generator with OmniDeck as the output target">
 
 ### Ethos
 
