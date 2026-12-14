@@ -621,6 +621,21 @@ if OTX_PANELS or ETX_PANELS:
         out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
         img.save(out, optimize=True)
         print('wrote', out, img.size)
+        # Layout 4 LR: its fixed layer (block background, dividers, labels, bar outlines), and
+        # the overlay for its shorter HUD
+        cv = Canvas(W, H)
+        px, py, pw, ph = UIm.exportL4(wd, W, H)
+        img = cv.img.crop((int(px), int(py), int(px + pw), int(py + ph))).convert('RGB')
+        out = os.path.join(pdir, 'l4_%dx%d.png' % (W, H))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
+        cv = Canvas(W, H)
+        hx, hy, hw, hh = UIm.exportL4Hud(wd, W, H)
+        img = cv.img.crop((int(hx), int(hy), int(hx + hw), int(hy + hh))).convert('RGBA')
+        img.putdata([(0, 0, 0, 0) if p[:3] == (255, 0, 255) else p for p in img.getdata()])
+        out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
     sys.exit(0)
 S = UIm.T.s
 print('decoded: fc %s link %s mode %s armed %s alt %s gspd %s aspd %s volt %s sats %s lq %s rssi %s' % (
@@ -804,9 +819,18 @@ frame()
 txt = list(TEXTS)
 S = UIm.T.s
 L2SIM = os.environ.get('OD_LAYOUT') == '2'   # Layout 2 has no ALT / AS / GS blocks (the HUD has both)
-assert L2SIM or ('HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt), 'blocks %s' % txt
+L4SIM = os.environ.get('OD_LAYOUT') == '4'   # LR: link / battery blocks, labels in fixed/l4_WxH.png
+if L4SIM:
+    # LR: LQ, RSSI (dBm), HOME, BATT, REMAIN (capacity left), CURRENT as value + unit; RSNR and TX
+    # PWR are '--' in the sim (no CRSF RSNR / TPWR sensors). The top-right panel as OG's.
+    want = ['459', '15.8', 'V', 'A'] + (['88', 'dB'] if SPORT else ['96', '%', '-72', 'dBm'])
+    if not NATIVE: want += ['2600', 'mAh', '12.0']   # REMAIN = capacity left, ArduPilot's pack size
+    for v in want:
+        assert v in txt, ('LR block', v, txt)
+    assert txt.count('--') >= 2 and '300m' in txt, ('LR RSNR / TX PWR / minimap', txt)
+assert L2SIM or L4SIM or ('HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt), 'blocks %s' % txt
 assert not any(t.startswith('MAX AS') or t.startswith('MAX GS') for t in txt), 'no max-speed blocks %s' % txt
-if L2SIM:
+if L2SIM or L4SIM:
     pass
 elif S.aspd is not None:
     assert any(t.startswith('AS / GS ') for t in txt), 'AS / GS block %s' % txt
@@ -2536,8 +2560,11 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     cv.img.save(os.path.join(OUT, 'etx_setup_%s.png' % tag))   # the tool draws the whole screen
     _ver = _re_ver.search(open(os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck', 'ui.lua'), encoding='utf-8').read()).group(1)
     assert ('OmniDeck Setup ' + _ver) in TEXTS, 'setup title shows the version %s: %s' % (_ver, TEXTS[:3])
-    # row 1 = Telemetry link: ENTER, NEXT (Auto -> CRSF), ENTER
-    for e in ('EVT_VIRTUAL_ENTER', 'EVT_VIRTUAL_NEXT', 'EVT_VIRTUAL_ENTER'): st_t.run(G_[e])
+    # row 1 = Telemetry link: ENTER, NEXT (Auto -> CRSF; S.Port runs NEXT again -> S.Port), ENTER.
+    # The link the run uses: the widget reads the saved file, and a CRSF setting on an S.Port run
+    # left it deaf to S.Port for the map checks after this (fixed view: 0 moves)
+    _lm = 2 if SPORT else 1
+    for e in ['EVT_VIRTUAL_ENTER'] + ['EVT_VIRTUAL_NEXT'] * _lm + ['EVT_VIRTUAL_ENTER']: st_t.run(G_[e])
     # down to Speed units (its row in cfg.lua's list, which is grouped and may move), ENTER,
     # NEXT x2 (km/h -> knots), ENTER
     import re as _re
@@ -2547,7 +2574,7 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     cfgp = sd_path('/WIDGETS/OmniDeck/Sim_Plane.cfg')
     assert os.path.isfile(cfgp), 'setup tool wrote no file'
     txt = open(cfgp).read()
-    assert 'linkMode=1' in txt and 'spdUnit=2' in txt, 'setup values saved: %s' % txt
+    assert ('linkMode=%d' % _lm) in txt and 'spdUnit=2' in txt, 'setup values saved: %s' % txt
     assert 'voice=Aria' in txt, 'a first save keeps the voice on: %s' % txt
     # README screen: the Params rows (User, Gains and trim), from a fresh run of the tool
     open(cfgp, 'a').write('paramsPage=2\nflightEdit=1\n')
@@ -2857,7 +2884,7 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     print('map zoom: old zoom drawn stretched until the new one loads (z15 at 200 %%), zoom back = 0 card reads, nothing stretched OK (%d tiles opened for 2 zooms)' % n_in)
     print('Yaapu tile folder OK')
     CALL('update', widget_def['update'], wd, options)
-    assert wd.linkMode == 1 and wd.spdUnit == 2, 'widget reads the setup file: link %s spd %s' % (wd.linkMode, wd.spdUnit)
+    assert wd.linkMode == _lm and wd.spdUnit == 2, 'widget reads the setup file: link %s spd %s' % (wd.linkMode, wd.spdUnit)
     print('setup tool OK:', txt.replace(chr(10), ' '))
     os.remove(cfgp)
     CALL('update', widget_def['update'], wd, options)
@@ -2928,6 +2955,27 @@ if not OTX:
     else:
         assert S2.thr == st['thr'], 'ArduPilot throttle %s (sent %s)' % (S2.thr, st['thr'])
     print('throttle OK (%s)' % ('stick' if NATIVE else 'ArduPilot output'))
+# Setup "Throttle block shows" RPM (Neo / OG): RPM1 and RPM2 averaged, throttle as the note, the
+# throttle bar kept; one sensor (RPM2 sent as 0) shows alone; THR mode as before. Last, so the
+# sim time it takes moves none of the timed checks above
+if not (L2SIM or L4SIM or NATIVE or OTX):
+    wd.page = 1
+    st['rpm1'], st['rpm2'] = 8400, 8360
+    wd.thrBlock = 1
+    step(0.2, 12)
+    del TEXTS[:]; frame(); txt = list(TEXTS)
+    thr_note = 'THR %d%%' % UIm.T.s.thr
+    assert 'RPM' in txt and '8380' in txt and thr_note in txt and 'THR' not in txt, ('RPM block', txt)
+    render('etx_main_rpm_%s.png' % tag, 1)
+    st['rpm2'] = 0
+    step(0.2, 12)
+    del TEXTS[:]; frame(); txt = list(TEXTS)
+    assert '8400' in txt, ('RPM1 alone', txt)
+    wd.thrBlock = 0
+    del TEXTS[:]; frame(); txt = list(TEXTS)
+    assert 'THR' in txt and 'RPM' not in txt, ('THR mode', txt)
+    del st['rpm1'], st['rpm2']
+    print('RPM block OK')
 print('EdgeTX checks OK', tag)
 
 # OD_BENCH=1: Lua instructions to decode ArduPilot CRSF passthrough frames (the EdgeTX limit is

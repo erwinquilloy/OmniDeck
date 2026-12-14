@@ -89,6 +89,8 @@ def packets(st):
     if not st.get('noframe'):                       # (a test can hold the frame type back)
         out.append((0x5007, (1 << 24) | st.get('frame', 1)))   # frame type (MAV_TYPE): fixed wing unless a test says
     out.append((0x5007, (4 << 24) | 5000))         # battery capacity
+    if st.get('rpm1') is not None:                 # 0x500A RPM sensors 1 and 2: rpm x 0.1, signed 16 bits each
+        out.append((0x500A, (round(st['rpm1'] * 0.1) & 0xFFFF) | ((round(st.get('rpm2', 0) * 0.1) & 0xFFFF) << 16)))
     wind = prep_number(round(st['wdir'] / 3), 2, 0) | (prep_number(round(st['wspd'] * 10), 2, 1) << 7)
     out.append((0x500C, wind))
     wp = st['wpn'] | (prep_number(st['wpd'], 3, 2) << 11) | ((round(st['wpb'] * 0.333) & 0xFF) << 23)
