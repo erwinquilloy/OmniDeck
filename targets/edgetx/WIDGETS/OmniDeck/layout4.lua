@@ -36,23 +36,8 @@ local GAP = 3
 
 function L.init(ctx) X = ctx end
 
--- CRSF extras (SNR, TX power), straight from the radio's sensors as Blitz reads them; looked up
--- once, again only after a model change (the widget is made again then)
-local crsfSrc = nil
-local function crsfVal(name)
-  if crsfSrc == nil then
-    crsfSrc = {}
-    for _, n in ipairs({ "RSNR", "TPWR" }) do
-      local ok, fi = pcall(getFieldInfo, n)
-      crsfSrc[n] = (ok and fi and fi.id) or false
-    end
-  end
-  local id = crsfSrc[name]
-  if not id then return nil end
-  local v = getValue(id)
-  if type(v) ~= "number" then return nil end
-  return v
-end
+-- CRSF extras (SNR, TX power): telem.lua's reader (by sensor name; on mLRS no SNR, TX power in mW)
+local function crsfVal(name) return X.T.crsfExtra(name) end
 
 local LABELS = { "LQ", "RSSI", "RSNR", "TX PWR", "HOME", "BATT", "REMAIN", "CURRENT" }
 local HAS_BAR = { true, true, true, false, false, true, true, false }
@@ -204,7 +189,7 @@ local function live(w, g, s, u)
   local t = os.clock()
   if t - extra.at >= 0.2 then
     extra.at = t
-    extra.snr, extra.pwr = crsf and crsfVal("RSNR") or nil, crsf and crsfVal("TPWR") or nil
+    extra.snr, extra.pwr = crsf and crsfVal("rsnr") or nil, crsf and crsfVal("tpwr") or nil
   end
   c, v = cache[3], extra.snr
   if v ~= c.raw then c.raw = v c.v = v and string.format("%d", v) or "--" c.u = v and "dB" or "" end

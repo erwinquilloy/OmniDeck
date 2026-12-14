@@ -973,6 +973,10 @@ local NATIVE = {
   -- S.Port RSSI by app ID only, as the dashboard: a sensor merely NAMED "RSSI" read -1 on the
   -- X18 tester's R9 model (2026-11-03) and was taken as a dead link.
   lq    = { crsf = { "Rx Quality", "RQly" } },
+  rssi1 = { crsf = { "Rx RSSI1", "1RSS" } },
+  rssi2 = { crsf = { "Rx RSSI2", "2RSS" } },
+  rsnr  = { crsf = { "Rx SNR", "RSNR" } },
+  tpwr  = { crsf = { "Tx Power", "TPWR" } },
   rssi  = { crsf = { "Rx RSSI1", "1RSS", "Rx RSSI2", "2RSS" },
             sport = { { appId = 0xF101, subId = 0 }, { appId = 0xF010, subId = 0 } } },
 }
@@ -1095,6 +1099,30 @@ local function srcVal(key, kind)
     srcUnits[src] = u
   end
   return v, u or nil
+end
+
+-- CRSF RSSI: the better antenna. Diversity receivers report both, and which one is the main
+-- antenna is the pilot's choice (MomoBrut 2026-12-14: 2RSS is ELRS's usual main one, and he
+-- polarises for it), so the higher of 1RSS / 2RSS is shown; 0 or out of range = no antenna.
+-- mLRS is the exception: its Tx module puts its MAVLink link quality into 2RSS and sends RSNR as
+-- "unknown" (255, read as -1 dB; mLRS crsf_interface_tx.h), so RSNR stuck at exactly -1 for 3 s
+-- marks such a link: 1RSS only, RSNR shown as --, and TPWR (which mLRS sends under one name in mW
+-- and in dBm) as the larger of the last 2 s, the mW one.
+local snrM1At, noSnr = nil, false
+local function linkRssi(kind)
+  if kind ~= "crsf" then return srcVal("rssi", kind) end
+  local snr = srcVal("rsnr", kind)
+  if snr == -1 then
+    snrM1At = snrM1At or now()
+    noSnr = now() - snrM1At >= 3
+  else
+    snrM1At, noSnr = nil, false
+  end
+  local r1, r2 = srcVal("rssi1", kind), srcVal("rssi2", kind)
+  if type(r1) ~= "number" or r1 >= 0 or r1 < -140 then r1 = nil end
+  if noSnr or type(r2) ~= "number" or r2 >= 0 or r2 < -140 then r2 = nil end
+  if r1 and r2 then return math.max(r1, r2) end
+  return r1 or r2 or srcVal("rssi", kind)
 end
 
 local function toMS(v, u)
@@ -1271,7 +1299,7 @@ local function readNative(kind)
     mode = (ok and type(sv) == "string" and sv ~= "" and tonumber(sv) == nil) and sv or nil
   end
   local roll = srcVal("roll", kind)
-  local lq, rssi = srcVal("lq", kind), srcVal("rssi", kind)
+  local lq, rssi = srcVal("lq", kind), linkRssi(kind)
   -- nothing at all from this link: no position, mode, attitude, signal or battery
   if lat == nil and mode == nil and roll == nil and rssi == nil and lq == nil
      and srcVal("volt", kind) == nil then return end
@@ -1330,7 +1358,7 @@ local function readNative(kind)
   s.curr = srcVal("curr", kind)
   s.mah = srcVal("mah", kind)
   s.lq = srcVal("lq", kind)
-  s.rssi = srcVal("rssi", kind)
+  s.rssi = linkRssi(kind)
 
   local armed
   if mode ~= nil then
@@ -1648,7 +1676,7 @@ function T.wakeup(linkMode)
     -- EdgeTX / OpenTX: the link sensors 5 times a second, as the native read above
     if not OD_LITE or now() - linkReadAt >= 0.2 then
       linkReadAt = now()
-      local lq, rssi = srcVal("lq", kind), srcVal("rssi", kind)
+      local lq, rssi = srcVal("lq", kind), linkRssi(kind)
       if lq then s.lq = lq end
       if rssi then s.rssi = rssi end
       -- ArduPilot over CRSF leaves 0x0800 out of passthrough (AP_CRSF_Telem disables GPS_LAT/
@@ -1732,6 +1760,21 @@ end
 
 -- ArduPilot over CRSF (see SLOW_PT_S): past the first 3 s the link still counts while the radio
 -- does not report link quality 0, up to the wider window
+-- LR / Blitz: a CRSF extra ("rsnr", "tpwr"), a number or nil (mLRS: see linkRssi)
+local pwrMax, pwrMaxAt = nil, -100
+function T.crsfExtra(key)
+  local v = srcVal(key, "crsf")
+  if type(v) ~= "number" or v ~= v then return nil end
+  if noSnr then
+    if key == "rsnr" then return nil end
+    if key == "tpwr" then
+      if pwrMax == nil or v >= pwrMax or now() - pwrMaxAt > 2 then pwrMax, pwrMaxAt = v, now() end
+      return pwrMax
+    end
+  end
+  return v
+end
+
 function T.alive()
   if telemActive() == false then return false end
   -- the 5 s telemetry pause after an answer of the OmniDeck script's mailbox (see crsfPop)
