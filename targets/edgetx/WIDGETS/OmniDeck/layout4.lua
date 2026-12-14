@@ -285,7 +285,7 @@ function L.draw(w, W, H, s, u)
   if bmp then lcd.drawBitmap(0, I(g.by - GAP), bmp) else safe("l4fixed", drawFixed, W, H) end
   safe("bar", X.topBar, w, 0, 0, W, g.barH, s, u, H)
   -- the OG HUD's fonts, tape widths and heading strip, drawn in the shorter box (as Neo)
-  safe("hud", X.HUD.draw, 0, g.bodyY, g.hudW, g.topH, s, u, nil, R(W * 0.56), g.bodyH)
+  safe("hud", X.HUD.draw, 0, g.bodyY, g.hudW, g.topH, s, u, nil, R(W * 0.56), g.bodyH, true)
   if s.armed == false and X.T.alive() then safe("arm", X.HUD.armStatus, 0, g.bodyY, g.hudW, g.topH, s) end
   safe("l4live", live, w, g, s, u)
   safe("msg", X.msgLine, 0, H - g.msgH, W, g.msgH, s, g.fMsg)

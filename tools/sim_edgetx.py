@@ -421,7 +421,8 @@ def get_value(name):
     if isinstance(v, dict): return L.table_from(v)
     return v
 G.getValue = get_value
-G.getFieldInfo = lambda name: L.table_from({'name': str(name)}) if str(name) in native else None
+# id: the sensor's name (getValue takes either), as layout2/4 read CRSF RSNR / TPWR by fi.id
+G.getFieldInfo = lambda name: L.table_from({'name': str(name), 'id': str(name)}) if str(name) in native else None
 sensor_list = []
 def get_sensor(i):
     i = int(i)
@@ -454,12 +455,12 @@ def feed():
             native.update({'Tmp1': 14 if st['armed'] else 1, 'RSSI': 88 - feed_n[0] % 2, 'VFAS': st['volt']})
             for k in ('RxBt', 'Capa', 'Yaw'): native.pop(k, None)
         else:
-            native.update({'FM': fm, 'RQly': 96, '1RSS': -72 - feed_n[0] % 2})
+            native.update({'FM': fm, 'RQly': 96, '1RSS': -72 - feed_n[0] % 2, 'RSNR': 9, 'TPWR': 250})
         units.update({'GSpd': 7, 'Alt': 9, 'VSpd': 5, 'Hdg': 20, 'Roll': 20, 'Ptch': 20})
         for n in native:
             if n not in sensor_list: sensor_list.append(n)
         return
-    native.update({'RQly': 96, '1RSS': -72} if not SPORT else {'RSSI': 88})
+    native.update({'RQly': 96, '1RSS': -72, 'RSNR': 9, 'TPWR': 250} if not SPORT else {'RSSI': 88})
     pk = packets(st)
     if SPORT:
         for a, v in pk: sport_q.append([0x1B, 0x10, a, v])
@@ -822,12 +823,12 @@ L2SIM = os.environ.get('OD_LAYOUT') == '2'   # Layout 2 has no ALT / AS / GS blo
 L4SIM = os.environ.get('OD_LAYOUT') == '4'   # LR: link / battery blocks, labels in fixed/l4_WxH.png
 if L4SIM:
     # LR: LQ, RSSI (dBm), HOME, BATT, REMAIN (capacity left), CURRENT as value + unit; RSNR and TX
-    # PWR are '--' in the sim (no CRSF RSNR / TPWR sensors). The top-right panel as OG's.
-    want = ['459', '15.8', 'V', 'A'] + (['88', 'dB'] if SPORT else ['96', '%', '-72', 'dBm'])
+    # PWR from the CRSF sensors (9 dB, 250 mW), '--' on S.Port. The top-right panel as OG's.
+    want = ['459', '15.8', 'V', 'A'] + (['88', 'dB'] if SPORT else ['96', '%', '-72', 'dBm', '9', '250', 'mW'])
     if not NATIVE: want += ['2600', 'mAh', '12.0']   # REMAIN = capacity left, ArduPilot's pack size
     for v in want:
         assert v in txt, ('LR block', v, txt)
-    assert txt.count('--') >= 2 and '300m' in txt, ('LR RSNR / TX PWR / minimap', txt)
+    assert (not SPORT or txt.count('--') >= 2) and '300m' in txt, ('LR RSNR / TX PWR / minimap', txt)
 assert L2SIM or L4SIM or ('HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt), 'blocks %s' % txt
 assert not any(t.startswith('MAX AS') or t.startswith('MAX GS') for t in txt), 'no max-speed blocks %s' % txt
 if L2SIM or L4SIM:
