@@ -742,11 +742,12 @@ stopping, so a page may very rarely flash incomplete. Please report it if you se
 
 
 MAP TILES
-Make tiles with https://martinovem.github.io/High-Resolution-Map-Generator/ (Output Target:
-"b14ckyy ETHOS Mapping Widget", zoom 12 to 17 around your field), then put the "maps" folder at
+Make tiles with https://martinovem.github.io/High-Resolution-Map-Generator/ : Output Target
+Widget "OmniDeck", Sub-Target "OmniDeck - EdgeTX", zoom 12 to 17 around your field. Sync to SD
+Card (link the card's root) or extract its ZIP, which starts with IMAGES/, at the card root:
     IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/...
-(note: IMAGES, not bitmaps as on Ethos). The generator's "OmniDeck - EdgeTX" target, once
-released, makes a ZIP that already starts with IMAGES/: extract it at the root of the card.
+(note: IMAGES, not bitmaps as on Ethos). Tiles from the "b14ckyy ETHOS Mapping Widget" target
+work too: put their "maps" folder at that path.
 Yaapu's tiles in IMAGES/yaapu/maps/ are also found.
 Pick the set in OmniDeck Setup > Map tiles (Auto = the first set found, Off = vector map).
 You do NOT need the ETHOS Mapping Widget itself (it is an Ethos widget); only its tile layout.
