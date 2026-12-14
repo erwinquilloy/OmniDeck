@@ -18,13 +18,19 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 ### Main page layouts (new)
 
-Three main page layouts, set per model in the settings under **Main page layout**:
+Four main page layouts, set per model in the settings under **Main page layout**:
 
 - **Neo**, the new default: a narrower HUD with HOME and FLIGHT TIME under it, a smaller minimap and six larger data blocks with bigger figures, for reading outdoors.
 - **OG**: the main page as it was in 1.0.x.
 - **Blitz**: no minimap; link, speeds and battery as bars, with red marks at the flight's highest current and speeds and lowest cell voltage.
+- **LR**, for long range: the HUD and the top-right panel over eight big blocks: LQ, RSSI, RSNR, TX PWR, HOME (with an arrow to home and the distance flown), BATT, REMAIN and CURRENT (with the flight's highest). RSNR and TX PWR come from the radio's CRSF sensors; on S.Port they read `--`.
 
 A model set up before 1.1.0 opens in Neo: pick OG to keep the old look.
+
+### RPM in the throttle block (new)
+
+- Setting **Throttle block shows**: Throttle (the default, as before) or RPM, on Neo and OG.
+- RPM shows ArduPilot's RPM1 and RPM2 from its passthrough telemetry, averaged when both are there (a sensor reading 0 counts as missing), with the throttle percent as the small line and the throttle bar kept. More motors: `RPM1_TYPE` 5 with `RPM1_ESC_MASK`, which ArduPilot averages into RPM1.
 
 ### Stock ArduPilot over ExpressLRS / Crossfire (new)
 
