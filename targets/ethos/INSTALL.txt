@@ -732,9 +732,11 @@ SETTINGS (long-press the widget > Configure widget)
 
 MAP TILES (optional; without them you get a vector map with range rings)
 1. On the PC open https://martinovem.github.io/High-Resolution-Map-Generator/ in Chrome or Edge.
-2. Output Target: "b14ckyy ETHOS Mapping Widget". Pick provider and type (e.g. Google Satellite)
-   and zoom 12 to 17 around your field. Draw a box bigger than where you fly.
-3. Save to the ROOT of the SD card (or extract the ZIP there). Check the path, capitals included:
+2. Output Target Widget: "OmniDeck", Sub-Target "OmniDeck - ETHOS" ("b14ckyy ETHOS Mapping
+   Widget" makes the same tiles). Pick provider and type (e.g. Google Satellite) and zoom 12 to
+   17 around your field. Draw a box bigger than where you fly.
+3. Sync to SD Card with the card's ROOT linked, or extract the ZIP (it starts with ethosmaps/)
+   into the bitmaps folder. Check the path, capitals included:
        bitmaps/ethosmaps/maps/GOOGLE/Satellite/15/...
 4. Restart the radio and pick the set under "Map tiles" in the widget settings.
 
