@@ -23,7 +23,8 @@ Four main page layouts, set per model in the settings under **Main page layout**
 - **Neo**, the new default: a narrower HUD with HOME and FLIGHT TIME under it, a smaller minimap and six larger data blocks with bigger figures, for reading outdoors.
 - **OG**: the main page as it was in 1.0.x.
 - **Blitz**: no minimap; link, speeds and battery as bars, with red marks at the flight's highest current and speeds and lowest cell voltage.
-- **LR**, for long range: the HUD and the top-right panel over eight big blocks: LQ, RSSI, RSNR, TX PWR, HOME (with an arrow to home and the distance flown), BATT, REMAIN and CURRENT (with the flight's highest). RSNR and TX PWR come from the radio's CRSF sensors; on S.Port they read `--`.
+- **LR**, for long range: the HUD and the top-right panel over eight big blocks: LQ, RSSI, RSNR, TX PWR, HOME (with an arrow to home and the distance flown), BATT, REMAIN and CURRENT (with the flight's highest). RSNR and TX PWR come from the radio's CRSF sensors; on S.Port they read `--`, and RSNR on mLRS too (mLRS doesn't report it).
+- **RSSI** over CRSF is the better of the receiver's two antennas (1RSS, 2RSS), on every layout. Credit: [MomoBrut](https://github.com/MomoBrut).
 
 A model set up before 1.1.0 opens in Neo: pick OG to keep the old look.
 
