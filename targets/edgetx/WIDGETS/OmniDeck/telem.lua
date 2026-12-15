@@ -205,6 +205,7 @@ local msgBuf, msgLastLo, msgLastHi = "", nil, nil
 local MSG_MAX = 60
 -- INAV 10's mode text, shortened to the INAV_PL / INAV_CP names (below)
 local INAV_SAY = { ["ALTITUDE HOLD"] = "ALT HOLD", ["POSITION HOLD"] = "POS HOLD", ["MISSION"] = "WP", ["COURSE HOLD"] = "CRS HOLD", ["ACRO AIR"] = "ACRO" }
+local capsAt = nil   -- the last all-caps text that looked like INAV's (see pushMsg)
 local function pushMsg(text, sev)
   if text == "" then return end
   local proto, rate = string.match(text, "^(%w+): Link rate (%d+)Hz")
@@ -256,7 +257,16 @@ local function pushMsg(text, sev)
   -- change: an INAV sign overrides a Betaflight taken from that text alone (never the HEARTBEAT's).
   local at = string.find(text, "disabled: ", 1, true)
   local inavSay = string.find(text, "INAV: ", 1, true)
-  if inavSay or (#text >= 5 and not string.find(text, "%l") and string.find(text, "%u%u%u")) then
+  -- An all-caps text alone is weak: a status text hit by dropped packets can lose its lower case,
+  -- and one such text flipped an ArduPilot FC to "INAV" / "Betaflight" mode names (Manual shown as
+  -- ACRO, FBWA as ANGLE for a few seconds; ELRS + mLRS, X20, 2026-12-15). INAV repeats its OSD
+  -- message every second or so: a second one within 20 s counts. "INAV: " counts at once.
+  local capsInav = false
+  if not inavSay and #text >= 5 and not string.find(text, "%l") and string.find(text, "%u%u%u") then
+    local tn = now()
+    if capsAt and tn - capsAt <= 20 then capsInav = true else capsAt = tn end
+  end
+  if inavSay or capsInav then
     if s.fc == "ArduPilot" and (not s.mavFc or (s.mavFc == "Betaflight" and s.bfText and not s.bfHb)) then
       s.mavFc, s.bfText, s.px4 = "INAV", true, nil
     end
@@ -331,6 +341,7 @@ local INAV_PL = { [0] = "MANUAL", [2] = "HORIZON", [4] = "ACRO", [5] = "ANGLE", 
 local INAV_CP = { [0] = "ANGLE", [1] = "ACRO", [2] = "ALT HOLD", [3] = "WP", [4] = "POS HOLD", [6] = "RTH",
   [9] = "LAND", [16] = "POS HOLD", [18] = "LAUNCH" }
 local BF_PT = { [0] = "ACRO", "ANGLE", "HORIZON", "ALT HOLD", "POS HOLD", "AUTOPILOT", "RESCUE", "FAILSAFE" }
+local modePend = nil   -- a mode seen once, waiting for its second packet (0x5001)
 local function pt(appId, lo, hi)
   local t = now()
   if appId == 0x5000 then rawText = { lo, hi } elseif appId == 0x5001 then rawStatus = { lo, hi } end
@@ -365,6 +376,7 @@ local function pt(appId, lo, hi)
   elseif appId == 0x5000 then
     decodeText(lo, hi)
   elseif appId == 0x5001 then
+    local prevMode = s.mode
     local m = ext(lo, hi, 0, 5) - 1          -- sent as custom_mode + 1
     s.ptMode0 = m == 0
     if m ~= 0 then s.px4 = nil end            -- a real ArduPilot mode: not PX4 (see px4FromText)
@@ -390,6 +402,15 @@ local function pt(appId, lo, hi)
         else s.mode = (cp and INAV_CP or INAV_PL)[m] or ("MODE " .. m) end
       end
     elseif not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
+    -- A mode other than the one shown is taken only when two packets in a row say so: one wrong
+    -- 0x5001 (ELRS and mLRS, ArduPilot and INAV: ACRO / WP shown for a few seconds under FBWA, until
+    -- the next packet; tester 2026-12-15) never gets there. A failsafe is shown at once.
+    local newMode = s.mode
+    if prevMode ~= nil and newMode ~= prevMode and newMode ~= "FAILSAFE" then
+      if modePend == newMode then modePend = nil else modePend, s.mode = newMode, prevMode end
+    else
+      modePend = nil
+    end
     s.flying = ext(lo, hi, 7, 1) == 1
     s.armed = ext(lo, hi, 8, 1) == 1
     s.battFs = ext(lo, hi, 9, 1) == 1
@@ -720,8 +741,14 @@ function RT.hb(data, off)
           local id = v2 and (b[8] + b[9] * 256 + c * 65536) or c
           if id ~= 0 or (v2 and b[7] or b[5]) ~= 1 or len ~= 9 then RT.hskip, RT.hn = total - h, 0
           else RT.htot = total end
-        elseif n == h + 9 then
-          RT.hbGot(b, h)
+        elseif n == h + 11 then
+          -- the autopilot is believed only when the packet's CRC (HEARTBEAT: extra byte 50) is right:
+          -- bytes that only looked like a HEARTBEAT (a dropped byte puts a 0xFD / 0xFE in the wrong
+          -- place) made an ArduPilot FC read as Betaflight / INAV for a second or two
+          local crc = 0xFFFF
+          for k = 2, h + 9 do crc = RT.crc(b[k], crc) end
+          crc = RT.crc(50, crc)
+          if crc % 256 == b[h + 10] and math.floor(crc / 256) == b[h + 11] then RT.hbGot(b, h) end
           RT.hskip, RT.hn = RT.htot - n, 0
         end
       end

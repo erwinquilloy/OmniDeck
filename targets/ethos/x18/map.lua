@@ -260,8 +260,12 @@ local function arrow(cx, cy, ang, size, fill, edge)
   lcd.drawFilledTriangle(I(ax), I(ay), I(mx), I(my), I(dx), I(dy))
   if edge then
     lcd.color(edge)
-    lcd.drawLine(I(ax), I(ay), I(bx), I(by)); lcd.drawLine(I(bx), I(by), I(mx), I(my))
-    lcd.drawLine(I(mx), I(my), I(dx), I(dy)); lcd.drawLine(I(dx), I(dy), I(ax), I(ay))
+    -- three times, a pixel apart: one line hardly showed over light map tiles
+    for k = 0, 2 do
+      local ox, oy = k == 1 and 1 or 0, k == 2 and 1 or 0
+      lcd.drawLine(I(ax) + ox, I(ay) + oy, I(bx) + ox, I(by) + oy); lcd.drawLine(I(bx) + ox, I(by) + oy, I(mx) + ox, I(my) + oy)
+      lcd.drawLine(I(mx) + ox, I(my) + oy, I(dx) + ox, I(dy) + oy); lcd.drawLine(I(dx) + ox, I(dy) + oy, I(ax) + ox, I(ay) + oy)
+    end
   end
 end
 M.arrow = arrow
@@ -622,8 +626,8 @@ function M.draw(x, y, w, h, s, o)
       -- (MK3 + ArduPilot over ELRS read NO GPS with "3D 6" in the top bar, user 2026-12-12)
       txt = o.mini and "NO POSITION" or ("WAITING FOR POSITION" .. nsat)
     elseif waiting then txt = o.mini and "NO FIX" or ("WAITING FOR GPS FIX" .. nsat) end
-    -- on a black box: white text alone was hard to read over map tiles; a quarter of the map
-    -- below the centre, clear of the aircraft / home there (user 2026-12-12)
+    -- on a black box: white text alone was hard to read over map tiles; between the two range
+    -- rings below the centre, clear of the aircraft / home there (user 2026-12-15)
     -- font by the map's height (X20 / MK3 map page: large; X18 / MK2: standard), one size down
     -- while it doesn't fit between the edges and the zoom buttons (user 2026-12-12)
     local fonts = o.mini and { h >= 150 and FONT_S or FONT_XS, FONT_XS }
@@ -635,7 +639,7 @@ function M.draw(x, y, w, h, s, o)
       tw, th = lcd.getTextSize(txt)
       if tw <= maxW then break end
     end
-    local ty = I(cy + h * 0.25)
+    local ty = I(cy + radiusPx * 0.75 - th / 2)
     local px, py = math.max(3, I(th * 0.4)), math.max(1, I(th * 0.15))
     lcd.color(C.ownEdge)
     lcd.drawFilledRectangle(I(cx - tw / 2 - px), ty - py, I(tw + 2 * px), I(th + 2 * py))

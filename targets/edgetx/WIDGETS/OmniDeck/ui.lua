@@ -1010,6 +1010,25 @@ end
 local function pageMain4(w, W, H, s, u)
   layout4().draw(w, W, H, s, u)
 end
+-- Layout 5 "LRS": layout5.lua, loaded the first time it is shown
+local L5 = nil
+local function layout5()
+  if not L5 then
+    L5 = need("layout5.lua")
+    L5.init({ COL = COL, HUD = HUD, T = T, FS = FS, topBar = topBar, msgLine = msgLine, fontFor = fontFor,
+              safe = safe, battLeft = battLeft, blockFonts = blockFonts, topRight = topRight })
+  end
+  return L5
+end
+local function pageMain5(w, W, H, s, u)
+  layout5().draw(w, W, H, s, u)
+end
+local function exportL5(w, W, H) return layout5().exportFixed(W, H) end
+local function exportL5Hud(w, W, H)
+  local x, y, hw, hh = layout5().hudBox(W, H)
+  HUD.drawFixed(x, y, hw, hh)
+  return x, y, hw, hh
+end
 local function exportL4(w, W, H) return layout4().exportFixed(W, H) end
 local function exportL4Hud(w, W, H)
   local x, y, hw, hh = layout4().hudBox(W, H)
@@ -1564,6 +1583,7 @@ local function paint(w)
   u.cells = (w.cells or 0) > 0 and w.cells or alarm.cells   -- battery block: the average cell
   u.battMain = w.battMain
   u.thrBlock = w.thrBlock   -- THR block: throttle (0) or RPM (1)
+  u.capMode = w.capMode     -- LRS capacity: mAh (0) or % (1) as the figure
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(0, 0, W, H)
   w.btns = nil
@@ -1582,6 +1602,7 @@ local function paint(w)
   elseif w.page == PAGE_TOOLS then safe("tools", function() tools().paint(paramsFor(w), w, W, H, s, u, PR_CTX) end)
   elseif w.layout == 2 and not OTX then safe("main", pageMain2, w, W, H, s, u)
   elseif w.layout == 4 and not OTX then safe("main", pageMain4, w, W, H, s, u)
+  elseif w.layout == 5 and not OTX then safe("main", pageMain5, w, W, H, s, u)
   else safe("main", pageMain, w, W, H, s, u) end
   lostFrame(W, H)
   errorBanner(W, H)
@@ -2034,7 +2055,7 @@ end
 -- ---------------------------------------------------------------- exports
 return {
   VERSION = VERSION, create = create, paint = paint, wakeup = wakeup, event = event, nextPage = nextPage, prevPage = prevPage,
-  exportPanel = exportPanel, exportHud = exportHud, exportL2 = exportL2, exportL2Hud = exportL2Hud, exportL4 = exportL4, exportL4Hud = exportL4Hud,
+  exportPanel = exportPanel, exportHud = exportHud, exportL2 = exportL2, exportL2Hud = exportL2Hud, exportL4 = exportL4, exportL4Hud = exportL4Hud, exportL5 = exportL5, exportL5Hud = exportL5Hud,
   T = T, MAP = MAP, TL = TL, MI = MI, MSPC = MSPC, AU = AU, FS = FS, logoFiles = logoFiles,
   editor = function() return ED end,   -- test harness: the mission editor, once opened
   -- the settings list the tile sets on the card; the pages use the same list

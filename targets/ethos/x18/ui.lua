@@ -931,6 +931,21 @@ local function pageMain4(w, W, H, s, u)
   layout4().draw(w, W, H, s, u)
 end
 
+-- LRS (main page layout 5): layout5.lua, loaded the first time it is shown
+local L5 = nil
+local function layout5()
+  if not L5 then
+    L5 = assert(loadfile((OD_DIR or "") .. "layout5.lua"))()
+    L5.init({ COL = COL, HUD = HUD, T = T, FS = FS, topBar = topBar, msgLine = msgLine, fontFor = fontFor,
+              safe = safe, battLeft = battLeft, blockFonts = blockFonts,
+              topRight = function(w, x, y, pw, ph, s, u) topRight(w, (lcd.getWindowSize()), x, y, pw, ph, s, u) end })
+  end
+  return L5
+end
+local function pageMain5(w, W, H, s, u)
+  layout5().draw(w, W, H, s, u)
+end
+
 -- Blitz (main page layout 2): layout2.lua, loaded the first time it is shown
 local L2 = nil
 local function layout2()
@@ -1450,6 +1465,7 @@ local function paint(w)
   u.cells = (w.cells or 0) > 0 and w.cells or alarm.cells   -- battery block: the average cell
   u.battMain = w.battMain
   u.thrBlock = w.thrBlock   -- THR block: throttle (0) or RPM (1)
+  u.capMode = w.capMode     -- LRS capacity: mAh (0) or % (1) as the figure
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(0, 0, W, H)
   w.btns = nil
@@ -1468,6 +1484,7 @@ local function paint(w)
   elseif w.page == PAGE_TOOLS then safe("tools", function() tools().paint(paramsFor(w), w, W, H, s, u, PR_CTX) end)
   elseif w.layout == 2 then safe("main", pageMain2, w, W, H, s, u)
   elseif w.layout == 4 then safe("main", pageMain4, w, W, H, s, u)
+  elseif w.layout == 5 then safe("main", pageMain5, w, W, H, s, u)
   else safe("main", pageMain, w, W, H, s, u) end
   lostFrame(W, H)
   errorBanner(W, H)

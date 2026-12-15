@@ -58,7 +58,7 @@ if os.environ.get('OD_BATTMAIN') is not None:
 
 # OD_LAYOUT=2 / 3: OmniDeck Setup "Main page layout" Layout 2 (layout2.lua) / Layout 3
 if os.environ.get('OD_LAYOUT') is not None:
-    with open(sd_path('/WIDGETS/OmniDeck/Sim_Plane.cfg'), 'w') as _f: _f.write('layout=%s\nvoice=Aria\n' % os.environ['OD_LAYOUT'])
+    with open(sd_path('/WIDGETS/OmniDeck/Sim_Plane.cfg'), 'w') as _f: _f.write('layout=%s\nvoice=Aria\n' % os.environ['OD_LAYOUT'] + ('capMode=%s\n' % os.environ['OD_CAPMODE'] if os.environ.get('OD_CAPMODE') else '') + ('battMain=%s\n' % os.environ['OD_BATTMAIN'] if os.environ.get('OD_BATTMAIN') else ''))
 
 # OD_CFG=<file>: start from a radio's own model settings file (as copied from its card)
 if os.environ.get('OD_CFG'):
@@ -146,10 +146,15 @@ def draw_text(x, y, t, flags=0):
     lh, base = line_m(flags)
     fnt = font_of(flags)
     cv.d.text((x, y + lh - base - fnt.getmetrics()[0]), str(t), fill=col(), font=fnt)
-def frect(x, y, w, h, flags=0):
+def frect(x, y, w, h, flags=0, opacity=0):
     DRAWS['frect'] += 1
     if w <= 0 or h <= 0: return
     cv.check('frect', x, y, x + w, y + h)
+    if opacity:   # EdgeTX: 0 solid .. 15 clear
+        box = (int(x), int(y), int(x + w), int(y + h))
+        part = cv.img.crop(box)
+        cv.img.paste(Image.blend(part, Image.new(part.mode, part.size, col()), (15 - int(opacity)) / 15.0), box)
+        return
     cv.d.rectangle([x, y, x + w - 1, y + h - 1], fill=col())
 def rect(x, y, w, h, flags=0, t=1):
     DRAWS['rect'] += 1
@@ -625,6 +630,20 @@ if OTX_PANELS or ETX_PANELS:
         out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
         img.save(out, optimize=True)
         print('wrote', out, img.size)
+        # Layout 5 LRS: its fixed layer and HUD overlay, as LR's
+        cv = Canvas(W, H)
+        px, py, pw, ph = UIm.exportL5(wd, W, H)
+        img = cv.img.crop((int(px), int(py), int(px + pw), int(py + ph))).convert('RGB')
+        out = os.path.join(pdir, 'l5_%dx%d.png' % (W, H))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
+        cv = Canvas(W, H)
+        hx, hy, hw, hh = UIm.exportL5Hud(wd, W, H)
+        img = cv.img.crop((int(hx), int(hy), int(hx + hw), int(hy + hh))).convert('RGBA')
+        img.putdata([(0, 0, 0, 0) if p[:3] == (255, 0, 255) else p for p in img.getdata()])
+        out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
+        img.save(out, optimize=True)
+        print('wrote', out, img.size)
         # Layout 4 LR: its fixed layer (block background, dividers, labels, bar outlines), and
         # the overlay for its shorter HUD
         cv = Canvas(W, H)
@@ -824,6 +843,18 @@ txt = list(TEXTS)
 S = UIm.T.s
 L2SIM = os.environ.get('OD_LAYOUT') == '2'   # Layout 2 has no ALT / AS / GS blocks (the HUD has both)
 L4SIM = os.environ.get('OD_LAYOUT') == '4'   # LR: link / battery blocks, labels in fixed/l4_WxH.png
+L5SIM = os.environ.get('OD_LAYOUT') == '5'   # LRS: HUD boxes, text columns, bars; fixed/l5_WxH.png
+if L5SIM:
+    want = ['VARIO', 'km/h', 'm'] + ([] if NATIVE else ['GS', 'WS', 'MSL']) + (['88', 'dB'] if SPORT else ['96', '%', '-72', 'dBm', '250', 'mW'])
+    for v in want:
+        assert v in txt, ('LRS value', v, txt)
+    if os.environ.get('OD_BATTMAIN') == '1': assert '3.95V' in txt and '15.8V pack' in txt, ('LRS average cell', txt)
+    else: assert '15.8V' in txt and '3.95V cell' in txt, ('LRS BATT', txt)
+    assert any(t[:2] in ('N ', 'S ') and '.' in t for t in txt) and any(t[:2] in ('E ', 'W ') and '.' in t for t in txt), ('LRS GPS', txt)
+    assert not any(t in ('THR', 'RPM') for t in txt), ('LRS has no throttle', txt)
+    if os.environ.get('OD_CAPMODE') == '1':
+        if not NATIVE: assert any(t.endswith('%') and t[:-1].isdigit() for t in txt) and any(t.endswith(' mAh') for t in txt), ('LRS CAP %', txt)
+    elif not NATIVE: assert any(t.startswith('mAh  ') for t in txt) and '12.0' in txt, ('LRS CAP / CURR', txt)
 if L4SIM:
     # LR: LQ, RSSI (dBm), HOME, BATT, REMAIN (capacity left), CURRENT as value + unit; RSNR and TX
     # PWR from the CRSF sensors (9 dB, 250 mW), '--' on S.Port. The top-right panel as OG's.
@@ -845,15 +876,15 @@ if L4SIM:
         LINK_OVR.clear()
         step(0.2, 5)
         print('LR link: better antenna, mLRS RSNR -- OK')
-assert L2SIM or L4SIM or ('HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt), 'blocks %s' % txt
+assert L2SIM or L4SIM or L5SIM or ('HOME' in txt and 'FLIGHT TIME' in txt and 'ALT' in txt), 'blocks %s' % txt
 assert not any(t.startswith('MAX AS') or t.startswith('MAX GS') for t in txt), 'no max-speed blocks %s' % txt
-if L2SIM or L4SIM:
+if L2SIM or L4SIM or L5SIM:
     pass
 elif S.aspd is not None:
     assert any(t.startswith('AS / GS ') for t in txt), 'AS / GS block %s' % txt
 else:
     assert any(t.startswith('GS ') for t in txt), 'GS block %s' % txt
-assert 'km/h' in txt and 'm' in txt and not any(t.startswith('ALT ') for t in txt), 'unit-only tape labels %s' % txt
+assert L5SIM or ('km/h' in txt and 'm' in txt and not any(t.startswith('ALT ') for t in txt)), 'unit-only tape labels %s' % txt
 assert not any(t.startswith('TOTAL ') for t in txt), 'TOT, not TOTAL %s' % txt
 print('test42 main page OK')
 
@@ -1779,6 +1810,9 @@ if not NATIVE:
     _m0 = st['mode']
     st['mode'] = 11
     send_text('AIRCRAFT IS NOT LEVEL', 5)
+    step(0.2, 10)
+    assert UIm.T.s.mavFc is None, ('one all-caps text is not INAV', UIm.T.s.mavFc, UIm.T.s.mode)
+    send_text('AIRCRAFT IS NOT LEVEL', 5)   # INAV repeats it: the second one counts
     step(0.2, 10)
     assert UIm.T.s.mavFc == 'INAV' and UIm.T.s.mode == 'RTH', ('INAV from its OSD text', UIm.T.s.mavFc, UIm.T.s.mode)
     send_text('PreArm: Throttle too high', 2)
@@ -2975,7 +3009,7 @@ if not OTX:
 # Setup "Throttle block shows" RPM (Neo / OG): RPM1 and RPM2 averaged, throttle as the note, the
 # throttle bar kept; one sensor (RPM2 sent as 0) shows alone; THR mode as before. Last, so the
 # sim time it takes moves none of the timed checks above
-if not (L2SIM or L4SIM or NATIVE or OTX):
+if not (L2SIM or L4SIM or L5SIM or NATIVE or OTX):
     wd.page = 1
     st['rpm1'], st['rpm2'] = 8400, 8360
     wd.thrBlock = 1
@@ -3048,3 +3082,13 @@ if os.environ.get('OD_BENCH') and not NATIVE and not SPORT:
           return table.concat(r, string.char(10)) end''')
         print('PROFILE (instructions by function, file:line defined)')
         print(prof(UIm.T))
+
+# 0x5001 mode filter: one odd packet changes nothing, two in a row change the mode, failsafe at once
+if not (NATIVE or OTX):
+    _T = UIm.T
+    def _p(mode, armed=1): _T.decodePassthrough(0x5001, (mode + 1) | (armed << 8))
+    _p(5); _p(5); assert _T.s.mode == 'FBWA', _T.s.mode
+    _p(4); assert _T.s.mode == 'FBWA', ('one ACRO packet', _T.s.mode)
+    _p(5); _p(4); assert _T.s.mode == 'FBWA', ('ACRO then FBWA then ACRO', _T.s.mode)
+    _p(5); _p(10); _p(10); assert _T.s.mode == 'AUTO', ('two packets change it', _T.s.mode)
+    print('mode filter OK')
