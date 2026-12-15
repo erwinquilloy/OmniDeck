@@ -192,6 +192,7 @@ if wt['read']:
         wt['read'](widget)
     except Exception as e:   # a widget that wants more of the storage API than stubbed
         print('read() skipped:', str(e)[:120])
+if os.environ.get('OD_LAYOUT'): widget.layout = int(os.environ['OD_LAYOUT'])   # 3 Neo, 1 OG, 2 Blitz, 4 LR, 5 LRS
 if WHO == 'omnideck' and PAGE == 'map':
     widget.page = 2
 # --page params / tools (1.0.1h): pages that are Off by default, switched on here

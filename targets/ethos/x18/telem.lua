@@ -39,6 +39,7 @@ local function fresh() return {
   wpNum = nil, wpDist = nil, wpBrg = nil,
   windDir = nil, windSpd = nil,
   lq = nil, rssi = nil,
+  rpm1 = nil, rpm2 = nil, rpmAt = nil,   -- 0x500A RPM sensors 1 and 2 (rpm), os.clock() of the last
   frame = nil,     -- ArduPilot MAV_TYPE (0x5007 param 1)
   msgs = {},       -- { {text=, sev=, t=}, ... } newest last
   lastRx = -100,   -- os.clock() of the last decoded value
@@ -204,6 +205,7 @@ local msgBuf, msgLastLo, msgLastHi = "", nil, nil
 local MSG_MAX = 60
 -- INAV 10's mode text, shortened to the INAV_PL / INAV_CP names (below)
 local INAV_SAY = { ["ALTITUDE HOLD"] = "ALT HOLD", ["POSITION HOLD"] = "POS HOLD", ["MISSION"] = "WP", ["COURSE HOLD"] = "CRS HOLD", ["ACRO AIR"] = "ACRO" }
+local capsAt = nil   -- the last all-caps text that looked like INAV's (see pushMsg)
 local function pushMsg(text, sev)
   if text == "" then return end
   local proto, rate = string.match(text, "^(%w+): Link rate (%d+)Hz")
@@ -255,7 +257,16 @@ local function pushMsg(text, sev)
   -- change: an INAV sign overrides a Betaflight taken from that text alone (never the HEARTBEAT's).
   local at = string.find(text, "disabled: ", 1, true)
   local inavSay = string.find(text, "INAV: ", 1, true)
-  if inavSay or (#text >= 5 and not string.find(text, "%l") and string.find(text, "%u%u%u")) then
+  -- An all-caps text alone is weak: a status text hit by dropped packets can lose its lower case,
+  -- and one such text flipped an ArduPilot FC to "INAV" / "Betaflight" mode names (Manual shown as
+  -- ACRO, FBWA as ANGLE for a few seconds; ELRS + mLRS, X20, 2026-12-15). INAV repeats its OSD
+  -- message every second or so: a second one within 20 s counts. "INAV: " counts at once.
+  local capsInav = false
+  if not inavSay and #text >= 5 and not string.find(text, "%l") and string.find(text, "%u%u%u") then
+    local tn = now()
+    if capsAt and tn - capsAt <= 20 then capsInav = true else capsAt = tn end
+  end
+  if inavSay or capsInav then
     if s.fc == "ArduPilot" and (not s.mavFc or (s.mavFc == "Betaflight" and s.bfText and not s.bfHb)) then
       s.mavFc, s.bfText, s.px4 = "INAV", true, nil
     end
@@ -330,6 +341,7 @@ local INAV_PL = { [0] = "MANUAL", [2] = "HORIZON", [4] = "ACRO", [5] = "ANGLE", 
 local INAV_CP = { [0] = "ANGLE", [1] = "ACRO", [2] = "ALT HOLD", [3] = "WP", [4] = "POS HOLD", [6] = "RTH",
   [9] = "LAND", [16] = "POS HOLD", [18] = "LAUNCH" }
 local BF_PT = { [0] = "ACRO", "ANGLE", "HORIZON", "ALT HOLD", "POS HOLD", "AUTOPILOT", "RESCUE", "FAILSAFE" }
+local modePend = nil   -- a mode seen once, waiting for its second packet (0x5001)
 local function pt(appId, lo, hi)
   local t = now()
   if appId == 0x5000 then rawText = { lo, hi } elseif appId == 0x5001 then rawStatus = { lo, hi } end
@@ -364,6 +376,7 @@ local function pt(appId, lo, hi)
   elseif appId == 0x5000 then
     decodeText(lo, hi)
   elseif appId == 0x5001 then
+    local prevMode = s.mode
     local m = ext(lo, hi, 0, 5) - 1          -- sent as custom_mode + 1
     s.ptMode0 = m == 0
     if m ~= 0 then s.px4 = nil end            -- a real ArduPilot mode: not PX4 (see px4FromText)
@@ -389,6 +402,15 @@ local function pt(appId, lo, hi)
         else s.mode = (cp and INAV_CP or INAV_PL)[m] or ("MODE " .. m) end
       end
     elseif not s.px4 then s.mode = m >= 0 and apModeName(m) or nil end
+    -- A mode other than the one shown is taken only when two packets in a row say so: one wrong
+    -- 0x5001 (ELRS and mLRS, ArduPilot and INAV: ACRO / WP shown for a few seconds under FBWA, until
+    -- the next packet; tester 2026-12-15) never gets there. A failsafe is shown at once.
+    local newMode = s.mode
+    if prevMode ~= nil and newMode ~= prevMode and newMode ~= "FAILSAFE" then
+      if modePend == newMode then modePend = nil else modePend, s.mode = newMode, prevMode end
+    else
+      modePend = nil
+    end
     s.flying = ext(lo, hi, 7, 1) == 1
     s.armed = ext(lo, hi, 8, 1) == 1
     s.battFs = ext(lo, hi, 9, 1) == 1
@@ -458,6 +480,13 @@ local function pt(appId, lo, hi)
     else
       s.pid1, s.elrsMav = 0, nil
     end
+  elseif appId == 0x500A then
+    -- RPM sensors 1 and 2: rpm x 0.1 as signed 16 bits each (AP_Frsky_SPort_Passthrough calc_rpm);
+    -- a sensor ArduPilot doesn't have is sent as 0
+    local r1, r2 = lo, hi
+    if r1 >= 32768 then r1 = r1 - 65536 end
+    if r2 >= 32768 then r2 = r2 - 65536 end
+    s.rpm1, s.rpm2, s.rpmAt = r1 * 10, r2 * 10, now()
   elseif appId == 0x500C then
     s.windDir = ext(lo, hi, 0, 7) * 3
     s.windSpd = ext(lo, hi, 8, 7) * (10 ^ ext(lo, hi, 7, 1)) / 10
@@ -713,8 +742,14 @@ function RT.hb(data, off)
           local id = v2 and (b[8] + b[9] * 256 + c * 65536) or c
           if id ~= 0 or (v2 and b[7] or b[5]) ~= 1 or len ~= 9 then RT.hskip, RT.hn = total - h, 0
           else RT.htot = total end
-        elseif n == h + 9 then
-          RT.hbGot(b, h)
+        elseif n == h + 11 then
+          -- the autopilot is believed only when the packet's CRC (HEARTBEAT: extra byte 50) is right:
+          -- bytes that only looked like a HEARTBEAT (a dropped byte puts a 0xFD / 0xFE in the wrong
+          -- place) made an ArduPilot FC read as Betaflight / INAV for a second or two
+          local crc = 0xFFFF
+          for k = 2, h + 9 do crc = RT.crc(b[k], crc) end
+          crc = RT.crc(50, crc)
+          if crc % 256 == b[h + 10] and math.floor(crc / 256) == b[h + 11] then RT.hbGot(b, h) end
           RT.hskip, RT.hn = RT.htot - n, 0
         end
       end
@@ -1002,6 +1037,11 @@ local NATIVE = {
   -- X18 tester's R9 model (2026-11-03) and was taken as a dead link.
   lq    = { crsf = { "Rx Quality", "RQly" },
             sport = (not OD_LITE) and { { appId = 0xF010, subId = 0 } } or nil },
+  -- CRSF extras for the LR layout's blocks (ELRS / Crossfire): RX SNR in dB, TX power in mW
+  rsnr  = { crsf = { "Rx SNR", "RSNR" } },
+  tpwr  = { crsf = { "Tx Power", "TPWR" } },
+  rssi1 = { crsf = { "Rx RSSI1", "1RSS" } },
+  rssi2 = { crsf = { "Rx RSSI2", "2RSS" } },
   rssi  = { crsf = { "Rx RSSI1", "1RSS", "Rx RSSI2", "2RSS" },
             sport = (not OD_LITE) and { { appId = 0xF101, subId = 0 } }
                     or { { appId = 0xF101, subId = 0 }, { appId = 0xF010, subId = 0 } } },
@@ -1127,6 +1167,30 @@ local function srcVal(key, kind)
   return v, u or nil
 end
 
+-- CRSF RSSI: the better antenna. Diversity receivers report both, and which one is the main
+-- antenna is the pilot's choice (MomoBrut 2026-12-14: 2RSS is ELRS's usual main one, and he
+-- polarises for it), so the higher of 1RSS / 2RSS is shown; 0 or out of range = no antenna.
+-- mLRS is the exception: its Tx module puts its MAVLink link quality into 2RSS and sends RSNR as
+-- "unknown" (255, read as -1 dB; mLRS crsf_interface_tx.h), so RSNR stuck at exactly -1 for 3 s
+-- marks such a link: 1RSS only, RSNR shown as --, and TPWR (which mLRS sends under one name in mW
+-- and in dBm) as the larger of the last 2 s, the mW one.
+local snrM1At, noSnr = nil, false
+local function linkRssi(kind)
+  if kind ~= "crsf" then return srcVal("rssi", kind) end
+  local snr = srcVal("rsnr", kind)
+  if snr == -1 then
+    snrM1At = snrM1At or now()
+    noSnr = now() - snrM1At >= 3
+  else
+    snrM1At, noSnr = nil, false
+  end
+  local r1, r2 = srcVal("rssi1", kind), srcVal("rssi2", kind)
+  if type(r1) ~= "number" or r1 >= 0 or r1 < -140 then r1 = nil end
+  if noSnr or type(r2) ~= "number" or r2 >= 0 or r2 < -140 then r2 = nil end
+  if r1 and r2 then return math.max(r1, r2) end
+  return r1 or r2 or srcVal("rssi", kind)
+end
+
 -- Link figures: LQ and RSSI as shown, plus the raw RSSI for the link-lost test.
 -- FrSky links on Ethos only (kind "sport", not OD_LITE): RSSI on the 0-100 scale the flight controller's
 -- own OSD shows for F.Port. INAV and Betaflight scale the receiver's value as 0-100 (rx/fport.c),
@@ -1135,7 +1199,7 @@ end
 -- (test40 change, X20 since test41b, X18 since test42)
 local FRSKY_PCT = not OD_LITE
 local function linkFigs(kind)
-  local lq, rssi = srcVal("lq", kind), srcVal("rssi", kind)
+  local lq, rssi = srcVal("lq", kind), linkRssi(kind)
   if kind ~= "sport" or not FRSKY_PCT or type(rssi) ~= "number" then return lq, rssi, rssi end
   local pct = (s.fc == "ArduPilot") and rssi * 2 or rssi
   if pct > 100 then pct = 100 elseif pct < 0 then pct = 0 end
@@ -1756,6 +1820,21 @@ end
 
 -- ArduPilot over CRSF (see SLOW_PT_S): past the first 3 s the link still counts while the radio
 -- does not report link quality 0, up to the wider window
+-- LR / Blitz: a CRSF extra ("rsnr", "tpwr"), a number or nil (mLRS: see linkRssi)
+local pwrMax, pwrMaxAt = nil, -100
+function T.crsfExtra(key)
+  local v = srcVal(key, "crsf")
+  if type(v) ~= "number" or v ~= v then return nil end
+  if noSnr then
+    if key == "rsnr" then return nil end
+    if key == "tpwr" then
+      if pwrMax == nil or v >= pwrMax or now() - pwrMaxAt > 2 then pwrMax, pwrMaxAt = v, now() end
+      return pwrMax
+    end
+  end
+  return v
+end
+
 function T.alive()
   if telemActive() == false then return false end
   -- the 5 s telemetry pause after an answer of the OmniDeck script's mailbox (see crsfPop)

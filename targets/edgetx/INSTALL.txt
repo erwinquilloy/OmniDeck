@@ -1,10 +1,33 @@
-OmniDeck 1.1.0c for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1.0 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
+
+WHAT'S NEW IN 1.1.0i (test build, after 1.0.1)
+- Your params.txt is never replaced by an update any more. The zips now carry params_starter.txt
+  (the short lists, rows off) instead of params.txt; the first time Params page = User finds no
+  params.txt, OmniDeck makes it from params_starter.txt. An update replaces only the starter.
+  Already have a params.txt? Nothing to do: it stays as it is. (Updating from 1.1.0h or older:
+  the old zips' params.txt is still yours to keep - just don't copy an OLD zip over it.)
+- PARAMS page over ELRS / Crossfire with STOCK ArduPilot 4.7 or later, no Stratos firmware:
+  copy APM/scripts/omnideck_params.lua (OmniDeck_ArduPilot_script.zip) to the flight controller's
+  SD card, set SCR_ENABLE = 1 and reboot. The flight controller's messages then show
+  "OmniDeck params: CRSF mailbox NN", and the PARAMS page reads and saves parameters through it
+  (ELRS normal mode; about 0.2 s a parameter on the bench). Needs a flight controller with 2 MB
+  flash (H7 / F7): 1 MB F405 boards can't run it. Stratos doesn't need the script.
+  While disarmed, stock ArduPilot stops its telemetry for 5 s after each parameter request, so
+  the PARAMS page pauses about 1 s every 6 s to let the sensors update (1.1.0o).
+  The script also does, over ELRS / Crossfire:
+  - TOOLS page: Baro/ASPD, Compass N and Reboot (disarmed). Level, Accel and Gyro still need
+    Stratos or mLRS cbridge (ArduPilot can't run them from a script; they say "not in this firmware").
+  - ArduPilot mission download (the mission on the map, checked every 60 s) and the mission
+    editor's Send (disarmed).
+- The screen edges no longer flash red over ELRS with the script (PARAMS page, mission): ArduPilot
+  stops its telemetry for 5 s after each parameter answer while disarmed, which looked like a
+  lost link. The values on the screen may stand still for those seconds; the link is fine.
 
 WHAT'S NEW IN 1.1.0h (test build, after 1.0.1)
 - Home-centred map with tiles: the auto zoom uses the whole map. It zooms out only when the
@@ -309,8 +332,9 @@ WHAT'S NEW IN 0.4.0
   - Armed: view only. Setting "ArduPilot params: edit in flight" = "Gains and trim" lets the PID, Q PID and the
     pitch trim rows (FLIGHT) be changed in flight (one wheel click at a time, with height to spare).
   - A parameter the flight controller doesn't have shows "n/a".
-- params.txt: your own list (Params page = User; see above and the file's own notes).
-  UPDATING: copying the zip replaces your params.txt - keep a copy and put it back after copying.
+- params.txt: your own list (Params page = User; see above and the file's own notes). OmniDeck
+  makes it from params_starter.txt the first time Params page = User finds none; updates replace
+  params_starter.txt only, never params.txt.
 - Sensor check page: a "Params:" line (MAVlite frames sent / received / bad).
 
 WHAT'S NEW IN 0.3.0 (after 0.3b)
@@ -648,9 +672,14 @@ INSTALL
    VOICE: the voices are a separate download (OmniDeck_Voice_EdgeTX.zip). Extract it at the ROOT
    of the SD card too: it adds WIDGETS/OmniDeck/audio/Aria and audio/Guy. Once is enough:
    OmniDeck updates leave that folder alone.
-   Updating an earlier test build: delete any .luac files in WIDGETS/OmniDeck/ first (the radio's
-   compiled copies of the old version). If you installed the build called AvMap, delete WIDGETS/AvMap.
+   UPDATING: after copying, delete every .luac file in WIDGETS/OmniDeck/ and the OmniDeck .luac
+   files in SCRIPTS/TOOLS/ (OmniDeck Setup.luac, OmniDeck Check.luac). They are the radio's
+   compiled copies; it makes new ones from the new files at the next start. If you installed the
+   build called AvMap, delete WIDGETS/AvMap.
 3. Eject the card and restart the radio.
+   "ERROR in create(): ... attempt to index a nil value (upvalue '?')" after an update: the radio
+   kept a compiled copy made while the files were still being copied. Delete the .luac files as
+   in step 2 and restart.
 4. Add a new screen for OmniDeck, with either layout:
    - a ONE-ZONE layout (no top bar, no sliders, no trims), then Setup widgets > pick OmniDeck
      for the zone, or
@@ -658,11 +687,10 @@ INSTALL
 5. Bring OmniDeck to the front: EdgeTX passes touch and keys to a widget only then.
    - One-zone (full screen) layout: long-press the widget and choose "Full screen". Now tap
      the screen or press the scroll wheel's centre button (ENTER) to change pages. Long-press
-     RTN to leave full screen. Video: https://youtu.be/EEuMdyWKpXo
-   - App mode layout: press and hold the widget screen. The EdgeTX button in the
+     RTN to leave full screen.
+   - App mode layout (TX16S MK3): press and hold the widget screen. The EdgeTX button in the
      corner goes away, and a screen tap or the scroll wheel's centre button changes pages.
      To get back to the EdgeTX menus, hold RTN until the EdgeTX button appears again.
-     Video: https://youtu.be/JLlAgr9WBSo
    Not in front, a one-zone screen still shows the full display (a small zone only the
    minimap), and a Page switch (OmniDeck Setup) still turns the pages.
 6. Pages: Main, Map, Messages, the flight summary after a flight, and the pages you switch on
@@ -708,11 +736,14 @@ If an update ever runs out of time it skips the rest of that update's drawing in
 stopping, so a page may very rarely flash incomplete. Please report it if you see that.
 
 
-MAP TILES (experimental on EdgeTX, not tested yet)
-Make tiles with https://martinovem.github.io/High-Resolution-Map-Generator/ (Output Target:
-"b14ckyy ETHOS Mapping Widget", zoom 12 to 17 around your field), then put the "maps" folder at
+MAP TILES
+Make tiles with https://martinovem.github.io/High-Resolution-Map-Generator/ : Output Target
+Widget "OmniDeck", Sub-Target "OmniDeck - EdgeTX", zoom 12 to 17 around your field. Sync to SD
+Card (link the card's root) or extract its ZIP, which starts with IMAGES/, at the card root:
     IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/...
-(note: IMAGES, not bitmaps as on Ethos). Yaapu's tiles in IMAGES/yaapu/maps/ are also found.
+(note: IMAGES, not bitmaps as on Ethos). Tiles from the "b14ckyy ETHOS Mapping Widget" target
+work too: put their "maps" folder at that path.
+Yaapu's tiles in IMAGES/yaapu/maps/ are also found.
 Pick the set in OmniDeck Setup > Map tiles (Auto = the first set found, Off = vector map).
 You do NOT need the ETHOS Mapping Widget itself (it is an Ethos widget); only its tile layout.
 

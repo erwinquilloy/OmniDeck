@@ -580,8 +580,9 @@ local function overlayFor(w, h)
 end
 
 -- the layout both H.draw and H.drawFixed use
-local function hudLayout(w, h)
-  local big, med = h >= 350, h >= 240
+-- compact (main page Layout 2): one font size down on a tall screen, for the narrower HUD
+local function hudLayout(w, h, compact)
+  local big, med = h >= 350 and not compact, h >= 240
   local font = big and FONT_STD or (med and FONT_S or FONT_XS)        -- ladders
   local boxFont = big and FONT_XL or (med and FONT_L or FONT_STD)     -- current speed/altitude
   local hdgFont = big and FONT_L or (med and FONT_STD or FONT_S)      -- current heading
@@ -602,9 +603,13 @@ function H.drawFixed(x, y, w, h)
 end
 
 -- u: { spd=fn(m/s)->display, spdLbl=, alt=fn(m)->display, altLbl= }
-function H.draw(x, y, w, h, s, u)
+-- refW, refH (main page Layout 3): fonts, tape width and heading strip as for a HUD of that
+-- size, drawn in the smaller box
+-- hStrip (LR): the home H on the heading strip, sized to it, not on the row under the heading
+-- box, which on LR's short HUD is the aircraft symbol's height (home ahead covered its dot)
+function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip)
   -- bodies are ~400 px tall on 800x480 and ~270 px on 480x320
-  local big, med, font, boxFont, hdgFont, tapeW, headH, varW = hudLayout(w, h)
+  local big, med, font, boxFont, hdgFont, tapeW, headH, varW = hudLayout(refW or w, refH or h, compact)
   -- Ethos: the telemetry this draws from, checked once (EdgeTX / OpenTX: as it was)
   local roll, pitch, aspd, gspd, alt, vspd, yaw, homeBrg = s.roll, s.pitch, s.aspd, s.gspd, s.alt, s.vspd, s.yaw, s.homeBrg
   if not OD_LITE then
@@ -650,21 +655,29 @@ function H.draw(x, y, w, h, s, u)
     local rel = (homeBrg - yaw + 540) % 360 - 180
     if rel > -175 and rel < 175 then
       rel = math.max(-90, math.min(90, rel))
-      lcd.font(hdgFont)
-      local _, hbh = lcd.getTextSize("000")
-      lcd.font(boxFont)
-      local cw, ch = lcd.getTextSize("H")
-      local bw, bh = cw + 10, ch + 4
+      local cw, ch, bw, bh, by
+      if hStrip then
+        lcd.font(font)                              -- the compass letters' font, in the strip
+        cw, ch = lcd.getTextSize("H")
+        bh = math.max(ch + 2, headH - 2)
+        bw, by = math.max(cw + 8, I(bh * 0.87)), y + 1
+      else
+        lcd.font(hdgFont)
+        local _, hbh = lcd.getTextSize("000")
+        lcd.font(boxFont)
+        cw, ch = lcd.getTextSize("H")
+        bw, bh = cw + 10, ch + 4
+        by = y + headH + hbh + 2 + 4               -- under the heading box, which hangs below the strip
+      end
       local hx = tx + tw / 2 + rel * tw / 180
       hx = math.max(tx + bw / 2, math.min(tx + tw - bw / 2, hx))
-      local by = y + headH + hbh + 2 + 4         -- under the heading box, which hangs below the strip
       lcd.color(C.box)
       lcd.drawFilledRectangle(I(hx - bw / 2), I(by), I(bw), I(bh))
       lcd.color(C.home)
       lcd.drawRectangle(I(hx - bw / 2), I(by), I(bw), I(bh))
       lcd.drawRectangle(I(hx - bw / 2 + 1), I(by + 1), I(bw - 2), I(bh - 2))
       lcd.color(lcd.RGB(255, 255, 255))
-      lcd.drawText(I(hx), I(by + 2), "H", CENTERED)
+      lcd.drawText(I(hx), I(by + (bh - ch) / 2), "H", CENTERED)
     end
   end
 end
