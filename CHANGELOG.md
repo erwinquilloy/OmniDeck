@@ -18,12 +18,16 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 ### Main page layouts (new)
 
-Four main page layouts, set per model in the settings under **Main page layout**:
+Five main page layouts, set per model in the settings under **Main page layout**:
 
 - **Neo**, the new default: a narrower HUD with HOME and FLIGHT TIME under it, a smaller minimap and six larger data blocks with bigger figures, for reading outdoors.
 - **OG**: the main page as it was in 1.0.x.
 - **Blitz**: no minimap; link, speeds and battery as bars, with red marks at the flight's highest current and speeds and lowest cell voltage.
 - **LR**, for long range: the HUD and the top-right panel over eight big blocks: LQ, RSSI, RSNR, TX PWR, HOME (with an arrow to home and the distance flown), BATT, REMAIN and CURRENT (with the flight's highest). RSNR and TX PWR come from the radio's CRSF sensors; on S.Port they read `--`, and RSNR on mLRS too (mLRS doesn't report it).
+- **LRS**, a big horizon with numbers around it: on the HUD the OG speed ladder (AS with GS under it, or GS alone) and boxes for **MSL**, **WS** (wind speed with a direction arrow, ArduPilot only) and **VARIO**; the top-right panel beside it; under the HUD four columns, **RSSI / LQ / TPWR**, **HOME / DIST**, **CURR / EFF**, and **FLIGHT TIME** across the middle two; and the last column with the **GPS position** (LAT, LON) over two bars, the battery and the capacity left. Units are under the labels. No throttle or RPM block.
+- **Battery block shows** (Battery voltage / Average cell) also applies to LRS: the bar's figure is the pack or the average cell, the other as the small line.
+- **Capacity shows (LRS)** (new setting): **mAh** (the default: the mAh left, the percent as the small line) or **%** (the percent, the mAh as the small line). Without a battery capacity the bar shows the mAh used.
+- On EdgeTX the LRS panels come as a pre-drawn picture for 480 x 272 (TX16S MK2, Jumper T15), 480 x 320 (TX15) and 800 x 480 (TX16S MK3); other sizes draw them live.
 - **RSSI** over CRSF is the better of the receiver's two antennas (1RSS, 2RSS), on every layout. Credit: [MomoBrut](https://github.com/MomoBrut).
 
 A model set up before 1.1.0 opens in Neo: pick OG to keep the old look.
@@ -67,6 +71,7 @@ A model set up before 1.1.0 opens in Neo: pick OG to keep the old look.
 - **Ethos:** after a zoom change the whole screen of tiles is loaded and drawn at once, with "ZOOM n" over the map for a second, as in Yaapu.
 - **EdgeTX:** after a zoom change the old zoom stays, stretched, until the new one has loaded; no blinking when the zoom changes again before that, and no several-step jump on the auto zoom-out. Tiles one past each edge load ahead.
 - **Home centred with tiles:** the auto zoom uses the whole map: it zooms out only when the aircraft nears the map's own edge, and back in sooner on the way home.
+- **EdgeTX:** the aircraft arrow on the minimap and the map page has a thicker black border, and the NO FIX / NO POSITION label sits between the two rings (all layouts).
 - **Map view Fixed** (new, as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. North up.
 - **EdgeTX, aircraft centred:** the map slides on between position updates and eases onto each new one, instead of jumping. The main page minimap keeps the map page's tiles, so the map page no longer reloads them each time.
 - **No freeze without a GPS fix:** a GPS with no fix could send positions anywhere on Earth, and zooming in on the map page froze the radio (X18). Lines far off the map are now cut before drawing, and a position counts only with a 3D fix (ArduPilot) or 5 or more satellites (INAV, Betaflight). The map shows **NO GPS** with no GPS, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until the fix, then **WAITING FOR POSITION** (minimap: **NO POSITION**) while a 3D fix has no position yet: white on a black box, a quarter of the map below the centre (clear of the aircraft and home), in a font sized to the screen.
@@ -77,6 +82,8 @@ A model set up before 1.1.0 opens in Neo: pick OG to keep the old look.
 - **PX4 plane:** Position and Hold keep those names, as QGroundControl shows them.
 - **ExpressLRS MAVLink mode** is recognised: PARAMS and TOOLS say at once that they need Link Mode Normal or mLRS, and the sensor check shows "AP/PX4 (ELRS MAVLink mode)".
 - **No false PX4:** stock ArduCopter over ELRS with the OmniDeck script was taken for a PX4 (the STABILIZE mode text, read before the frame type arrived, looked like PX4's) and the PARAMS page showed the PX4 list. OmniDeck now waits for the frame type. PX4 over mLRS without cbridge is no longer called ExpressLRS MAVLink mode. Found and tested by [MomoBrut](https://github.com/MomoBrut).
+- **No wrong mode for a moment:** a mode other than the one shown counts only when two telemetry packets in a row say so (one bad packet never reaches the screen or the voice); a failsafe shows at once.
+- **No false INAV / Betaflight on ArduPilot:** a status text hit by dropped packets can lose its lower case and look like INAV's OSD message; one such text made an ArduPilot flight controller read as INAV or Betaflight for a few seconds, so Manual showed as ACRO and FBWA as ANGLE. An all-caps text now counts only when a second one follows within 20 s (INAV repeats its message every second or so; "INAV:" and "Arming disabled:" texts still count at once). Over mLRS the HEARTBEAT that names the autopilot is believed only with a correct CRC.
 
 ### Keys
 

@@ -14,7 +14,7 @@
 
 ![Main page in flight (Neo layout)](docs/screens/main_neo.png)
 
-**Status:** 1.1.0, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.1: **four main page layouts** (Neo, OG, Blitz, LR), **RPM** in the throttle block, **stock ArduPilot 4.7+ over ExpressLRS / Crossfire** with the [OmniDeck flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) (parameters, TOOLS, mission download and Send, no Stratos needed), Betaflight's **tuning sliders** and INAV's **EZ Tune** on the PARAMS page, spoken ArduPilot warnings and three more voices (voice packs are now a separate download), Yaapu-style map tile zoom, and your `params.txt` is never replaced by an update. Summary in [What's new in 1.1.0](#whats-new-in-110); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios, and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0, a parameter tool that also runs on black-and-white radios (the same lists, sliders, EZ Tune and FC script). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
+**Status:** 1.1.0, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.1: **five main page layouts** (Neo, OG, Blitz, LR, LRS), **RPM** in the throttle block, **stock ArduPilot 4.7+ over ExpressLRS / Crossfire** with the [OmniDeck flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) (parameters, TOOLS, mission download and Send, no Stratos needed), Betaflight's **tuning sliders** and INAV's **EZ Tune** on the PARAMS page, spoken ArduPilot warnings and three more voices (voice packs are now a separate download), Yaapu-style map tile zoom, and your `params.txt` is never replaced by an update. Summary in [What's new in 1.1.0](#whats-new-in-110); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios, and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0, a parameter tool that also runs on black-and-white radios (the same lists, sliders, EZ Tune and FC script). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
 
 **Chat:** questions, ideas and flight reports on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp).
 
@@ -50,7 +50,7 @@
 
 Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md).
 
-- **Four main page layouts** ([Main page layouts](#main-page-layouts)), set per model under **Main page layout**: **Neo**, the new default, with bigger figures for reading in sunlight; **OG**, the main page as it was; **Blitz**, with no minimap and bars for the link, speeds and battery; **LR**, for long range: eight big blocks with the link (LQ, RSSI, SNR, TX power), home and the battery. Your other settings stay as they are; a model that had OG before now opens in Neo until you pick OG.
+- **Five main page layouts** ([Main page layouts](#main-page-layouts)), set per model under **Main page layout**: **Neo**, the new default, with bigger figures for reading in sunlight; **OG**, the main page as it was; **Blitz**, with no minimap and bars for the link, speeds and battery; **LR**, for long range: eight big blocks with the link (LQ, RSSI, SNR, TX power), home and the battery; **LRS**, a big horizon with value boxes, the link and flight figures, the GPS position and battery bars. Your other settings stay as they are; a model that had OG before now opens in Neo until you pick OG.
 - **RPM in the throttle block** ([RPM](#rpm-in-the-throttle-block)): on Neo and OG, **Throttle block shows** = RPM puts ArduPilot's RPM there (RPM1 and RPM2 averaged), with the throttle as the small line. Throttle stays the default.
 - **Stock ArduPilot 4.7+ over ExpressLRS / Crossfire** ([the OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script)): a small Lua script on the flight controller's SD card gives stock ArduPilot what Stratos has over CRSF: the PARAMS page, the TOOLS page's Baro / airspeed zero, Compass and Reboot, the mission download and the mission editor's Send. No Stratos firmware needed. H7 / F7 boards.
 - **Betaflight SLIDERS** on the PARAMS page ([Betaflight settings](#betaflight-settings)): the Configurator's PID and filter sliders. A save makes Betaflight work out the PIDs and filters again, and the other groups are read again. Credit: [MomoBrut](https://github.com/MomoBrut).
@@ -67,6 +67,7 @@ Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md)
 - **PARAMS opens with nothing picked** ([Keys and touch](#keys-and-touch)): ENTER goes on to the next page and RTN back to the page before, as on TOOLS. Turn the wheel to pick a group; RTN steps back one level at a time. The button in the lower right reads **NEXT >** with nothing picked and **< BACK** in a group.
 - **WAITING FOR GPS FIX is easier to read:** white on a black box, a quarter of the map below the centre so the aircraft and home stay in view, in a font sized to the screen. With a 3D fix but no position yet it reads **WAITING FOR POSITION**.
 - **PX4 detection** (tested by [MomoBrut](https://github.com/MomoBrut)): stock ArduCopter over ELRS with the OmniDeck script is no longer taken for PX4 (its STABILIZE mode text looked like PX4's), and PX4 over mLRS without cbridge is no longer called ExpressLRS MAVLink mode.
+- **No wrong mode for a moment:** a mode other than the one shown counts only when two packets in a row say so, and an all-caps status text hit by dropped packets no longer makes an ArduPilot flight controller read as INAV or Betaflight (Manual shown as ACRO, FBWA as ANGLE for a few seconds). Over mLRS the HEARTBEAT that names the autopilot is believed only with a correct CRC.
 - **INAV PARAMS over F.Port:** a start-up read INAV doesn't answer no longer leaves the page empty, and on the X20 family INAV settings load faster over S.Port / F.Port.
 - **INAV over mLRS** (mspX, Tx Ser Port = cbridge) needs **mLRS 1.5.01 or later on the Tx**: on 1.5.00 the radio gets no telemetry at all. See [mLRS versions](#mlrs-versions).
 - **The version** shows at the top of the settings (Ethos) and in the OmniDeck Setup title (EdgeTX).
@@ -472,29 +473,34 @@ The PARAMS page reads and sets PX4 parameters through the mLRS bridge (Tx Ser Po
 
 ### Main page layouts
 
-Setting **Main page layout**, saved per model: **Neo** (the default), **OG**, **Blitz** or **LR**. The top bar, the HUD and the message line are the same in all four.
+Setting **Main page layout**, saved per model: **Neo** (the default), **OG**, **Blitz**, **LR** or **LRS**. The top bar and the message line are the same in all five.
 
 | Neo | OG |
 |---|---|
 | ![Neo layout](docs/screens/main_neo.png) | ![OG layout](docs/screens/main.png) |
 | **Blitz** | **LR** |
 | ![Blitz layout](docs/screens/main_blitz.png) | ![LR layout](docs/screens/main_lr.png) |
+| **LRS** | |
+| ![LRS layout](docs/screens/main_lrs.png) | |
 
 - **Neo** (new in 1.1.0, the default): the HUD a little narrower and shorter, with HOME (and TOT) and FLIGHT TIME in a row under it; a smaller top-right panel and six taller data blocks with bigger figures, for reading outdoors.
 - **OG:** the main page of 1.0.x, unchanged. The callouts below are on OG.
 - **Blitz** (new in 1.1.0): no top-right panel. Four columns: **LINK** (LQ and RSSI as bars), the HUD with **AS** and **GS** as bars under it, **FLIGHT** (flight time, ALT with VS, HOME with TOT, efficiency) and **battery** (average cell or pack voltage, capacity LEFT and CURR as bars, mAh used and the pack voltage). A red line on a bar marks the flight's highest current and speeds, and its lowest cell voltage.
 - **LR** (new in 1.1.0), for long range: the HUD and the top-right panel over eight big blocks. **LQ**, **RSSI**, **RSNR** (the receiver's signal-to-noise) and **TX PWR** (the power the transmitter sends at now), then **HOME** (with an arrow to home and TOT, the distance flown), **BATT** (pack or average cell voltage, as **Battery block shows** picks, the other as the small line), **REMAIN** (mAh left; without a capacity, the mAh used) and **CURRENT** (with the flight's highest). RSNR and TX PWR come from the radio's CRSF sensors (ExpressLRS, Crossfire): on S.Port they read `--`, and RSNR on mLRS too (mLRS doesn't report it). RSSI, on every layout, is the better of the receiver's two antennas (1RSS, 2RSS).
+- **LRS** (new in 1.1.0), a big horizon with numbers around it, for reading at a glance. On the HUD, the OG speed ladder (**AS** with **GS** under it, or **GS** alone without an airspeed sensor) and the altitude tape (**AGL**, the height above home), with value boxes for **MSL** (GPS altitude, under the altitude pointer), **WS** (wind speed with an arrow for the direction, ArduPilot only) and **VARIO** (vertical speed); the top-right panel beside it. Under the HUD four columns: **RSSI**, **LQ** and **TPWR** (the power the transmitter sends at), **HOME** and **DIST** (flown this flight), **CURR** and **EFF**, with **FLIGHT TIME** across the middle two. The last column starts with the **GPS position** (LAT and LON), then two bars: the battery (pack voltage with the average cell under it, or the other way round with **Battery block shows** = Average cell) and the capacity (the mAh left with the percent under it, or with **Capacity shows (LRS)** = % the percent with the mAh under it; without a capacity, the mAh used). Units sit under the labels. There is no throttle or RPM block on LRS. EdgeTX only for the pre-drawn background: 480 x 272, 480 x 320 (TX15) and 800 x 480; on Ethos the panels are drawn live.
 
 | | | |
 |---|---|---|
 | ![Neo on the X18](docs/screens/main_neo_x18.png) | ![Blitz on the X18](docs/screens/main_blitz_x18.png) | ![LR on the X18](docs/screens/main_lr_x18.png) |
 | Neo on the X18 (480 x 320), with the OmniDeck logo panel. | Blitz on the X18. | LR on the X18, with the OmniDeck logo panel. |
+| ![LRS on the X18](docs/screens/main_lrs_x18.png) | | |
+| LRS on the X18. | | |
 
 The EdgeTX look is in [On EdgeTX](#on-edgetx).
 
 ### RPM in the throttle block
 
-Setting **Throttle block shows**: **Throttle** (the default, as before) or **RPM**, for the THR block of Neo and OG. With RPM the block reads **RPM** with the motor speed, the throttle percent as its small line (THR 55%), and keeps the throttle bar.
+Setting **Throttle block shows**: **Throttle** (the default, as before) or **RPM**, for the THR block of Neo and OG (LRS has no throttle block). With RPM the block reads **RPM** with the motor speed, the throttle percent as its small line (THR 55%), and keeps the throttle bar.
 
 ![The throttle block showing RPM](docs/screens/main_rpm.png)
 
@@ -924,19 +930,25 @@ With Betaflight 4.5, 2025.12 or 2026.6 the page reads and changes 71 settings of
 
 The same pages, drawn a little lighter: the main-page minimap has no trail or mission (the Map page has both), the tapes label every other step and the pitch ladder is labelled on one side.
 
-All four [main page layouts](#main-page-layouts) are on EdgeTX too. Neo is the first picture above; OG, Blitz and LR on a TX16S MK2 (480 x 272):
+All five [main page layouts](#main-page-layouts) are on EdgeTX too. Neo is the first picture above; OG, Blitz and LR on a TX16S MK2 (480 x 272):
 
 | | | |
 |---|---|---|
 | ![EdgeTX main, OG](docs/screens/edgetx_main.png) | ![EdgeTX main, Blitz](docs/screens/edgetx_main_blitz.png) | ![EdgeTX main, LR](docs/screens/edgetx_main_lr.png) |
 
-On 800 x 480 (TX16S MK3, TX15): Neo, OG, Blitz and LR.
+LRS on a TX16S MK2 (480 x 272); the same layout fits the TX15's 480 x 320 screen:
+
+![EdgeTX LRS](docs/screens/edgetx_main_lrs.png)
+
+On 800 x 480 (TX16S MK3): Neo, OG, Blitz, LR and LRS.
 
 | Neo | OG |
 |---|---|
 | ![EdgeTX Neo on 800 x 480](docs/screens/edgetx_main_neo_800x480.png) | ![EdgeTX OG on 800 x 480](docs/screens/edgetx_main_800x480.png) |
 | **Blitz** | **LR** |
 | ![EdgeTX Blitz on 800 x 480](docs/screens/edgetx_main_blitz_800x480.png) | ![EdgeTX LR on 800 x 480](docs/screens/edgetx_main_lr_800x480.png) |
+| **LRS** | **LRS with Average cell and %** |
+| ![EdgeTX LRS on 800 x 480](docs/screens/edgetx_main_lrs_800x480.png) | ![EdgeTX LRS, average cell and percent](docs/screens/edgetx_main_lrs_cell_pct.png) |
 
 The PARAMS page and the mission editor work the same on EdgeTX, in full screen. The editor's buttons fit the 480 x 272 screen of the TX16S MK2.
 
@@ -980,11 +992,12 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | Efficiency units | Wh/km · mAh/km · Wh/mi · mAh/mi | Shown in the THR block and the summary. |
 | **Main page** | | |
 | Start page | Main · Map | |
-| Main page layout | Neo · OG · Blitz · LR | Neo by default. See [Main page layouts](#main-page-layouts). |
+| Main page layout | Neo · OG · Blitz · LR · LRS | Neo by default. See [Main page layouts](#main-page-layouts). |
 | Main page top-right panel (Ethos) · Top-right panel (EdgeTX) | Minimap · Home arrow · Radar · OmniDeck logo · Logo file / Stratos logo | See [Top-right panel choices](#top-right-panel-choices). |
 | Logo file (Ethos) | None · PNGs in `logos/` | For the Logo file panel. It fills the panel, proportions kept. |
-| Battery block shows | Battery voltage · Average cell | Average cell: the gauge shows the cell voltage and a small line the pack (BATT 15.8V); otherwise the other way round (AVE CELL 3.95V). The cell count comes from **Battery cells**, or from the voltage. |
+| Battery block shows | Battery voltage · Average cell | On Neo, OG, Blitz, LR and LRS. Average cell: the gauge shows the cell voltage and a small line the pack (BATT 15.8V); otherwise the other way round (AVE CELL 3.95V). The cell count comes from **Battery cells**, or from the voltage. |
 | Throttle block shows | Throttle · RPM | Neo and OG. RPM: ArduPilot's RPM1 / RPM2 (averaged), the throttle as the small line. See [RPM in the throttle block](#rpm-in-the-throttle-block). |
+| Capacity shows (LRS) | mAh (% as note) · % (mAh as note) | LRS only: the capacity bar's figure is the mAh left with the percent under it (the default), or the percent with the mAh under it. Without a battery capacity it shows the mAh used. |
 | **Map** | | |
 | Map orientation | North up · Heading up | A tiled map is always north up. |
 | Map view | Aircraft centred · Home centred · Fixed | Home centred zooms out when the aircraft nears the map's edge, and back in on the way home. Fixed: the map stands still and moves on ahead when the aircraft nears its edge (as in Yaapu), north up. |
