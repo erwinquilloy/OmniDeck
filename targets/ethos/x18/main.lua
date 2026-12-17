@@ -35,9 +35,10 @@ local function configure(w)
   line = form.addLine("Start page")
   form.addChoiceField(line, nil, { { "Main", 1 }, { "Map", 2 } },
     function() return w.startPage end, function(v) w.startPage = v end)
-  -- main page layout (1.1.0): numbers as saved, names as shown; Neo is the default
+  -- main page layout (1.1.0): numbers as saved, names as shown; OG is the default (2026-12-17;
+  -- LR, 4, dropped: a model saved on it shows LRS)
   line = form.addLine("Main page layout")
-  form.addChoiceField(line, nil, { { "Neo", 3 }, { "OG", 1 }, { "Blitz", 2 }, { "LR", 4 }, { "LRS", 5 } },
+  form.addChoiceField(line, nil, { { "OG", 1 }, { "Neo", 3 }, { "Blitz", 2 }, { "LRS", 5 } },
     function() return w.layout end, function(v) w.layout = v end)
   -- the panel at the top right of the main page, above the data blocks (test42)
   -- page switch (user 2026-11-27): a switch turns the pages, also when the widget is not full screen
@@ -183,6 +184,11 @@ local function configure(w)
   line = form.addLine("Capacity shows (LRS)")
   form.addChoiceField(line, nil, { { "mAh (% as note)", 0 }, { "% (mAh as note)", 1 } },
     function() return w.capMode end, function(v) w.capMode = v end)
+  -- LRS REM: the battery kept back, in % of the pack, when working out the flight time left
+  line = form.addLine("REM reserve (LRS)")
+  local fr = form.addNumberField(line, nil, 0, 50, function() return w.remRes end, function(v) w.remRes = v end)
+  pcall(function() fr:step(5) end)
+  pcall(function() fr:suffix("%") end)
   line = form.addLine("Low voltage alarm (V per cell, 0 = off)")
   local fv = form.addNumberField(line, nil, 0, 450, function() return w.lowVolt end, function(v) w.lowVolt = v end)
   pcall(function() fv:decimals(2) end)
@@ -228,12 +234,14 @@ local SETTINGS = {
   { "pageSource", "src" }, { "pageSwMode", "n", 2 },
   -- added for the TOOLS page (1.0.1h), at the end for the same reason
   { "toolsPage", "n", 0 },
-  -- added for the main page layouts (1.1.0), at the end for the same reason: 3 Neo, 1 OG, 2 Blitz
-  { "layout", "n", 3 },
+  -- added for the main page layouts (1.1.0), at the end for the same reason: 1 OG (default), 3 Neo, 2 Blitz, 5 LRS
+  { "layout", "n", 1 },
   -- added for the THR block's RPM choice, at the end for the same reason: 0 throttle, 1 RPM
   { "thrBlock", "n", 0 },
   -- added for the LRS capacity choice, at the end for the same reason: 0 mAh, 1 %
   { "capMode", "n", 0 },
+  -- added for the LRS REM reserve, at the end for the same reason: % of the pack
+  { "remRes", "n", 20 },
 }
 
 local function isSource(v) return type(v) == "userdata" end

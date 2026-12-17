@@ -21,11 +21,11 @@ C.ITEMS = {
   -- main page
   { "startPage", "Start page", { { 1, "Main" }, { 2, "Map" } } },
   -- per model, as every setting here. The numbers stay as saved in the files; the names are
-  -- the ones shown: 3 Neo (default; narrower HUD, smaller minimap, bigger blocks), 1 OG (the
-  -- original), 2 Blitz (no minimap; link, HUD, flight and battery columns, layout2.lua), 4 LR
-  -- (long range: HUD + top-right panel over 8 big link / battery blocks, layout4.lua), 5 LRS (big HUD with
-  -- value boxes, link and flight columns, battery bars, layout5.lua)
-  { "layout", "Main page layout", { { 3, "Neo" }, { 1, "OG" }, { 2, "Blitz" }, { 4, "LR" }, { 5, "LRS" } } },
+  -- the ones shown: 1 OG (the original, default from 2026-12-17), 3 Neo (narrower HUD, smaller
+  -- minimap, bigger blocks), 2 Blitz (no minimap; link, HUD, flight and battery columns,
+  -- layout2.lua), 5 LRS (big HUD with value boxes, link and flight columns, battery bars,
+  -- layout5.lua). 4 was LR (dropped 2026-12-17): a model saved on it shows LRS
+  { "layout", "Main page layout", { { 1, "OG" }, { 3, "Neo" }, { 2, "Blitz" }, { 5, "LRS" } } },
   -- the panel at the top right of the main page, above the data blocks (test42; etx3 had
   -- "panel": 0 minimap, 1 radar, 2 OmniDeck logo, 3 Stratos logo, carried over in C.read)
   { "topPanel", "Top-right panel", { { 0, "Minimap" }, { 1, "Home arrow" }, { 2, "Radar" }, { 3, "OmniDeck logo" },
@@ -69,15 +69,17 @@ C.ITEMS = {
   { "thrBlock", "Throttle block shows", { { 0, "Throttle" }, { 1, "RPM" } } },
   -- LRS: the capacity figure: mAh left with the percent as its note, or the percent with the mAh
   { "capMode", "Capacity shows (LRS)", { { 0, "mAh (% as note)" }, { 1, "% (mAh as note)" } } },
+  -- LRS REM: the battery kept back, in % of the pack, when working out the flight time left
+  { "remRes", "REM reserve (LRS)", { 0, 50, 5, "%", 1 } },
   { "lowVolt", "Low voltage alarm (per cell)", { 0, 450, 5, "V", 100 } },
   { "critVolt", "Critical voltage alarm (per cell)", { 0, 450, 5, "V", 100 } },
   { "lowAlt", "Low altitude alarm (0 = off)", { 0, 3000, 10, "", 1 } },
 }
 
 C.DEFAULTS = { linkMode = 0, voice = "", beep = 1, spdUnit = 0, altUnit = 0, effUnit = 0, orient = 0,
-               zoomMode = 0, zoomSrc = "", tileSet = "*", trail = 1, startPage = 1, layout = 3, pageSwitch = "", pageSwMode = 0, sumAuto = 1, batCap = 0, lowVolt = 0, critVolt = 0,
+               zoomMode = 0, zoomSrc = "", tileSet = "*", trail = 1, startPage = 1, layout = 1, pageSwitch = "", pageSwMode = 0, sumAuto = 1, batCap = 0, lowVolt = 0, critVolt = 0,
                cells = 0, lowAlt = 0, inavWp = 0, panel = -1, topPanel = -1, msgPage = 0, statsPage = 0,
-               checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0, battMain = 0, toolsPage = 0, thrBlock = 0, capMode = 0 }
+               checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0, battMain = 0, toolsPage = 0, thrBlock = 0, capMode = 0, remRes = 20 }
 
 -- EdgeTX: io.read(f, n) / io.write(f, s); standard Lua (simulator): f:read / f:write
 local function fread(f)

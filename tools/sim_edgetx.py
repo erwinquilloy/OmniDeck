@@ -71,7 +71,15 @@ FONT_PX = {0: 15, 0x200: 12, 0x300: 20, 0x400: 28, 0x500: 48, 0x600: 9}
 # 800x480 (TX16S MK3): EdgeTX's 'lrg' font set is 1.375x the 480x272 one (radio/src/fonts/lvgl/
 # make_fonts.sh: STD 22 vs 16, XS 18 vs 13, L 33 vs 24, XL 44 vs 32, XXL 88 vs 64, XXS 12 vs 9)
 if W >= 800: FONT_PX = {0: 21, 0x200: 17, 0x300: 28, 0x400: 39, 0x500: 66, 0x600: 12}
-fonts = {k: ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf' if k != 0x600 else 'C:/Windows/Fonts/arial.ttf', v)
+# OD_RADIOFONTS=1: the radio's own sizes and face (EdgeTX's LVGL fonts are Roboto: std 9/13/16/24/32,
+# lrg 12/18/22/33/44 px), for layout work that must look as on the radio (MK2 / MK3 photos 2026-12-16:
+# the Arial stand-ins above are narrower and shorter, so a fit that passed here failed there)
+RADIOFONTS = bool(os.environ.get('OD_RADIOFONTS'))
+if RADIOFONTS:
+    FONT_PX = ({0: 22, 0x200: 18, 0x300: 33, 0x400: 44, 0x500: 88, 0x600: 12} if W >= 800 else
+               {0: 16, 0x200: 13, 0x300: 24, 0x400: 32, 0x500: 64, 0x600: 9})
+_RB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'otxfonts', 'Roboto-Bold.ttf')
+fonts = {k: ImageFont.truetype(_RB if RADIOFONTS else ('C:/Windows/Fonts/arialbd.ttf' if k != 0x600 else 'C:/Windows/Fonts/arial.ttf'), v)
          for k, v in FONT_PX.items()}
 def font_of(flags): return fonts.get(int(flags or 0) & 0xF00, fonts[0])
 
@@ -92,6 +100,7 @@ colors = {}
 import collections
 DRAWS = collections.Counter()
 TEXTS = []
+TEXTBOX = []   # (text, x1, y1, x2, y2) as drawn (EdgeTX fonts; not filled for OpenTX)
 CUSTOM = 0x8000
 def rgb(r, g=None, b=None):
     if g is None: return int(r)
@@ -123,6 +132,11 @@ if OTX:
         OTX_TEXT = {k: (ImageFont.truetype(f, px), _wt[n]) for k, (f, px, n) in {
             0x600: (_reg, 9, 'TIN'), 0x200: (_reg, 13, 'SML'), 0: (_reg, 16, 'STD'),
             0x300: (_reg, 24, 'MID'), 0x400: (_bold, 32, 'DBL'), 0x500: (_bold, 64, 'XXL')}.items()}
+# OD_FONTLOG=file: every text drawn with its font's digit height and size (EdgeTX / Ethos sizing compare)
+FONTLOG = set() if os.environ.get('OD_FONTLOG') else None
+if FONTLOG is not None:
+    import atexit
+    atexit.register(lambda: open(os.environ['OD_FONTLOG'], 'w', encoding='utf-8').write(''.join('%s\t%d\t%d\n' % e for e in sorted(FONTLOG))))
 def draw_text(x, y, t, flags=0):
     DRAWS['text'] += 1
     TEXTS.append(str(t))
@@ -142,9 +156,12 @@ def draw_text(x, y, t, flags=0):
     w, h = size_text(t, flags)
     if flags & 0x10000: x = x - w / 2          # CENTER
     elif flags & 0x20000: x = x - w            # RIGHT
+    TEXTBOX.append((str(t), x, y, x + w, y + h))
     cv.check('text ' + str(t), x, y, x + w, y + h)
     lh, base = line_m(flags)
     fnt = font_of(flags)
+    if FONTLOG is not None:
+        _b = fnt.getbbox('0'); FONTLOG.add((str(t), _b[3] - _b[1], fnt.size))
     cv.d.text((x, y + lh - base - fnt.getmetrics()[0]), str(t), fill=col(), font=fnt)
 def frect(x, y, w, h, flags=0, opacity=0):
     DRAWS['frect'] += 1
@@ -630,7 +647,7 @@ if OTX_PANELS or ETX_PANELS:
         out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
         img.save(out, optimize=True)
         print('wrote', out, img.size)
-        # Layout 5 LRS: its fixed layer and HUD overlay, as LR's
+        # Layout 5 LRS: its fixed layer and HUD overlay
         cv = Canvas(W, H)
         px, py, pw, ph = UIm.exportL5(wd, W, H)
         img = cv.img.crop((int(px), int(py), int(px + pw), int(py + ph))).convert('RGB')
@@ -639,21 +656,6 @@ if OTX_PANELS or ETX_PANELS:
         print('wrote', out, img.size)
         cv = Canvas(W, H)
         hx, hy, hw, hh = UIm.exportL5Hud(wd, W, H)
-        img = cv.img.crop((int(hx), int(hy), int(hx + hw), int(hy + hh))).convert('RGBA')
-        img.putdata([(0, 0, 0, 0) if p[:3] == (255, 0, 255) else p for p in img.getdata()])
-        out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
-        img.save(out, optimize=True)
-        print('wrote', out, img.size)
-        # Layout 4 LR: its fixed layer (block background, dividers, labels, bar outlines), and
-        # the overlay for its shorter HUD
-        cv = Canvas(W, H)
-        px, py, pw, ph = UIm.exportL4(wd, W, H)
-        img = cv.img.crop((int(px), int(py), int(px + pw), int(py + ph))).convert('RGB')
-        out = os.path.join(pdir, 'l4_%dx%d.png' % (W, H))
-        img.save(out, optimize=True)
-        print('wrote', out, img.size)
-        cv = Canvas(W, H)
-        hx, hy, hw, hh = UIm.exportL4Hud(wd, W, H)
         img = cv.img.crop((int(hx), int(hy), int(hx + hw), int(hy + hh))).convert('RGBA')
         img.putdata([(0, 0, 0, 0) if p[:3] == (255, 0, 255) else p for p in img.getdata()])
         out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
@@ -842,16 +844,66 @@ frame()
 txt = list(TEXTS)
 S = UIm.T.s
 L2SIM = os.environ.get('OD_LAYOUT') == '2'   # Layout 2 has no ALT / AS / GS blocks (the HUD has both)
-L4SIM = os.environ.get('OD_LAYOUT') == '4'   # LR: link / battery blocks, labels in fixed/l4_WxH.png
+L4SIM = False   # LR (layout 4) was dropped 2026-12-17: a model saved on it shows LRS
 L5SIM = os.environ.get('OD_LAYOUT') == '5'   # LRS: HUD boxes, text columns, bars; fixed/l5_WxH.png
 if L5SIM:
-    want = ['VARIO', 'km/h', 'm'] + ([] if NATIVE else ['GS', 'WS', 'MSL']) + (['88', 'dB'] if SPORT else ['96', '%', '-72', 'dBm', '250', 'mW'])
+    want = ['V', 'km/h', 'm'] + ([] if NATIVE else ['GS', 'WS', 'M']) + (['88', 'dB'] if SPORT else ['96', '%', '-72', 'dBm', '250', 'mW'])
     for v in want:
         assert v in txt, ('LRS value', v, txt)
     if os.environ.get('OD_BATTMAIN') == '1': assert '3.95V' in txt and '15.8V pack' in txt, ('LRS average cell', txt)
     else: assert '15.8V' in txt and '3.95V cell' in txt, ('LRS BATT', txt)
     assert any(t[:2] in ('N ', 'S ') and '.' in t for t in txt) and any(t[:2] in ('E ', 'W ') and '.' in t for t in txt), ('LRS GPS', txt)
     assert not any(t in ('THR', 'RPM') for t in txt), ('LRS has no throttle', txt)
+    # TIME (and REM once 30 s are flown with a pack size) as minutes:seconds
+    import re as _re
+    assert any(_re.fullmatch(r'\d{2,3}:\d\d', t) for t in txt), ('LRS TIME mm:ss', txt)
+    _get = L.execute('''return function(f, name) for i = 1, 200 do local n, v = debug.getupvalue(f, i)
+        if n == nil then return nil end if n == name then return v end end end''')
+    L5m = _get(UIm.exportL5, 'layout5')()
+    # REM arithmetic (worked example: 5000 mAh, 20 %, 600 s flown, 1500 mAh, 12 km, 3 km home = 850 s)
+    _f = L.eval('function(t) return t end')
+    def _rem(s, f, ft, res=20, now=None):
+        return L5m.remaining(L.table_from(s), L.table_from(f), ft, res, now)
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500, 'homeDist': 3000}, {'used': 1500, 'dist': 12000}, 600) - 850) < 1e-6
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500}, {'used': 1500, 'dist': 12000}, 600) - 1000) < 1e-6   # no GPS home
+    assert _rem({'armed': True, 'cap': 5000, 'mah': 1500}, {'used': 1500}, 20) is None                              # under 30 s
+    assert _rem({'armed': False, 'cap': 5000, 'mah': 1500}, {'used': 1500}, 600) is None                            # disarmed
+    assert _rem({'armed': True, 'mah': 1500}, {'used': 1500}, 600) is None                                          # no pack size
+    assert _rem({'armed': True, 'cap': 5000, 'mah': 1500, 'link': 'S.Port', 'fc': 'INAV'}, {'used': 1500}, 600) is None        # INAV / BF S.Port: held
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500, 'link': 'S.Port', 'fc': 'ArduPilot'}, {'used': 1500}, 600) - 1000) < 1e-6   # ArduPilot S.Port
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500, 'link': 'CRSF', 'fc': 'INAV'}, {'used': 1500}, 600) - 1000) < 1e-6        # INAV CRSF
+    assert _rem({'armed': True, 'cap': 5000, 'mah': 4500}, {'used': 1500}, 600) == 0                                # past the reserve
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500, 'homeDist': 3000}, {'used': 1500, 'dist': 50}, 600) - 1000) < 1e-6  # < 100 m flown
+    # ArduPilot: 2 min armed on the ground before flying: the burn over the 12 min armed (1500 / 720)
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500}, {'used': 1500, 'startT': 0}, 600, 20, 720) - 1200) < 1e-6
+    print('LRS REM arithmetic OK')
+    # what REM shows now (cell 8: the text ending at its right edge)
+    del TEXTBOX[:]; frame()
+    _g0 = L5m.geo(W, H)
+    _r = [b[0] for b in TEXTBOX if abs(b[3] - _g0.cell[8].right) < 1 and _g0.cell[8].cy - 30 < b[2] < _g0.cell[8].cy + 30]
+    print('LRS REM shown: %s (fc %s, cap %s, mah %s, armed %s, flight %s s, home %s m)' % (_r[-1] if _r else None, UIm.T.s.fc, UIm.T.s.cap, UIm.T.s.mah, UIm.T.s.armed, UIm.FS.timer(L.eval('os.clock')()), UIm.T.s.homeDist))
+    # past 99 minutes: TIME 123:45 and REM 104:10 step down a size, inside their cells, clear of the labels
+    _s = UIm.T.s
+    if _s.cap and _s.mah and _s.armed:
+        _real_t, _real_live = UIm.FS.timer, UIm.FS.live
+        _left = _s.cap * 0.8 - _s.mah
+        UIm.FS.timer = L.eval('function(now) return 7425, true end')
+        UIm.FS.live = L.eval('function() return { used = %r, dist = 0 } end' % (_left / 6250 * 7425))
+        del TEXTBOX[:]; frame()
+        cv.img.save(os.path.join(OUT, 'etx_main_lrs_longtime_%dx%d.png' % (W, H)))
+        UIm.FS.timer, UIm.FS.live = _real_t, _real_live
+        _g = L5m.geo(W, H)
+        for _i, _want in ((9, '123:45'), (8, '104:10')):
+            _c = _g.cell[_i]
+            _b = [b for b in TEXTBOX if b[0] == _want]
+            assert _b, ('LRS long time drawn', _want, [b[0] for b in TEXTBOX if ':' in b[0]])
+            _t, x1, y1, x2, y2 = _b[-1]
+            assert x2 <= _c.right + 0.5 and x1 >= _c.right - _c.maxW - 0.5, ('LRS long time fit', _want, x1, x2, _c.right, _c.maxW)
+            # the digits (about half of EdgeTX's line box, centred in it) inside the panel rows
+            _dh = (y2 - y1) * 0.52
+            assert (y1 + y2) / 2 - _dh / 2 >= _g.ty and (y1 + y2) / 2 + _dh / 2 <= _g.bottom, ('LRS long time rows', _want, y1, y2)
+        print('LRS times past 99 min fit (%s)' % W)
+
     if os.environ.get('OD_CAPMODE') == '1':
         if not NATIVE: assert any(t.endswith('%') and t[:-1].isdigit() for t in txt) and any(t.endswith(' mAh') for t in txt), ('LRS CAP %', txt)
     elif not NATIVE: assert any(t.startswith('mAh  ') for t in txt) and '12.0' in txt, ('LRS CAP / CURR', txt)
