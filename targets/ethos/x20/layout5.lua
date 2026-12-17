@@ -193,10 +193,22 @@ local function geometry(W, H)
   local room = g.bright - valW - lblW - 6 - g.bx
   local d = math.min(gpsH - 2 - 2 * m, room - m)   -- inside the 1 px border and the line
   g.lx = g.bx
+  g.house = nil
   if d >= 12 then
-    g.home = { cx = g.bx + d / 2, cy = g.py + gpsH / 2, r = d / 2 }
+    -- a house icon left of the arrow, 0.6 of the arrow's size: the arrow keeps its size and moves right,
+    -- the house takes its width from the space beside LAT / LON (at least 4 px / 8 px left each side);
+    -- too little room: no house
+    local gap, minG = H >= 400 and 5 or 3, H >= 400 and 8 or 4
+    local numL = g.bright - valW
+    local hs = math.min(I(d * 0.6), I(numL - (g.bx + d) - lblW - gap - 2 * minG))
+    local ax = g.bx
+    if hs >= 8 then
+      g.house = { x = g.bx, y = I(g.py + gpsH / 2 - hs / 2), s = hs, w = H >= 400 and 2 or 1 }
+      ax = g.bx + hs + gap
+    end
+    g.home = { cx = ax + d / 2, cy = g.py + gpsH / 2, r = d / 2 }
     -- LAT / LON centred between the arrow's circle and the widest position, the same gap each side
-    local arrowR, numL = g.bx + d, g.bright - valW
+    local arrowR = ax + d
     g.lx = I(arrowR + (numL - arrowR - lblW) / 2)
   end
   local top = g.gpsLine + 3
@@ -350,6 +362,26 @@ end
 
 -- the home arrow: where home is against the nose (straight up: home ahead). Two triangles, a few
 -- sines per frame; not drawn without a home bearing and a heading
+-- the house left of the home arrow: roof, walls and door in white lines (2 px on the large screens)
+local function houseIcon(h)
+  local x0, y0, s = h.x, h.y, h.s
+  local x1, y1 = x0 + s - 1, y0 + s - 1
+  local roof, wl, wr = I(s * 0.45), x0 + I(s * 0.15), x1 - I(s * 0.15)
+  local dw, dh = math.max(2, I(s * 0.22)), I(s * 0.38)
+  local dx = I(x0 + s / 2 - dw / 2)
+  lcd.color(TXT)
+  for k = 0, h.w - 1 do
+    lcd.drawLine(x0, y0 + roof + k, I(x0 + s / 2), y0 + k)
+    lcd.drawLine(I(x0 + s / 2), y0 + k, x1, y0 + roof + k)
+    lcd.drawLine(wl + k, y0 + roof, wl + k, y1)
+    lcd.drawLine(wr - k, y0 + roof, wr - k, y1)
+    lcd.drawLine(wl, y1 - k, wr, y1 - k)
+    lcd.drawLine(dx + k, y1 - dh, dx + k, y1)
+    lcd.drawLine(dx + dw - k, y1 - dh, dx + dw - k, y1)
+    lcd.drawLine(dx, y1 - dh + k, dx + dw, y1 - dh + k)
+  end
+end
+
 local function homeArrow(h, ang)
   local a = math.rad(ang)
   local sn, cs, r = math.sin(a), math.cos(a), h.r
@@ -540,6 +572,7 @@ local function live(g, s, u)
   if lo ~= gps.lon then gps.lon = lo gps.lonT = lo and string.format("%s %.6f", lo < 0 and "W" or "E", math.abs(lo)) or "--" end
   lcd.drawText(g.bright, g.gps.y1, gps.latT, RIGHT)
   lcd.drawText(g.bright, g.gps.y2, gps.lonT, RIGHT)
+  if g.house then houseIcon(g.house) end
   if g.home and s.homeBrg and s.yaw then homeArrow(g.home, (s.homeBrg - s.yaw) % 360) end
 end
 
