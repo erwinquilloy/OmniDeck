@@ -18,19 +18,28 @@ Changes since 1.0.1. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 ### Main page layouts (new)
 
-Five main page layouts, set per model in the settings under **Main page layout**:
+Four main page layouts, set per model in the settings under **Main page layout**:
 
-- **Neo**, the new default: a narrower HUD with HOME and FLIGHT TIME under it, a smaller minimap and six larger data blocks with bigger figures, for reading outdoors.
-- **OG**: the main page as it was in 1.0.x.
+- **OG**, the default: the main page as it was in 1.0.x.
+- **Neo**: a narrower HUD with HOME and FLIGHT TIME under it, a smaller minimap and six larger data blocks with bigger figures, for reading outdoors.
 - **Blitz**: no minimap; link, speeds and battery as bars, with red marks at the flight's highest current and speeds and lowest cell voltage.
-- **LR**, for long range: the HUD and the top-right panel over eight big blocks: LQ, RSSI, RSNR, TX PWR, HOME (with an arrow to home and the distance flown), BATT, REMAIN and CURRENT (with the flight's highest). RSNR and TX PWR come from the radio's CRSF sensors; on S.Port they read `--`, and RSNR on mLRS too (mLRS doesn't report it).
-- **LRS**, a big horizon with numbers around it: on the HUD the OG speed ladder (AS with GS under it, or GS alone) and boxes for **MSL**, **WS** (wind speed with a direction arrow, ArduPilot only) and **VARIO**; the top-right panel beside it; under the HUD four columns, **RSSI / LQ / TPWR**, **HOME / DIST**, **CURR / EFF**, and **FLIGHT TIME** across the middle two; and the last column with the **GPS position** (LAT, LON) over two bars, the battery and the capacity left. Units are under the labels. No throttle or RPM block.
+- **LRS**, a big horizon with numbers around it: on the HUD the OG speed ladder, with **GS** and **WS** (wind speed with a direction arrow, ArduPilot only) under the speed pointer, **M** (MSL) under the altitude pointer and **V** (vertical speed) at the bottom; the top-right panel beside it; under the HUD three columns, **RSSI / LQ / PWR**, **HOME / DIST / REM** and **CURR / EFF / TIME**; and a last panel with the **GPS position** and two bars, the battery and the capacity. Times past 99 minutes show as `123:45`, a size smaller. The readings are the same size on Ethos and EdgeTX for the same screen size.
+- **REM** (LRS): the flight time left before you must turn home to land with the reserve still in the pack. It uses the mAh burned per second since arming and, with a GPS home, takes off the time to fly home at the flight's average ground speed. `--:--` until armed, 30 s of flight time, a battery capacity and the mAh used are known (and always on INAV / Betaflight over S.Port / F.Port, where the fuel reading may be a percent). Amber under 2 minutes, red at 0.
+- **REM reserve (LRS)** (new setting): the part of the pack kept back, 0 to 50 % (20 % by default).
 - **Battery block shows** (Battery voltage / Average cell) also applies to LRS: the bar's figure is the pack or the average cell, the other as the small line.
 - **Capacity shows (LRS)** (new setting): **mAh** (the default: the mAh left, the percent as the small line) or **%** (the percent, the mAh as the small line). Without a battery capacity the bar shows the mAh used.
 - On EdgeTX the LRS panels come as a pre-drawn picture for 480 x 272 (TX16S MK2, Jumper T15), 480 x 320 (TX15) and 800 x 480 (TX16S MK3); other sizes draw them live.
 - **RSSI** over CRSF is the better of the receiver's two antennas (1RSS, 2RSS), on every layout. Credit: [MomoBrut](https://github.com/MomoBrut).
 
-A model set up before 1.1.0 opens in Neo: pick OG to keep the old look.
+Your settings stay as they are, and a new model starts on OG.
+
+### Updating (reminder)
+
+After copying the new files, **delete every `.luac` file**: Ethos in `scripts/omnideck/`, `x18/` and `x20/`; EdgeTX in `WIDGETS/OmniDeck/` and its folders plus `OmniDeck Setup.luac` and `OmniDeck Check.luac` in `SCRIPTS/TOOLS/`; then restart the radio. The steps are in the README under [Updating](README.md#updating).
+
+### Map tiles (changed)
+
+The [High Resolution Map Generator](https://martinovem.github.io/High-Resolution-Map-Generator/) has **OmniDeck** as an output target (sub-target **OmniDeck - ETHOS** or **OmniDeck - EdgeTX**): the tiles go to the right folder for your radio by themselves. Tiles made before stay valid. See [Map tiles](README.md#map-tiles).
 
 ### RPM in the throttle block (new)
 

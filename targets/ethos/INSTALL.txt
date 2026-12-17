@@ -6,6 +6,29 @@ Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+WHAT'S NEW IN 1.1.0 (final build, after 1.1.0i)
+- Main page layouts: OG (the default, as in 1.0.x), Neo, Blitz and LRS. The LR layout of the test
+  builds is gone: a model set to it shows LRS. Your other settings stay as they are.
+- LRS: GS and WS under the speed pointer, M (MSL) under the altitude pointer, V (vertical speed)
+  at the bottom; RSSI / LQ / PWR, HOME / DIST / REM and CURR / EFF / TIME under the HUD; GPS
+  position and two battery bars. Times past 99 minutes show as 123:45. The figures are the same
+  size on Ethos and EdgeTX for the same screen size.
+- REM (LRS): flight time left before you must turn home, with a reserve (setting "REM reserve
+  (LRS)", 20 % of the pack). "--:--" until armed, 30 s flown, and a battery capacity are known;
+  always "--:--" on INAV / Betaflight over S.Port / F.Port.
+- Map tiles: the High Resolution Map Generator now has OmniDeck as an output target (see MAP
+  TILES below).
+
+UPDATING (do this every time):
+1. Copy the scripts folder from the zip to the root of the card, over the old files.
+2. DELETE every .luac file in scripts/omnideck/ and in its x18/ and x20/ folders (for example
+   scripts/omnideck/main.luac). They are the radio's compiled copies. Do it after the copy has
+   finished. (Ethos Suite: install the newer Suite zip, then delete them.)
+3. Eject the card and restart the radio.
+   A Lua error right after an update (such as "attempt to index a nil value") means a .luac was
+   left behind: delete them again and restart.
+   Coming from a 1.1.0 test build with the LR layout: delete x18/layout4.lua and x20/layout4.lua.
+
 WHAT'S NEW IN 1.1.0i (test build, after 1.0.1)
 - Your params.txt is never replaced by an update any more. The zips now carry params_starter.txt
   (the short lists, rows off) instead of params.txt; the first time Params page = User finds no
