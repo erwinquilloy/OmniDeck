@@ -162,6 +162,22 @@ local function geometry(W, H)
   local gpsH = R(g.ph * 0.27)
   g.gps = { y1 = I(g.py + gpsH * 0.30 - gh / 2), y2 = I(g.py + gpsH * 0.72 - gh / 2), lblDy = I((gh - uh) / 2) }
   g.gpsLine = g.py + gpsH
+  -- the home arrow, left of LAT / LON: as large as the cell allows. It turns, so it is sized to the
+  -- largest circle that fits between the panel's top, the line under the position and the labels'
+  -- space, with the same margin all round; LAT / LON sit centred between it and the numbers. Too little
+  -- room: no arrow, and LAT / LON stay at the panel's padding. Fonts, borders and the numbers don't move.
+  local m = H >= 400 and 5 or 3   -- clear of the panel's border and the line, at any heading
+  local valW = math.max((textSize(gf, "S 00.000000")), (textSize(gf, "W 000.000000")))   -- the wider of the two
+  local lblW = (textSize(g.fUnit, "LAT"))
+  local room = g.bright - valW - lblW - 6 - g.bx
+  local d = math.min(gpsH - 2 - 2 * m, room - m)   -- inside the 1 px border and the line
+  g.lx = g.bx
+  if d >= 12 then
+    g.home = { cx = g.bx + d / 2, cy = g.py + gpsH / 2, r = d / 2 }
+    -- LAT / LON centred between the arrow's circle and the widest position, the same gap each side
+    local arrowR, numL = g.bx + d, g.bright - valW
+    g.lx = I(arrowR + (numL - arrowR - lblW) / 2)
+  end
   local top = g.gpsLine + 3
   local brow = (g.bottom - top - 2) / 2
   g.bh = math.min(R(H * 0.085), I(brow) - 6)
@@ -228,9 +244,8 @@ local function drawFixed(W, H)
   lcd.font(g.fLbl)
   lcd.color(LABEL)
   for i = 1, 9 do lcd.drawText(g.cell[i].x, g.cell[i].lblY, LABELS[i]) end
-  lcd.font(g.fUnit)
-  lcd.drawText(g.bx, g.gps.y1 + g.gps.lblDy, "LAT")
-  lcd.drawText(g.bx, g.gps.y2 + g.gps.lblDy, "LON")
+  -- LAT / LON are drawn live with the numbers (L.draw), not in this picture: both measured with the
+  -- radio's own font, so the gap between them holds on every radio
   lcd.color(EDGE)
   lcd.drawFilledRectangle(g.x4 + 3, g.gpsLine, W - g.x4 - 6, 1)
   for i = 1, 2 do
@@ -322,20 +337,34 @@ local function windArrow(cx, cy, size, ang)
   lcd.drawFilledTriangle(ax, ay, qx, qy, wx, wy)
 end
 
+-- the home arrow: where home is against the nose (straight up: home ahead). Two triangles, a few
+-- sines per frame; not drawn without a home bearing and a heading
+local function homeArrow(h, ang)
+  local a = math.rad(ang)
+  local sn, cs, r = math.sin(a), math.cos(a), h.r
+  local function pt(x, y) return I(h.cx + (x * cs - y * sn) * r), I(h.cy + (x * sn + y * cs) * r) end
+  local tx, ty = pt(0, -1)
+  local rx, ry = pt(0.68, 0.73)
+  local nx, ny = pt(0, 0.31)
+  local lx, ly = pt(-0.68, 0.73)
+  lcd.color(BLUE)
+  lcd.drawFilledTriangle(tx, ty, rx, ry, nx, ny)
+  lcd.drawFilledTriangle(tx, ty, nx, ny, lx, ly)
+end
+
 -- the boxes on the HUD; one without its value is not shown. GS only with an airspeed sensor (without
--- one the speed pointer is the groundspeed); WS then moves up into its place
+-- one the speed pointer is the groundspeed). WS always sits in the bottom slot, on the AHI's lower
+-- border level with VARIO, so its place does not change with the GS box
 local function hudTags(g, s, u)
-  local slot = 1
   local c, v = tags[4], s.aspd and s.gspd and R(u.spd(s.gspd))
   if v then
     if v ~= c.raw then c.raw = v c.v = string.format("%d", v) end
     tag(g, 1, g.slot[1], g.tagW, "GS", c.v, GREEN)
-    slot = 2
   end
   c, v = tags[1], s.windSpd and R(u.spd(s.windSpd))
   if v then
     if v ~= c.raw then c.raw = v c.v = string.format("%d", v) end
-    local y = g.slot[slot]
+    local y = g.slot[2]
     tag(g, 1, y, g.tagW, "WS", c.v, BLUE)
     if s.windDir then
       windArrow(1 + g.arrowDX, y + I(g.tagH / 2), g.arrow, (s.windDir + 180 - (s.yaw or 0)) % 360)
@@ -493,6 +522,10 @@ local function live(g, s, u)
   end
   barRow(g, 2, left, b.val, b.sub, left and fillCol(left))
   -- position, in degrees; the text is made only when a value changes
+  lcd.font(g.fUnit)
+  lcd.color(LABEL)
+  lcd.drawText(g.lx, g.gps.y1 + g.gps.lblDy, "LAT")
+  lcd.drawText(g.lx, g.gps.y2 + g.gps.lblDy, "LON")
   lcd.font(g.fGps)
   lcd.color(TXT)
   local la, lo = s.lat, s.lon
@@ -500,6 +533,7 @@ local function live(g, s, u)
   if lo ~= gps.lon then gps.lon = lo gps.lonT = lo and string.format("%s %.6f", lo < 0 and "W" or "E", math.abs(lo)) or "--" end
   lcd.drawText(g.bright, g.gps.y1, gps.latT, RIGHT)
   lcd.drawText(g.bright, g.gps.y2, gps.lonT, RIGHT)
+  if g.home and s.homeBrg and s.yaw then homeArrow(g.home, (s.homeBrg - s.yaw) % 360) end
 end
 
 function L.draw(w, W, H, s, u)
