@@ -227,7 +227,7 @@ H.outlined = outlined
 -- vertical tape: value in display units, step between labels, pixels per unit.
 -- It has no background, so the horizon shows through.
 local TL_T, TL_W, TL_H, TL_Y = {}, {}, {}, {}   -- EdgeTX: a tape's numbers, reused every update
-local function vtape(x, y, w, h, value, step, ppu, leftSide, font, boxFont, label, valCol)
+local function vtape(x, y, w, h, value, step, ppu, leftSide, font, boxFont, label, valCol, tight)
   -- the unit's font (one size above the ladder, see the label below) sets the strip kept clear
   lcd.font((font == FONT_STD and FONT_L) or (font == FONT_S and FONT_STD) or (font == FONT_XS and FONT_S) or font)
   local _, lh = lcd.getTextSize("A")
@@ -307,7 +307,8 @@ local function vtape(x, y, w, h, value, step, ppu, leftSide, font, boxFont, labe
   local text = string.format("%d", math.floor(value + 0.5))
   lcd.font(boxFont)
   local tw, bth = lcd.getTextSize(text)
-  local bh = bth + 6
+  -- tight (LRS): the box round the digits (about half of EdgeTX's line box), not the whole line
+  local bh = tight and (math.floor(bth * 0.55) + 10) or (bth + 6)
   local bw = math.max(w - bh / 2 - 2, tw + 10)
   local bx = leftSide and x + 1 or x + w - bw - 1
   readout(bx, cy - bh / 2, bw, bh, text, leftSide, boxFont, valCol)
@@ -607,9 +608,15 @@ end
 -- size, drawn in the smaller box
 -- hStrip (LR): the home H on the heading strip, sized to it, not on the row under the heading
 -- box, which on LR's short HUD is the aircraft symbol's height (home ahead covered its dot)
-function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip)
+-- noGS (LRS): no GS box under the airspeed; the layout draws its own boxes under the pointers
+-- boxF (LRS): the pointers' font (the layout's readings' font), in boxes sized to the digits
+-- hdgF (LRS): the heading box's font (the layout's VARIO box font)
+function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip, noGS, boxF, hdgF)
   -- bodies are ~400 px tall on 800x480 and ~270 px on 480x320
   local big, med, font, boxFont, hdgFont, tapeW, headH, varW = hudLayout(refW or w, refH or h, compact)
+  local tight = boxF ~= nil
+  boxFont = boxF or boxFont
+  hdgFont = hdgF or hdgFont
   -- Ethos: the telemetry this draws from, checked once (EdgeTX / OpenTX: as it was)
   local roll, pitch, aspd, gspd, alt, vspd, yaw, homeBrg = s.roll, s.pitch, s.aspd, s.gspd, s.alt, s.vspd, s.yaw, s.homeBrg
   if not OD_LITE then
@@ -624,14 +631,14 @@ function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip)
   local spd = aspd or gspd
   if spd then
     local bx, by, bw = vtape(x, y + headH + 16, tapeW, h - headH - 22, u.spd(spd), u.spdStep, u.spdPpu(h), true, font, boxFont,
-      u.spdLbl, (not aspd) and C.gs or nil)
-    if aspd and gspd then
+      u.spdLbl, (not aspd) and C.gs or nil, tight)
+    if aspd and gspd and not noGS then
       subReadout(bx, by + 3, bw, string.format("%d", R(u.spd(gspd))), hdgFont)
     end
   end
   if alt then
     local ax, ay, aw, ah = vtape(x + w - tapeW - varW, y + headH + 16, tapeW, h - headH - 22, u.alt(alt), u.altStep, u.altPpu(h), false, font, boxFont,
-      u.altLbl)
+      u.altLbl, nil, tight)
     if u.alarmA then   -- below the low altitude alarm: red frame round the altitude box
       lcd.color(C.bad)
       lcd.drawRectangle(I(ax - 2), I(ay - ah - 2), I(aw + 4), I(ah + 4))

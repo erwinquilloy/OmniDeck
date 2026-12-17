@@ -35,9 +35,10 @@ os.makedirs(OUT, exist_ok=True)
 from simtelem import prep_number, latlng, dist_brg, project, packets, text_chunks, R
 
 # ------------------------------------------------------------------ Ethos stubs
-FONT_PX = {'FONT_XXS': 10, 'FONT_XS': 12, 'FONT_S': 15, 'FONT_STD': 18, 'FONT_L': 24, 'FONT_XL': 32}
+# FONT_XXL (last, so the others keep their ids): an estimate, one step past XL as the others go
+FONT_PX = {'FONT_XXS': 10, 'FONT_XS': 12, 'FONT_S': 15, 'FONT_STD': 18, 'FONT_L': 24, 'FONT_XL': 32, 'FONT_XXL': 44}
 if W <= 480:
-    FONT_PX = {'FONT_XXS': 9, 'FONT_XS': 11, 'FONT_S': 13, 'FONT_STD': 15, 'FONT_L': 20, 'FONT_XL': 28}
+    FONT_PX = {'FONT_XXS': 9, 'FONT_XS': 11, 'FONT_S': 13, 'FONT_STD': 15, 'FONT_L': 20, 'FONT_XL': 28, 'FONT_XXL': 38}
 fonts = {k: ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf' if k != 'FONT_XXS' else 'C:/Windows/Fonts/arial.ttf', v)
          for k, v in FONT_PX.items()}
 
@@ -92,13 +93,22 @@ def text_size(t):
     return b[2] - b[0], cv.font.size + 2
 drawn = []        # (text or 'rect', colour, x), cleared by the checks that read it
 texts_xy = []     # (text, x, y) of every text drawn, cleared by the checks that read it
+texts_box = []    # (text, x1, y1, x2, y2) after alignment, cleared by the checks that read it
+# OD_FONTLOG=file: every text drawn with its font's digit height and size (EdgeTX / Ethos sizing compare)
+FONTLOG = set() if os.environ.get('OD_FONTLOG') else None
+if FONTLOG is not None:
+    import atexit
+    atexit.register(lambda: open(os.environ['OD_FONTLOG'], 'w', encoding='utf-8').write(''.join('%s\t%d\t%d\n' % e for e in sorted(FONTLOG))))
 def draw_text(x, y, t, flags=0):
     t = str(t); tw, _ = text_size(t)
+    if FONTLOG is not None:
+        _b = cv.font.getbbox('0'); FONTLOG.add((t, _b[3] - _b[1], cv.font.size))
     drawn.append((t, cv.col, x))
     texts_xy.append((t, x, y))
     flags = int(flags or 0)
     if flags == 1: x = x - tw / 2
     elif flags == 2: x = x - tw
+    texts_box.append((t, x, y, x + tw, y + cv.font.size + 2))
     col, font = cv.col, cv.font
     cv._clipped(lambda d: d.text((x, y), t, fill=col + (255,), font=font))
 fills = []        # (colour, x, width) of filled rectangles
@@ -694,7 +704,7 @@ if os.environ.get('OD_PANEL'): widget.topPanel = int(os.environ['OD_PANEL'])
 if os.environ.get('OD_LOGO'): widget.logoFile = os.environ['OD_LOGO']   # e.g. stratos_title.png
 # OD_LAYOUT=n: the main page layout (1.1.0: 3 Neo, the default; 1 OG; 2 Blitz)
 if os.environ.get('OD_LAYOUT'): widget.layout = int(os.environ['OD_LAYOUT'])
-LAYOUT = int(os.environ.get('OD_LAYOUT', '3'))   # what the widget shows (create(): Neo)
+LAYOUT = int(os.environ.get('OD_LAYOUT', '1'))   # what the widget shows (create(): OG, from 2026-12-17)
 LR2 = LAYOUT == 5  # LR2: HUD value boxes, two text columns, colour bars
 LR = LAYOUT in (4, 5)   # LR: its own blocks (LQ RSSI RSNR TX PWR / HOME BATT REMAIN CURRENT), OG's HUD + panel
 
@@ -782,6 +792,23 @@ if TILES:
         wpx = [merc_px(a, b, z) for a, b in WPS]
         for tx in range(int(xa // 100), int(xb // 100) + 1):
             for ty in range(int(ya // 100), int(yb // 100) + 1):
+                if os.environ.get('OD_TILESRC'):
+                    # OD_TILESRC=<Mission Planner GoogleHybridMap cache>: real imagery for docs shots
+                    # (cache is z/row/column, 256 px); a gap is cut from a lower zoom. No tile: skipped
+                    img = None
+                    for up in range(0, 5):
+                        f = os.path.join(os.environ['OD_TILESRC'], str(z - up), str(ty >> up), '%d.jpg' % (tx >> up))
+                        if os.path.exists(f):
+                            side = 256 / (1 << up)
+                            left, top = (tx % (1 << up)) * side, (ty % (1 << up)) * side
+                            img = Image.open(f).convert('RGB').crop((int(left), int(top), int(left + side), int(top + side))).resize((100, 100), Image.LANCZOS)
+                            break
+                    if img is None: continue
+                    path = os.path.join(SD, 'bitmaps', 'ethosmaps', 'maps', 'GOOGLE', 'Satellite', str(z), str(tx))
+                    os.makedirs(path, exist_ok=True)
+                    img.save(os.path.join(path, '%d.jpg' % ty), quality=88)
+                    n += 1
+                    continue
                 rnd = random.Random(z * 1000003 + tx * 7919 + ty)
                 img = Image.new('RGB', (100, 100), (60 + rnd.randint(0, 25), 85 + rnd.randint(0, 25), 50 + rnd.randint(0, 20)))
                 d = ImageDraw.Draw(img)
@@ -1427,8 +1454,47 @@ def dist_txt(m): return '%dm' % int(m + 0.5) if m < 999.5 else '%.2fkm' % (m / 1
 assert dist_txt(999.4) == '999m' and dist_txt(999.6) == '1.00km' and dist_txt(3293.79) == '3.29km'
 NOTES = H >= 320            # the small notes are left out only on the narrowest screens
 assert 'HOME' in txt and (LR2 or not NOTES or 'TOT ' + dist_txt(f.dist) in txt), 'total distance in the home block %s' % txt
-assert not LR2 or ('DIST' in txt and 'FLIGHT TIME' in txt and (NATIVE or ('WS' in txt and 'MSL' in txt)) and 'VARIO' in txt), ('LR2 blocks', txt)
+assert not LR2 or ('DIST' in txt and 'TIME' in txt and 'REM' in txt and (NATIVE or ('WS' in txt and 'M' in txt)) and 'V' in txt), ('LRS blocks', txt)
 assert 'TOTAL DIST' not in txt, 'TOTAL DIST block gave its place to FLIGHT TIME %s' % txt
+if LR2:
+    # LRS: TIME as minutes:seconds, the REM arithmetic (as tools/sim_edgetx.py), and times past 99
+    # minutes (TIME 123:45, REM 104:10) inside their cells
+    import re as _re
+    assert any(_re.fullmatch(r'\d{2,3}:\d\d', t) for t in txt), ('LRS TIME mm:ss', txt)
+    _get5 = L.execute('''return function(W) local f = W.paint
+        for i = 1, 300 do local n, v = debug.getupvalue(f, i) if n == nil then break end
+          if type(v) == "function" then for j = 1, 300 do local n2, v2 = debug.getupvalue(v, j)
+            if n2 == nil then break end if n2 == "layout5" then return v2() end end end end end''')
+    L5m = _get5(wt)
+    assert L5m is not None, 'LRS module not reachable'
+    def _rem(s_, f_, ft, res=20, now=None):
+        return L5m.remaining(L.table_from(s_), L.table_from(f_), ft, res, now)
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500, 'homeDist': 3000}, {'used': 1500, 'dist': 12000}, 600) - 850) < 1e-6
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500}, {'used': 1500, 'dist': 12000}, 600) - 1000) < 1e-6
+    assert _rem({'armed': True, 'cap': 5000, 'mah': 1500}, {'used': 1500}, 20) is None
+    assert _rem({'armed': False, 'cap': 5000, 'mah': 1500}, {'used': 1500}, 600) is None
+    assert _rem({'armed': True, 'cap': 5000, 'mah': 1500, 'link': 'S.Port', 'fc': 'INAV'}, {'used': 1500}, 600) is None
+    assert abs(_rem({'armed': True, 'cap': 5000, 'mah': 1500}, {'used': 1500, 'startT': 0}, 600, 20, 720) - 1200) < 1e-6
+    print('LRS REM arithmetic OK')
+    _g = L5m.geo(W, H)
+    _real_t, _real_live = FS.timer, FS.live
+    FS.timer = L.eval('function(now) return 7425, true end')
+    _s = S
+    _arm, _cap, _mah = _s.armed, _s.cap, _s.mah
+    _s.armed, _s.cap, _s.mah = True, 5000, 1500
+    FS.live = L.eval('function() return { used = %r, dist = 0 } end' % ((5000 * 0.8 - 1500) / 6250 * 7425))
+    texts_box.clear(); main_drawn()
+    cv.img.save(os.path.join(OUT, 'main_lrs_longtime_%s.png' % tag))
+    FS.timer, FS.live = _real_t, _real_live
+    _s.armed, _s.cap, _s.mah = _arm, _cap, _mah
+    for _i, _want in ((9, '123:45'), (8, '104:10')):
+        _c = _g.cell[_i]
+        _b = [b for b in texts_box if b[0] == _want]
+        assert _b, ('LRS long time drawn', _want, [b[0] for b in texts_box if ':' in b[0]])
+        _t, x1, y1, x2, y2 = _b[-1]
+        assert x2 <= _c.right + 0.5 and x1 >= _c.right - _c.maxW - 0.5, ('LRS long time fit', _want, x1, x2, _c.right, _c.maxW)
+        assert y1 >= _g.ty and y2 <= _g.bottom, ('LRS long time rows', _want, y1, y2)
+    print('LRS times past 99 min fit (%s)' % W)
 import re
 assert LR or 'FLIGHT TIME' in txt and any(re.fullmatch(r'\d\d:\d\d', t) for t in txt), 'flight time block %s' % txt
 assert 'MAX GS km/h' not in txt and 'MAX AS km/h' not in txt, 'max speeds are on the summary only %s' % txt

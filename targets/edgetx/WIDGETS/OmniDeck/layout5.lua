@@ -4,12 +4,16 @@ local _ENV = OD_ENV or _ENV
   OmniDeck main page, Layout 5 "LRS" (OmniDeck Setup "Main page layout"). Loaded by ui.lua the
   first time LRS is shown, so the other layouts carry none of it.
 
-  The OG top bar and message line. Top left the OG attitude indicator (its speed ladder: airspeed
-  with the GS box under it, or groundspeed without an airspeed sensor), with WS (wind speed and
-  direction, ArduPilot) bottom left, MSL under the altitude pointer and VARIO bottom centre. Top
-  right the OG top-right panel. Under them four columns:
-    RSSI / LQ / TPWR | HOME / DIST (flown) | CURRENT / EFF | GPS position, battery, capacity left
-  with FLIGHT TIME across the bottom of columns 2 and 3.
+  The OG top bar and message line. Top left the OG attitude indicator (its speed ladder: airspeed,
+  or groundspeed without an airspeed sensor). Under the speed pointer the GS and WS boxes (WS: wind
+  speed and direction, ArduPilot), under the altitude pointer MSL, VARIO bottom centre: one size
+  for all four, filling the space down to the HUD's edge, in a font smaller than the pointers'.
+  Top right the OG top-right panel. Under them four columns:
+    RSSI / LQ / PWR | HOME / DIST (flown) / REM | CURRENT / EFF / TIME | GPS position, battery,
+    capacity left
+  REM: flight time left before the reserve (Setup "REM reserve"), at this flight's average burn
+  (mAh used / flight time); with GPS, less what flying home takes at this flight's average ground
+  speed. TIME: flight time. Both minutes:seconds (123:45 past 99 minutes).
 
   The fixed layer (panels, labels, bar outlines) is one bitmap per screen size,
   fixed/l5_WxH.png, made by tools/sim_edgetx.py --etx-panels from L.drawFixed. No file for this
@@ -23,8 +27,10 @@ local function R(v) v = math.floor(v + 0.5) if v ~= v or v == math.huge or v == 
 
 local APP = lcd.RGB(8, 8, 8)          -- between the panels
 local BG = lcd.RGB(30, 30, 30)         -- panels
-local EDGE = lcd.RGB(90, 90, 90)       -- panel borders
-local LABEL = lcd.RGB(170, 170, 170)
+-- labels, units and frames well below the readings' white (MomoBrut, TX16S 2026-12-16)
+local EDGE = lcd.RGB(62, 62, 62)       -- panel borders
+local LABEL = lcd.RGB(135, 135, 135)
+local UNIT = lcd.RGB(180, 180, 180)    -- units, box tags, battery notes: a step up from the labels
 local TXT = lcd.RGB(255, 255, 255)
 local BAR_BG = lcd.RGB(0, 0, 0)
 local OUTLINE = lcd.RGB(255, 255, 255)
@@ -32,6 +38,7 @@ local BOX = lcd.RGB(0, 0, 0)
 local GREEN = lcd.RGB(80, 230, 110)
 local AMBER = lcd.RGB(255, 185, 40)
 local BLUE = lcd.RGB(80, 200, 255)
+local RED = lcd.RGB(255, 80, 80)
 local FILL_OK, FILL_WARN, FILL_BAD = lcd.RGB(35, 140, 60), lcd.RGB(190, 130, 10), lcd.RGB(190, 40, 40)
 local GAP = 3
 
@@ -42,11 +49,23 @@ local function textSize(font, t)
   return lcd.getTextSize(t)
 end
 
--- cells: 1..3 column 1, 4..5 column 2, 6..7 column 3
-local LABELS = { "RSSI", "LQ", "TPWR", "HOME", "DIST", "CURR", "EFF" }
-local COLS = { 1, 1, 1, 2, 2, 3, 3 }
-local ROW = { 1, 2, 3, 1, 2, 1, 2 }
-local SAMPLE = { "-110", "12.45", "123.4" }   -- the widest reading of each column
+-- cells: 1..3 column 1, 4..5 + 8 (REM) column 2, 6..7 + 9 (TIME) column 3
+local LABELS = { "RSSI", "LQ", "PWR", "HOME", "DIST", "CURR", "EFF", "REM", "TIME" }
+local COLS = { 1, 1, 1, 2, 2, 3, 3, 2, 3 }
+local ROW = { 1, 2, 3, 1, 2, 1, 2, 3, 3 }
+local UNITS = { "dBm", "%", "mW", "km", "km", "A", "mAh/km", "", "" }   -- each cell's widest unit
+local SAMPLE = { "-99", "9.99", "99.9" }      -- a typical reading of each column (wider ones step down)
+-- the reading sizes, smallest first; stepping down goes by this list (Ethos font ids are not in
+-- size order, EdgeTX's are)
+local SIZES = { FONT_S, FONT_STD, FONT_L, FONT_XL }
+local RANK = {}
+for i, f in ipairs(SIZES) do RANK[f] = i end
+local function smaller(f) return SIZES[(RANK[f] or 2) - 1] end
+-- EdgeTX's text height is its line box; the digits are about half of it, centred in it
+local DIG = 0.52
+local function digitH(font) local _, h = textSize(font, "0") return h * DIG end
+-- hud.lua's tight pointer box for a text height
+local function tightH(th) return math.floor(th * 0.55) + 10 end
 
 -- geometry, once per screen size
 local geo = {}
@@ -84,59 +103,65 @@ local function geometry(W, H)
   g.colR = { e1, e2, e3 }
   g.x4 = e3 + GAP
   local rowH = (g.bottom - g.ty) / 3
-  -- on the smaller screens the second-row units (Wh/km) ran close to the bottom border of the HOME / DIST
-  -- and CURR / EFF panels: they end a little lower and FLIGHT TIME is that much shorter (the cells stay put)
-  g.ext = H >= 400 and 0 or I(rowH * 0.25)
-  g.timeY = I(g.ty + 2 * rowH) + g.ext
-  g.timeH = g.bottom - g.timeY
   g.py = g.bodyY + g.mapH + GAP
   g.ph = g.bottom - g.py
 
-  -- one font for every reading: the largest that fits all three columns
+  -- one font for the readings (and the HUD's speed / altitude pointers): the largest whose digits
+  -- fit a row and whose typical reading fits beside the column's label on this radio's own fonts
+  -- (measured here: the simulator's stand-in fonts are narrower). A reading wider than its cell
+  -- (-110 dBm, 12.45 km) steps down a size by itself (cellFont).
   local need = { 0, 0, 0 }
-  for i = 1, 7 do
+  for i = 1, 9 do
     local c = COLS[i]
     need[c] = math.max(need[c], (textSize(fLbl, LABELS[i])))
   end
   need[3] = math.max(need[3], (textSize(g.fUnit, "mAh/km")))
-  local fonts = { FONT_XL, FONT_L, FONT_STD, FONT_S }
-  local fv = fonts[#fonts]
-  for i = 1, #fonts - 1 do
-    local vw, vh = textSize(fonts[i], "0")
-    local ok = vh <= rowH + 6
+  local fv = FONT_STD
+  for _, f in ipairs({ FONT_XL, FONT_L }) do
+    local ok = digitH(f) <= rowH - 6
     for c = 1, 3 do
-      if (textSize(fonts[i], SAMPLE[c])) > g.colR[c] - g.colX[c] - need[c] - 2 * g.cp - 2 then ok = false end
+      if (textSize(f, SAMPLE[c])) > g.colR[c] - g.colX[c] - need[c] - 2 * g.cp - 4 then ok = false end
     end
-    if ok then fv = fonts[i] break end
+    if ok then fv = f break end
   end
   g.fVal = fv
   local _, vh = textSize(fv, "0")
   g.vh = vh
+  g.lineH = {}
+  for _, f in ipairs(SIZES) do local _, h = textSize(f, "0") g.lineH[f] = h end
 
   g.cell = {}
-  for i = 1, 7 do
+  for i = 1, 9 do
     local c = COLS[i]
     local cy = g.ty + (ROW[i] - 0.5) * rowH
-    g.cell[i] = { x = g.colX[c] + g.cp, right = g.colR[c] - g.cp, valY = I(cy - vh / 2),
+    g.cell[i] = { x = g.colX[c] + g.cp, right = g.colR[c] - g.cp, cy = cy, valY = I(cy - vh / 2),
+                  maxW = g.colR[c] - g.colX[c] - math.max((textSize(fLbl, LABELS[i])), (textSize(g.fUnit, UNITS[i]))) - 2 * g.cp - 4,
                   lblY = I(cy - (lh + uh) / 2), unitY = I(cy - (lh + uh) / 2) + lh }
+    if i >= 8 then g.cell[i].lblY = I(cy - lh / 2) end   -- no unit line
   end
-  local tcy = g.timeY + g.timeH / 2
-  g.time = { x = g.colX[2] + g.cp, right = g.colR[3] - g.cp, valY = I(tcy - vh / 2), lblY = I(tcy - lh / 2) }
 
   -- battery panel: bar on the left, reading on the right with its unit under it. The bar's size
   -- comes from the screen alone: its frame is in fixed/l5_WxH.png, made by the sim, and a width
   -- worked out from text sizes came out wider on the radio than in that picture (MK2)
-  g.bx = g.x4 + g.pad + R(W * 0.0175) - 1   -- the bars and LAT / LON start a little in from the edge
+  -- the bars and LAT / LON start at the panel's padding; the bar leaves a gap before the readings
+  -- (MK3 2026-12-16: 3.75V at XL touched the bar when they started further in). A reading still too
+  -- wide for the space right of the bar steps down a size (barRow)
+  g.bx = g.x4 + g.pad
   g.bright = W - g.pad
   g.bw = R(W * 0.16)
+  g.bvalW = g.bright - (g.bx + g.bw) - (H >= 400 and 10 or 6)
   -- the position on top of it: LAT and LON
   -- one small size on every screen (the fit by measuring came out larger on the MK2 than on the
   -- MK3 and X20S, whose fonts measure differently): the position is a side note, not a reading
   local gf = FONT_S
   g.fGps = gf
   local _, gh = textSize(gf, "0")
-  g.gps = { y1 = g.py + 4, y2 = g.py + 4 + gh + 2, lblDy = I((gh - uh) / 2) }
-  g.gpsLine = g.py + 4 + 2 * gh + 6
+  -- LAT / LON take the same share of the panel on every screen (27 %, as on the 800x480 MK3, where
+  -- the fixed two lines fitted); the rows are spaced by their digits, not EdgeTX's taller line box,
+  -- and the battery rows get the rest (MK2 2026-12-16: the bars were cramped at 480x272)
+  local gpsH = R(g.ph * 0.27)
+  g.gps = { y1 = I(g.py + gpsH * 0.30 - gh / 2), y2 = I(g.py + gpsH * 0.72 - gh / 2), lblDy = I((gh - uh) / 2) }
+  g.gpsLine = g.py + gpsH
   local top = g.gpsLine + 3
   local brow = (g.bottom - top - 2) / 2
   g.bh = math.min(R(H * 0.085), I(brow) - 6)
@@ -146,32 +171,41 @@ local function geometry(W, H)
     g.bar[i] = { y = I(cy - g.bh / 2), valY = I(cy - (vh + uh) / 2), subY = I(cy - (vh + uh) / 2) + vh - 1 }
   end
 
-  -- the HUD's value boxes, placed round its speed / altitude pointers (hud.lua hudLayout for the
-  -- reference size: heading strip, tape, pointer box)
-  local med, big = g.bodyH >= 240, g.bodyH >= 350
-  local headH = math.max(18, math.floor(g.bodyH * 0.08))
+  -- the HUD's boxes: GS and WS stacked under the speed pointer, MSL under the altitude pointer,
+  -- VARIO bottom centre; one size for all, from the space between the pointer's bottom and the
+  -- HUD's bottom edge. The pointer's place is worked out as hud.lua does (hudLayout, vtape) for
+  -- the reference height passed to it (g.refH). Their font: the largest below the pointer's whose
+  -- digits fit the box; the box as wide as its widest text (GS 188, WS + arrow + 99, MSL 2340).
+  g.refH = g.bodyH
+  local med = g.refH >= 240
+  local headH = math.max(18, math.floor(g.refH * 0.08))
   local varW = med and 8 or 6
-  local _, pth = textSize(big and FONT_XL or (med and FONT_L or FONT_STD), "000")
-  local ph = pth + 6
-  local cy = g.bodyY + headH + 16 + (g.hudH - headH - 22) / 2
-  g.tagH = H >= 400 and 32 or 19
-  g.fTag = H >= 400 and FONT_L or FONT_S
-  g.fTagL = g.fUnit
-  local _, tvh = textSize(g.fTag, "0")
-  g.tagVY, g.tagLY = I((g.tagH - tvh) / 2), I((g.tagH - uh) / 2)
-  local function tag(x, y, label, sample, extra)
-    local w = (textSize(g.fTagL, label)) + (textSize(g.fTag, sample)) + 16 + (extra or 0)
-    return { x = x, y = I(y), w = w, label = label }
+  local boxFont = g.fVal                     -- the pointers: the readings' size (hud.lua boxF)
+  local _, pbh = textSize(boxFont, "000")
+  pbh = tightH(pbh) - 6                      -- + 6 below: hud.lua's tight box
+  local hudTop, hudBot = g.bodyY, g.bodyY + g.hudH
+  local tapeH = g.hudH - headH - 22
+  local pBottom = hudTop + headH + 16 + tapeH / 2 + (pbh + 6) / 2
+  local top = I(pBottom) + 2
+  g.tagH = math.max(10, I((hudBot - 2 - top - 2) / 2))
+  g.slot = { top, top + g.tagH + 2 }
+  g.fTagL = H >= 400 and FONT_XS or FONT_XXS
+  local fTag = FONT_S
+  for _, f in ipairs({ FONT_XL, FONT_L, FONT_STD, FONT_S }) do
+    if RANK[f] < RANK[boxFont] and digitH(f) <= g.tagH - 4 then fTag = f break end
   end
-  local low = g.bodyY + g.hudH - g.tagH - 3
-  g.arrow = H >= 400 and 11 or 7
-  g.tWS = tag(1, low, "WS", "000", 2 * g.arrow + 6)
-  -- a little lower and flatter than the others: the GS box under the speed ends just above it
-  g.tWS.h, g.tWS.y = g.tagH - 2, g.tWS.y + (H >= 400 and 4 or 2)
-  g.arrowX = g.tWS.x + (textSize(g.fTagL, "WS")) + 10 + g.arrow
-  g.tMSL = tag(0, math.min(low, cy + ph / 2 + 4), "MSL", "0000")
-  g.tMSL.x = g.hudW - varW - 2 - g.tMSL.w
-  g.tVS = tag(0, low, "VARIO", "+00.0")
+  g.fTag = fTag
+  local _, tvh = textSize(fTag, "0")
+  local _, tlh = textSize(g.fTagL, "A")
+  g.tagVY, g.tagLY = I((g.tagH - tvh) / 2), I((g.tagH - tlh) / 2)
+  g.arrow = math.max(4, I(g.tagH * 0.32))
+  local function need(label, sample, extra)
+    return (textSize(g.fTagL, label)) + (textSize(fTag, sample)) + 14 + (extra or 0)
+  end
+  g.tagW = math.max(need("GS", "188"), need("WS", "99", 2 * g.arrow + 6), need("M", "2340"))
+  g.arrowDX = (textSize(g.fTagL, "WS")) + 8 + g.arrow
+  g.mslX = g.hudW - varW - 1 - g.tagW      -- right edge on the altitude pointer's
+  g.tVS = { w = need("V", "+00.0"), y = g.slot[2], label = "V" }
   g.tVS.x = I((g.hudW - g.tVS.w) / 2)
   geo[key] = g
   return g
@@ -188,16 +222,12 @@ local function drawFixed(W, H)
   local g = geometry(W, H)
   lcd.color(APP)
   lcd.drawFilledRectangle(0, I(g.py), W, I(g.ph))
-  -- column 1 full height; 2 and 3 above the flight time; the battery panel from under the map
-  panel(g.colX[1], g.ty, g.colR[1] - g.colX[1], g.bottom - g.ty)
-  panel(g.colX[2], g.ty, g.colR[2] - g.colX[2], g.timeY - g.ty - GAP)
-  panel(g.colX[3], g.ty, g.colR[3] - g.colX[3], g.timeY - g.ty - GAP)
-  panel(g.colX[2], g.timeY, g.colR[3] - g.colX[2], g.timeH)
+  -- three full-height columns; the battery panel from under the map
+  for c = 1, 3 do panel(g.colX[c], g.ty, g.colR[c] - g.colX[c], g.bottom - g.ty) end
   panel(g.x4, g.py, W - g.x4, g.ph)
   lcd.font(g.fLbl)
   lcd.color(LABEL)
-  for i = 1, 7 do lcd.drawText(g.cell[i].x, g.cell[i].lblY, LABELS[i]) end
-  lcd.drawText(g.time.x, g.time.lblY, "FLIGHT TIME")
+  for i = 1, 9 do lcd.drawText(g.cell[i].x, g.cell[i].lblY, LABELS[i]) end
   lcd.font(g.fUnit)
   lcd.drawText(g.bx, g.gps.y1 + g.gps.lblDy, "LAT")
   lcd.drawText(g.bx, g.gps.y2 + g.gps.lblDy, "LON")
@@ -227,9 +257,9 @@ end
 
 -- text cache: remade only when the raw value changes
 local cache = {}
-for i = 1, 7 do cache[i] = { raw = false, v = "--", u = "" } end
+for i = 1, 9 do cache[i] = { raw = false, v = "--", u = "" } end
 local tags = {}
-for i = 1, 3 do tags[i] = { raw = false, v = "--" } end
+for i = 1, 4 do tags[i] = { raw = false, v = "--" } end
 local barC = { { raw = false }, { raw = false } }   -- false: the first nil reading still makes its text
 
 -- "1.24km" -> "1.24", "km"
@@ -241,30 +271,37 @@ end
 local function clamp(v) if v < 0 then return 0 elseif v > 1 then return 1 end return v end
 local function fillCol(f) return f > 0.5 and FILL_OK or (f > 0.25 and FILL_WARN or FILL_BAD) end
 
--- one reading: the value on the right, its unit under the label
-local function cell(g, i)
+-- one reading: the value on the right, its unit under the label. The readings' font, or (text too
+-- wide for the cell) the largest smaller one that fits; worked out when the text changes
+local function cell(g, i, col)
   local r, c = g.cell[i], cache[i]
   if c.u ~= "" then
     lcd.font(g.fUnit)
-    lcd.color(LABEL)
+    lcd.color(UNIT)
     lcd.drawText(r.x, r.unitY, c.u)
   end
-  lcd.font(g.fVal)
-  lcd.color(TXT)
-  lcd.drawText(r.right, r.valY, c.v, RIGHT)
+  if c.fv ~= c.v or c.g ~= g then
+    c.fv, c.g = c.v, g
+    local f = g.fVal
+    while smaller(f) and (textSize(f, c.v)) > r.maxW do f = smaller(f) end
+    c.f, c.y = f, I(r.cy - g.lineH[f] / 2)
+  end
+  lcd.font(c.f)
+  lcd.color(col or TXT)
+  lcd.drawText(r.right, c.y, c.v, RIGHT)
 end
 
-local function tag(g, t, v, col)
+local function tag(g, x, y, w, label, v, col)
   lcd.color(BOX)
-  local h = t.h or g.tagH
-  local dy = I((h - g.tagH) / 2)
-  lcd.drawFilledRectangle(t.x, t.y, t.w, h)
+  lcd.drawFilledRectangle(x, y, w, g.tagH)
   lcd.color(col)
-  lcd.drawRectangle(t.x, t.y, t.w, h)
+  lcd.drawRectangle(x, y, w, g.tagH)
+  lcd.color(UNIT)
   lcd.font(g.fTagL)
-  lcd.drawText(t.x + 4, t.y + g.tagLY + dy, t.label)
+  lcd.drawText(x + 4, y + g.tagLY, label)
+  lcd.color(col == AMBER and AMBER or TXT)
   lcd.font(g.fTag)
-  lcd.drawText(t.x + t.w - 4, t.y + g.tagVY + dy, v, RIGHT)
+  lcd.drawText(x + w - 5, y + g.tagVY, v, RIGHT)
 end
 
 -- the wind arrow: where the wind blows to, against the nose (down the screen: a headwind)
@@ -285,31 +322,71 @@ local function windArrow(cx, cy, size, ang)
   lcd.drawFilledTriangle(ax, ay, qx, qy, wx, wy)
 end
 
--- the boxes on the HUD; one without its value is not shown
+-- the boxes on the HUD; one without its value is not shown. GS only with an airspeed sensor (without
+-- one the speed pointer is the groundspeed); WS then moves up into its place
 local function hudTags(g, s, u)
-  local c, v = tags[1], s.windSpd and R(u.spd(s.windSpd))
+  local slot = 1
+  local c, v = tags[4], s.aspd and s.gspd and R(u.spd(s.gspd))
   if v then
     if v ~= c.raw then c.raw = v c.v = string.format("%d", v) end
-    tag(g, g.tWS, c.v, BLUE)
+    tag(g, 1, g.slot[1], g.tagW, "GS", c.v, GREEN)
+    slot = 2
+  end
+  c, v = tags[1], s.windSpd and R(u.spd(s.windSpd))
+  if v then
+    if v ~= c.raw then c.raw = v c.v = string.format("%d", v) end
+    local y = g.slot[slot]
+    tag(g, 1, y, g.tagW, "WS", c.v, BLUE)
     if s.windDir then
-      windArrow(g.arrowX, g.tWS.y + I(g.tWS.h / 2), g.arrow, (s.windDir + 180 - (s.yaw or 0)) % 360)
+      windArrow(1 + g.arrowDX, y + I(g.tagH / 2), g.arrow, (s.windDir + 180 - (s.yaw or 0)) % 360)
     end
   end
   c, v = tags[2], s.altMSL and R(u.alt(s.altMSL))
   if v then
     if v ~= c.raw then c.raw = v c.v = string.format("%d", v) end
-    tag(g, g.tMSL, c.v, AMBER)
+    tag(g, g.mslX, g.slot[1], g.tagW, "M", c.v, AMBER)
   end
   c, v = tags[3], s.vspd and math.floor(u.alt(s.vspd) * 10 + 0.5) / 10
   if v then
     if v ~= c.raw then c.raw = v c.v = string.format("%+.1f", v) end
-    tag(g, g.tVS, c.v, GREEN)
+    tag(g, g.tVS.x, g.tVS.y, g.tVS.w, "V", c.v, GREEN)
   end
 end
 
 local extra = { at = -1, pwr = nil }
 local gps = { lat = false, lon = false, latT = "--", lonT = "--" }
 local clock = { sec = false, txt = "--:--" }
+local rem = { sec = false, txt = "--:--" }
+
+-- minutes:seconds, minutes past 99 as they come (123:45)
+local function mmss(sec) return string.format("%02d:%02d", math.floor(sec / 60), sec % 60) end
+
+-- flight time left before the reserve, in seconds, or nil. Only while armed, from 30 s of flight
+-- time, with a pack size and some mAh used this flight.
+--   burn  = mAh used since arming / time since arming (this flight's average: steady, no current
+--           spikes; on ArduPilot the flight time counts only flying, the mAh count from arming,
+--           so the burn takes the time armed)
+--   left  = pack x (1 - reserve) - mAh used on the pack
+--   home  = with a home distance and 100 m flown: home distance / average ground speed (distance
+--           flown / flight time) x burn, kept back from left
+--   REM   = left / burn
+-- INAV / Betaflight over S.Port: none. Their FUEL sensor may be mAh or percent (INAV
+-- smartport_fuel_unit; Betaflight with a capacity set), and nothing says which: percent read as
+-- mAh would show a full pack all flight (held, user 2026-12-16)
+local function remaining(s, f, ft, res, now)
+  if s.link == "S.Port" and s.fc ~= "ArduPilot" then return nil end
+  if not (s.armed == true and ft and ft >= 30 and f and f.used and f.used > 0 and s.cap and s.cap > 0 and s.mah) then return nil end
+  local armedFor = (f.startT and now and now - f.startT > ft) and (now - f.startT) or ft
+  local burn = f.used / armedFor
+  local left = s.cap * (1 - (res or 20) / 100) - s.mah
+  if s.homeDist and f.dist and f.dist > 100 then
+    local gs = f.dist / ft
+    if gs > 1 then left = left - s.homeDist / gs * burn end
+  end
+  return math.max(0, left / burn)
+end
+L.remaining = remaining   -- tools/sim_edgetx.py checks the arithmetic and the fit
+L.geo = function(W, H) return geometry(W, H) end
 
 -- a battery row: bar, reading, unit line
 local function barRow(g, i, f, val, sub, col)
@@ -318,11 +395,18 @@ local function barRow(g, i, f, val, sub, col)
     lcd.color(col)
     lcd.drawFilledRectangle(g.bx + 1, b.y + 1, I((g.bw - 2) * f), g.bh - 2)
   end
-  lcd.font(g.fVal)
+  local c = barC[i]
+  if c.fval ~= val or c.g ~= g then
+    c.fval, c.g = val, g
+    local fnt = g.fVal
+    while smaller(fnt) and (textSize(fnt, val)) > g.bvalW do fnt = smaller(fnt) end
+    c.font, c.dy = fnt, I((g.lineH[g.fVal] - g.lineH[fnt]) / 2)
+  end
+  lcd.font(c.font)
   lcd.color(TXT)
-  lcd.drawText(g.bright, b.valY, val, RIGHT)
+  lcd.drawText(g.bright, b.valY + c.dy, val, RIGHT)
   lcd.font(g.fUnit)
-  lcd.color(LABEL)
+  lcd.color(UNIT)
   lcd.drawText(g.bright, b.subY, sub, RIGHT)
 end
 
@@ -357,18 +441,23 @@ local function live(g, s, u)
   c = cache[7]
   if t - (c.at or -1) >= 0.5 then c.at, c.v, c.u = t, u.effNum(f), u.effLbl end
   cell(g, 7)
-  -- flight time
+  -- TIME and REM
   local ft = X.FS.timer(t)
   local sec = ft and math.floor(ft) or nil
   if sec ~= clock.sec then
     clock.sec = sec
-    clock.txt = not sec and "--:--" or (sec >= 3600
-      and string.format("%d:%02d:%02d", math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60)
-      or string.format("%02d:%02d", math.floor(sec / 60), sec % 60))
+    clock.txt = sec and mmss(sec) or "--:--"
   end
-  lcd.font(g.fVal)
-  lcd.color(TXT)
-  lcd.drawText(g.time.right, g.time.valY, clock.txt, RIGHT)
+  local r = remaining(s, f, ft, u.remRes, t)
+  local rs = r and math.floor(r) or nil
+  if rs ~= rem.sec then
+    rem.sec = rs
+    rem.txt = rs and mmss(rs) or "--:--"
+  end
+  cache[9].v = clock.txt
+  cell(g, 9)
+  cache[8].v = rem.txt
+  cell(g, 8, (rs and rs <= 0 and RED) or (rs and rs < 120 and AMBER) or nil)
 
   -- battery: pack voltage with the average cell under it, or (Setup "Battery block shows" = average
   -- cell) the cell voltage with the pack under it; bar from 3.3 to 4.2 V per cell
@@ -426,7 +515,7 @@ function L.draw(w, W, H, s, u)
   lcd.drawFilledRectangle(0, g.bodyY + g.hudH, g.hudW + GAP, GAP)
   safe("bar", X.topBar, w, 0, 0, W, g.barH, s, u, H)
   -- the OG HUD with its fonts and tape widths in this box, the home H on the heading strip
-  safe("hud", X.HUD.draw, 0, g.bodyY, g.hudW, g.hudH, s, u, nil, g.refW, g.bodyH, true)
+  safe("hud", X.HUD.draw, 0, g.bodyY, g.hudW, g.hudH, s, u, nil, g.refW, g.refH, true, true, g.fVal, g.fTag)
   safe("l5tags", hudTags, g, s, u)
   if s.armed == false and X.T.alive() then safe("arm", X.HUD.armStatus, 0, g.bodyY, g.hudW, g.hudH, s) end
   safe("l5live", live, g, s, u)
