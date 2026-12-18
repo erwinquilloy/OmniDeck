@@ -512,7 +512,11 @@ R9_CREATED = set()
 R9_NEEDS = {0x0470, 0x0440, 0x0430, 0x0480}
 class SimSensor:
     pass
+CREATE_FAILS = [int(os.environ.get('OD_CREATEFAIL', '0'))]   # the first N createSensor calls fail (retry test)
 def create_sensor(opts):
+    if CREATE_FAILS[0] > 0:
+        CREATE_FAILS[0] -= 1
+        raise RuntimeError('createSensor failed (sim)')
     rec = {}
     def setter(field):
         def f(self_, v=None):
@@ -577,6 +581,13 @@ def get_source(q):
     if SPORT and isinstance(q, str): return None
     if SPORT and not isinstance(q, str) and 'appId' in q:
         aid = int(q['appId'])
+        # OD_DEADROLL=1 (with OD_R9): the model also holds a 'Roll' 0x0730 with no data (a receiver gyro
+        # sensor); the first query to reach it used to be taken, and the real roll was never created
+        if R9 and os.environ.get('OD_DEADROLL') == '1' and aid == 0x0730 and (not 'subId' in q or int(q['subId']) == 0):
+            return L.eval('function() return { value = function() return nil end, unit = function() return 20 end, name = function() return "Roll" end } end')()
+        # OD_DEADPITCH=1: the same for pitch (0x0730 sub-ID 1)
+        if R9 and os.environ.get('OD_DEADPITCH') == '1' and aid == 0x0730 and 'subId' in q and int(q['subId']) == 1:
+            return L.eval('function() return { value = function() return nil end, unit = function() return 20 end, name = function() return "Pitch" end } end')()
         if R9 and aid in R9_NEEDS and aid not in R9_CREATED: return None
         if R9 and aid == 0x0440: return L.eval('function() return { value = function() return _NV("Roll") end, unit = function() return 20 end, name = function() return "Roll" end } end')()
         if R9 and aid == 0x0430: return L.eval('function() return { value = function() return _NV("Pitch") end, unit = function() return 20 end, name = function() return "Pitch" end } end')()
@@ -638,7 +649,7 @@ feed_n = [0]
 def feed(pkts):
     # a live link always moves a little: RSSI wobbles by 1 dB, as on a real radio
     feed_n[0] += 1
-    TLM_ON[0] = True                  # frames arriving: Ethos says telemetry is active
+    TLM_ON[0] = os.environ.get('OD_TLM_NEVER') != '1'   # frames arriving: Ethos says telemetry is active (OD_TLM_NEVER=1: Ethos 26 + mLRS, the flag never rises)
     wob = feed_n[0] % 2
     native_vals.update({'Rx Quality': 96, 'Rx RSSI1': -72 - wob, 'RSSI': 88 - wob, 'VFR': 98})
     if not SPORT: native_vals.update({'Rx SNR': 9, 'Tx Power': 250})   # CRSF extras (LR blocks)
@@ -881,6 +892,17 @@ S = getS()
 if R9:
     assert R9_CREATED == R9_NEEDS, 'R9: the missing INAV sensors are created %s' % sorted(hex(a) for a in R9_CREATED)
     print('R9: created', sorted(hex(a) for a in R9_CREATED))
+    if os.environ.get('OD_DEADROLL') == '1':
+        assert S.roll is not None and abs(S.roll - native_vals.get('Roll', 0)) < 0.5 and native_vals.get('Roll') not in (None, 0), \
+            ('roll must come from the created 0x0440, not the dead 0x0730', S.roll, native_vals.get('Roll'))
+        print('R9 dead roll sensor: real roll found OK', S.roll)
+    if os.environ.get('OD_DEADPITCH') == '1':
+        # INAV's pitch is sent with the opposite sign (native_vals 'Pitch' = -pitch), so the screen value is the truth
+        assert S.pitch is not None and st['pitch'] != 0 and abs(S.pitch - st['pitch']) < 0.5, \
+            ('pitch must come from the created 0x0430, not the dead 0x0730/1', S.pitch, st['pitch'])
+        print('R9 dead pitch sensor: real pitch found OK', S.pitch)
+    if os.environ.get('OD_CREATEFAIL'):
+        print('R9 createSensor failures retried OK')
 d, brg = dist_brg(st['lat'], st['lon'], HOME[0], HOME[1])
 print('state: fc=%s link=%s mode=%s armed=%s' % (S.fc, S.link, S.mode, S.armed))
 print('  lat %.6f lon %.6f (truth %.6f %.6f)' % (S.lat, S.lon, st['lat'], st['lon']))

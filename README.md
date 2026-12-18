@@ -1248,6 +1248,7 @@ OmniDeck is written by Erwin Quilloy. It builds on what these projects worked ou
 - **[LeoBar (leobarua)](https://github.com/leobarua):** hardware.
 - **[Marcin J (jaroszmm)](https://github.com/jaroszmm):** contributor and tester, and credit for the TOOLS page and the RTN previous-page patch.
 - **[MomoBrut](https://github.com/MomoBrut):** tester, PX4 tests, and credit for the Betaflight SLIDERS patch.
+- **Shawn Underwood:** found and reported the Ethos 26 bug where OmniDeck showed no telemetry over mLRS with INAV.
 - **Testers:** thank you to everyone who tested the pre-release builds and sent feedback.
 - **Voices:** Aria and Guy are generated with Microsoft Edge text-to-speech voices.
 
