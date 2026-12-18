@@ -2146,6 +2146,22 @@ if _APV and SPORT and not NATIVE:
     st['frame'] = _vt
     _apstep(0.2, 10)
     assert UIm.T.s.frame == _vt, ('MAV_TYPE in the telemetry', UIm.T.s.frame)
+    # copter speeds: GS only. 0x5005 with the airspeed bit is dropped (ELRS MAVLink mode sends the
+    # EKF's ground velocity there); WIND 0 (EKF3 without drag fusion) is not shown until it moves
+    if _vt in (2, 4):
+        _dp, _ts = UIm.T.decodePassthrough, UIm.T.s
+        assert _ts.aspd is None, ('copter: AS cleared when the frame type arrives', _ts.aspd)
+        _dp(0x5005, (1 << 28) | (50 << 10)); assert _ts.aspd is None, ('copter AS dropped', _ts.aspd)
+        _dp(0x5005, 40 << 10); assert abs(_ts.gspd - 4.0) < 0.01, ('copter GS kept', _ts.gspd)
+        _ts.windSeen, _ts.windSpd = None, None
+        _dp(0x500C, 10); assert _ts.windSpd is None, ('copter WIND 0 hidden', _ts.windSpd)
+        _dp(0x500C, (30 << 8) | 10); assert abs(_ts.windSpd - 3.0) < 0.01 and _ts.windDir == 30, ('copter real wind shown', _ts.windSpd, _ts.windDir)
+        _dp(0x500C, 10); assert _ts.windSpd == 0, ('copter wind back to 0 stays shown', _ts.windSpd)
+        _ts.frame = 1; _ts.windSeen, _ts.windSpd = None, None
+        _dp(0x5005, (1 << 28) | (50 << 10)); assert abs(_ts.aspd - 5.0) < 0.01, ('plane AS kept', _ts.aspd)
+        _dp(0x500C, 10); assert _ts.windSpd == 0, ('plane WIND 0 shown', _ts.windSpd)
+        _ts.frame = _vt; _ts.aspd = None
+        print('copter speeds: AS dropped, WIND 0 hidden until non-zero; plane unchanged')
     # the mode name follows the vehicle: Rover 4.7.3 numbers for a rover / boat (4 = HOLD, 12 = SMART RTL)
     _m0 = st.get('mode')
     st['mode'] = 4; _apstep(0.2, 10)
