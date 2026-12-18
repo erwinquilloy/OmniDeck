@@ -1095,17 +1095,26 @@ local CREATE = {
 }
 local CREATE_AFTER_S, CREATE_GAP_S = 5, 5
 local createTried, createdAt = {}, -100
+-- tries per sensor this session: a creation that failed (or that Ethos dropped) is tried again,
+-- CREATE_GAP_S apart, up to CREATE_TRIES times, while the sensor is still missing
+local createTries, CREATE_TRIES = {}, 3
 local function createSport(key)
   local c = CREATE[key]
   if not c or createTried[key] or not (model and model.createSensor) then return end
   local t = now()
   if t < CREATE_AFTER_S or t - createdAt < CREATE_GAP_S then return end
+  -- the sensor is there already (a valueless one: findSource also gets here then): never a duplicate
+  local okE, have = pcall(system.getSource, { appId = c.appId, subId = 0 })
+  if okE and have then createTried[key] = true return end
+  if (createTries[key] or 0) >= CREATE_TRIES then createTried[key] = true return end
   local okV, volt = pcall(system.getSource, { appId = 0x0210 })
   if not okV or not volt then return end
+  local okVV, vv = pcall(volt.value, volt)
+  if not okVV or vv == nil then return end   -- no live telemetry yet: nothing to create it for
   local okP, physId = pcall(function() return volt:physId() end)
   local okB, band = pcall(function() return volt:band() end)
   if not (okP and physId and okB and band) then return end
-  createTried[key], createdAt = true, t
+  createTries[key], createdAt = (createTries[key] or 0) + 1, t
   pcall(function()
     local sn = model.createSensor({ type = SENSOR_TYPE_DIY })
     sn:name(c.name)
@@ -1140,11 +1149,21 @@ local function findSource(key, kind)
   lookupBudget = lookupBudget - 1
   srcCache[ck] = nil
   if srcMissAt[ck] and now() - srcMissAt[ck] < 2 then return nil end
+  -- A sensor that exists but has no value is only a fallback: the next query may find the live one.
+  -- (INAV over F.Port, X20S Ethos 26, 2026-12-18: on some boots Ethos had not discovered INAV's roll
+  -- 0x0440, and "Roll" at 0x0730, a receiver gyro sensor with no data, was taken; roll stayed blank,
+  -- and since something was found the real one was never created. The INAV dashboard does the same.)
+  local fb, fbq
   for _, q in ipairs(NATIVE[key][kind] or {}) do
     local ok, src = pcall(lookup, q)
-    if ok and src then srcCache[ck], srcQuery[ck], srcAt[ck] = src, q, now() return src end
+    if ok and src then
+      local okV, v = pcall(src.value, src)
+      if okV and v ~= nil then srcCache[ck], srcQuery[ck], srcAt[ck] = src, q, now() return src end
+      if not fb then fb, fbq = src, q end
+    end
   end
   if kind == "sport" then createSport(key) end
+  if fb then srcCache[ck], srcQuery[ck], srcAt[ck] = fb, fbq, now() return fb end
   srcMissAt[ck] = now()
   return nil
 end
@@ -1627,7 +1646,7 @@ function T.resetModel()
   linkKind, linkCheckAt = nil, -100
   srcCache, srcMissAt, srcQuery, srcAt = {}, {}, {}, {}
   sensorList, sensorListAt = nil, -100
-  createTried, createdAt = {}, -100
+  createTried, createdAt, createTries = {}, -100, {}
   seen, seenN = {}, 0
   diag = { n = { 0, 0 }, dup = 0, vt = "-", ids = { {}, {} } }
 end
