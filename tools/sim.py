@@ -1793,6 +1793,21 @@ def mlrs_latlng(deg, is_lon):  # (ArduPilot runs only: passthrough packets would
     return v & 0xFFFFFFFF
 if NATIVE and SPORT:
     assert S.fc == 'INAV/BF', 'INAV GPS frames (0x0800) must not switch the run to ArduPilot: %s' % S.fc
+if not NATIVE:   # copter speeds: GS only (AS dropped, WIND 0 hidden until non-zero); plane unchanged
+    _dp, _sv = Tm.decodePassthrough, (Tm.s.frame, Tm.s.aspd, Tm.s.gspd, Tm.s.windSpd, Tm.s.windDir, Tm.s.windSeen)
+    Tm.s.frame, Tm.s.aspd, Tm.s.windSeen, Tm.s.windSpd = 2, 3.0, None, None
+    _dp(0x5007, (1 << 24) | 2)
+    assert Tm.s.aspd is None, ('copter: AS cleared when the frame type arrives', Tm.s.aspd)
+    _dp(0x5005, (1 << 28) | (50 << 10)); assert Tm.s.aspd is None, ('copter AS dropped', Tm.s.aspd)
+    _dp(0x5005, 40 << 10); assert abs(Tm.s.gspd - 4.0) < 0.01, ('copter GS kept', Tm.s.gspd)
+    _dp(0x500C, 10); assert Tm.s.windSpd is None, ('copter WIND 0 hidden', Tm.s.windSpd)
+    _dp(0x500C, (30 << 8) | 10); assert abs(Tm.s.windSpd - 3.0) < 0.01 and Tm.s.windDir == 30, ('copter real wind shown', Tm.s.windSpd, Tm.s.windDir)
+    _dp(0x500C, 10); assert Tm.s.windSpd == 0, ('copter wind back to 0 stays shown', Tm.s.windSpd)
+    Tm.s.frame, Tm.s.windSeen, Tm.s.windSpd = 1, None, None
+    _dp(0x5005, (1 << 28) | (50 << 10)); assert abs(Tm.s.aspd - 5.0) < 0.01, ('plane AS kept', Tm.s.aspd)
+    _dp(0x500C, 10); assert Tm.s.windSpd == 0, ('plane WIND 0 shown', Tm.s.windSpd)
+    Tm.s.frame, Tm.s.aspd, Tm.s.gspd, Tm.s.windSpd, Tm.s.windDir, Tm.s.windSeen = _sv
+    print('copter speeds: AS dropped, WIND 0 hidden until non-zero; plane unchanged')
 for la, lo in (() if NATIVE else ((14.1749166, 121.2435277), (-33.86, 151.21), (51.48, -0.12), (40.7, -74.0))):
     Tm.decodePassthrough(0x0800, mlrs_latlng(la, False))
     Tm.decodePassthrough(0x0800, mlrs_latlng(lo, True))

@@ -145,6 +145,16 @@ local COPTER = {
 -- MAV_TYPE values that run ArduCopter (quad, coax, heli, hexa, octo, tri, dodeca, deca)
 local COPTER_TYPES = { [2] = true, [3] = true, [4] = true, [13] = true, [14] = true, [15] = true, [29] = true, [35] = true }
 
+-- Copter speeds (MomoBrut, ArduCopter over mLRS MAVLink, no pitot, 2026-12-19): show GS only.
+-- - AS: ELRS MAVLink mode (4.x) marks VFR_HUD airspeed as airspeed with no sensor check, and on a
+--   copter that is the EKF's ground velocity; mLRS needs a healthy pitot but a damaged frame can still
+--   carry the airspeed bit. A copter's AS is dropped on every link; the speed tape shows GS.
+-- - WS: Copter sends WIND whenever EKF3 is GPS-aided, but it learns wind only with drag fusion
+--   (EK3_DRAG_BCOEF_X / _Y, EK3_DRAG_MCOEF), in flight; otherwise it is exactly 0 (also with a
+--   pitot), which mLRS forwards as 0x500C. Shown only once it has been non-zero this session.
+-- Plane, VTOL, Rover, INAV and Betaflight are unchanged.
+local function isCopter() return s.frame ~= nil and COPTER_TYPES[s.frame] == true end
+
 -- Rover and boats (MAV_TYPE 10 / 11): Rover 4.7.3 mode.h
 local ROVER = {
   [0] = "MANUAL", [1] = "ACRO", [3] = "STEERING", [4] = "HOLD", [5] = "LOITER", [6] = "FOLLOW",
@@ -454,14 +464,21 @@ local function pt(appId, lo, hi)
     local vs = ext(lo, hi, 1, 7) * (10 ^ ext(lo, hi, 0, 1)) / 10
     s.vspd = ext(lo, hi, 8, 1) == 1 and -vs or vs
     local hs = ext(lo, hi, 10, 7) * (10 ^ ext(lo, hi, 9, 1)) / 10
-    if ext(lo, hi, 28, 1) == 1 then s.aspd, s.aspdAt = hs, t else s.gspd, s.gspdAt = hs, t end
+    if ext(lo, hi, 28, 1) == 0 then s.gspd, s.gspdAt = hs, t
+    elseif not isCopter() then s.aspd, s.aspdAt = hs, t end
     s.yaw = ext(lo, hi, 17, 11) * 0.2
   elseif appId == 0x5006 then
     s.roll = (math.min(ext(lo, hi, 0, 11), 1800) - 900) * 0.2
     s.pitch = (math.min(ext(lo, hi, 11, 10), 900) - 450) * 0.2
   elseif appId == 0x5007 then
     local id, val = ext(lo, hi, 24, 8), ext(lo, hi, 0, 24)
-    if id == 1 then s.frame = val elseif id == 4 then s.cap = val end
+    if id == 1 then
+      s.frame = val
+      if isCopter() then
+        s.aspd = nil
+        if not s.windSeen then s.windDir, s.windSpd = nil, nil end
+      end
+    elseif id == 4 then s.cap = val end
     -- ELRS MAVLink mode: the ELRS TX module turns the flight controller's MAVLink into passthrough
     -- itself (ExpressLRS src/lib/MAVLink/MAVLink.cpp) and sends 0x5007 for the frame type only
     -- (id 1, with each HEARTBEAT). ArduPilot's own passthrough cycles ids 1, 4, (5), 6 (calc_param)
@@ -488,8 +505,9 @@ local function pt(appId, lo, hi)
     if r2 >= 32768 then r2 = r2 - 65536 end
     s.rpm1, s.rpm2, s.rpmAt = r1 * 10, r2 * 10, now()
   elseif appId == 0x500C then
-    s.windDir = ext(lo, hi, 0, 7) * 3
-    s.windSpd = ext(lo, hi, 8, 7) * (10 ^ ext(lo, hi, 7, 1)) / 10
+    local ws = ext(lo, hi, 8, 7) * (10 ^ ext(lo, hi, 7, 1)) / 10
+    if ws > 0 then s.windSeen = true end
+    if s.windSeen or not isCopter() then s.windDir, s.windSpd = ext(lo, hi, 0, 7) * 3, ws end
   elseif appId == 0x500D then
     s.wpNum = ext(lo, hi, 0, 11)
     s.wpDist = ext(lo, hi, 13, 10) * (10 ^ ext(lo, hi, 11, 2))
