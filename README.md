@@ -1032,6 +1032,7 @@ OmniDeck is written by Erwin Quilloy. It builds on what these projects worked ou
 - **dashx Project:** reading Ethos's own telemetry-lost flag, so a lost link shows at once.
 - **[LeoBar (leobarua)](https://github.com/leobarua):** hardware.
 - **[Marcin J (jaroszmm)](https://github.com/jaroszmm):** contributor and tester, and credit for the TOOLS page.
+- **Shawn Underwood:** found and reported the Ethos 26 bug where OmniDeck showed no telemetry over mLRS with INAV.
 - **Testers:** thank you to everyone who tested the pre-release builds and sent feedback.
 - **Voices:** Aria and Guy are generated with Microsoft Edge text-to-speech voices.
 
