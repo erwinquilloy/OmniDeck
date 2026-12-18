@@ -1353,6 +1353,16 @@ end
 -- (EdgeTX, older Ethos): then only the link checks below and the frame timeout apply.
 local tlmSrc, tlmTriedAt = nil, -100
 local hasTlmFlag = CATEGORY_SYSTEM_EVENT ~= nil and TELEMETRY_ACTIVE ~= nil   -- Ethos only: decided once
+-- Ethos 26 with mLRS (INAV, MSPX; X20S tester, 2026-12-18) never raised the flag although every
+-- sensor was live (the INAV dashboard, which never asks the flag, worked): OmniDeck took that "off"
+-- for a lost link and drew NO TELEM. The flag is believed only once it has been seen ON since the
+-- model loaded. Until then the link is judged from the data: passthrough frames arriving, or a
+-- sensor reading (signal, battery, attitude) that changed in the last TLM_SIG_S seconds (readNative
+-- keeps sigAt). Before the first link that is false, as the flag was; once the flag has been on,
+-- it decides as before.
+local tlmEverOn = false
+local sigAt, lastSig = -100, nil
+local TLM_SIG_S = 5
 local function telemActive()
   if not hasTlmFlag then return nil end
   if tlmSrc == nil then
@@ -1363,7 +1373,11 @@ local function telemActive()
     if tlmSrc == nil then return nil end
   end
   local ok, st = pcall(function() return tlmSrc:state() end)
-  if ok and type(st) == "boolean" then return st end
+  if ok and type(st) == "boolean" then
+    if st then tlmEverOn = true return true end
+    if tlmEverOn then return false end
+    return now() - sigAt < TLM_SIG_S or now() - s.lastPt <= ptWindow()   -- ptWindow: TBS 50 Hz bursts every 3 s
+  end
   return nil
 end
 T.telemActive = telemActive
@@ -1381,6 +1395,11 @@ local function readNative(kind)
   end
   local roll = srcVal("roll", kind)
   local lq, rssi, rawRssi = linkFigs(kind)
+  if not tlmEverOn then   -- see telemActive: the data itself says the link is alive
+    local sig = tostring(roll) .. "|" .. tostring(rssi) .. "|" .. tostring(srcVal("volt", kind)) .. "|" .. tostring(srcVal("pitch", kind))
+    if lastSig == nil then lastSig = sig          -- the first reading is only noted: a change is what counts
+    elseif sig ~= lastSig then lastSig, sigAt = sig, t end
+  end
   -- nothing at all from this link: no position, mode, attitude, signal or battery
   if lat == nil and mode == nil and roll == nil and rssi == nil and lq == nil
      and srcVal("volt", kind) == nil then return end

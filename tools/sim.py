@@ -638,7 +638,7 @@ feed_n = [0]
 def feed(pkts):
     # a live link always moves a little: RSSI wobbles by 1 dB, as on a real radio
     feed_n[0] += 1
-    TLM_ON[0] = True                  # frames arriving: Ethos says telemetry is active
+    TLM_ON[0] = os.environ.get('OD_TLM_NEVER') != '1'   # frames arriving: Ethos says telemetry is active (OD_TLM_NEVER=1: Ethos 26 + mLRS, the flag never rises)
     wob = feed_n[0] % 2
     native_vals.update({'Rx Quality': 96, 'Rx RSSI1': -72 - wob, 'RSSI': 88 - wob, 'VFR': 98})
     if not SPORT: native_vals.update({'Rx SNR': 9, 'Tx Power': 250})   # CRSF extras (LR blocks)
