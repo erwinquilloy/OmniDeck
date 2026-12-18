@@ -1214,7 +1214,8 @@ OmniDeck Mono is OmniDeck for EdgeTX radios with a black-and-white screen: 128 x
 
 Post it on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp) with the radio model and its Ethos or EdgeTX version, the flight controller and its version, the link, and a photo of the **Sensor check** page. For a script error, send the exact text.
 
-- **No telemetry on INAV or Betaflight:** discover the sensors again on the radio with the aircraft powered.
+- **No telemetry on INAV or Betaflight:** discover the sensors again on the radio with the aircraft powered. After an **Ethos firmware update**, delete the model's sensors first and then discover again: stale sensors can make telemetry freeze and resume.
+- **Ethos 26, mLRS: the signal bar at the top is grey but OmniDeck shows telemetry:** expected. Ethos 26 never turns that bar on for this link, and OmniDeck judges the link from the sensor data instead. Needs OmniDeck 1.1.0 or later.
 - **Horizon level on INAV over S.Port or F.Port:** turn on **Use Pitch & Roll sensors in telemetry** in INAV.
 - **Flight time 00:00 on ArduPilot on the bench:** expected. It only counts while ArduPilot reports it is flying.
 - **No flight summary:** the aircraft has to be armed for at least 10 s.
