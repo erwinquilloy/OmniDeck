@@ -182,24 +182,13 @@ local needGC = false
 -- (both zooms in one table took the MK3 map page from 85 to 101 % of the Lua limit)
 local cz = nil             -- current zoom
 local keep, kz0, kn = nil, nil, 0   -- the kept zoom's cache (same keys), its zoom, its tile count
-local kfull = false        -- the kept zoom had finished loading when it was kept
 local backs = nil          -- { bitmap, x, y, scale } of the kept zoom's tiles, in current-zoom pixels
 -- the window view() saw last, and whether get() queued anything since: when neither changed, view()
 -- has nothing to drop or re-sort (most frames). The MK3 map page with a screen full of tiles was at
 -- 90-95 % of the Lua limit doing both on every frame
 local w0, w1, w2, w3, w4 = nil, nil, nil, nil, nil
-local wk0, wk1, wk2, wk3 = nil, nil, nil, nil   -- the keep bounds view() saw last
 local qNew = false
 local fmtExt = nil         -- extension that worked last; tried first
--- zoom swap (as Yaapu's map, 1.1.0e): the new zoom's tiles are not drawn one by one over the
--- stretched old ones; map.lua keeps the old zoom (or "ZOOM n" when there is none to stretch) until
--- every tile on screen has loaded, then shows the new zoom in one frame. Loading stays 2 per
--- wakeup (EdgeTX decodes at the load). SWAP_MAX_S ends it whatever is left.
-local swapZ, swapAt = nil, 0
-local SWAP_MAX_S = 5
--- load ahead (see loadAhead): the ring's tile keys, the next one, the window it was built for
-local ahead, aI = {}, 1
-local a0, a1, a2, a3, a4 = nil, nil, nil, nil, nil
 
 function TL.setSet(s)
   if s ~= set then TL.clear() end
@@ -211,10 +200,8 @@ function TL.clear()
   -- nil each entry so the GC sees the dropped references before new loads
   for k in pairs(cache) do cache[k] = nil end
   cache, count, queue, queued, fmtExt = {}, 0, {}, {}, nil
-  cz, keep, kz0, kn, backs, kfull = nil, nil, nil, 0, nil, false
+  cz, keep, kz0, kn, backs = nil, nil, nil, 0, nil
   w0, qNew = nil, false
-  swapZ = nil
-  a0 = nil
   needGC = true
 end
 
@@ -276,37 +263,25 @@ local function order(q, cxT, cyT)
 end
 
 -- called by the map each frame with the visible tile range; drops everything else
--- and re-orders the queue so tiles nearest the aircraft load first.
--- k0..k3 (optional): the tiles to keep instead of the range and its ring. The main page's minimap
--- passes the map page's window around the same centre, so a visit to the main page doesn't drop
--- the map page's tiles (they were reloaded each time the page cycle came back to the map). Only
--- the minimap's own tiles are queued; the kept ones are no more than the map page already holds.
-function TL.view(z, x0, y0, x1, y1, cxT, cyT, k0, k1, k2, k3)
+-- and re-orders the queue so tiles nearest the aircraft load first
+function TL.view(z, x0, y0, x1, y1, cxT, cyT)
   if cz ~= nil and z ~= cz then
     -- a zoom step: the zoom left becomes the kept one (the one kept before is dropped, unless it is
     -- the zoom now shown: then it is the cache again, no SD reads), and is drawn stretched until
     -- the new zoom has loaded
-    local old, oldN, full = cache, count, #queue == 0
+    local old, oldN = cache, count
     local back = kz0 == z
     if back then cache, count = keep, kn
     else
       cache, count = {}, 0
       if keep then needGC = true end
     end
-    -- a second step before the zoom left had loaded (a zoom knob turned on, the auto zoom-out of
-    -- several steps): that half-loaded zoom under the new one left holes, the map still blinked
-    -- (EdgeTX tester 2026-12-07). The last complete zoom stays the one drawn under it instead
-    if not back and not full and keep and kfull and math.abs(z - kz0) <= 3 then
-      needGC = true
-    else
-      keep, kz0, kn, kfull = old, cz, oldN, full
-    end
+    keep, kz0, kn = old, cz, oldN
     queue, queued = {}, {}
     -- stretched: only the old tiles over the new view (each one drawn costs Lua on every frame
-    -- until the new zoom has loaded); none when going back to the kept zoom, already in memory.
-    -- Up to 3 zoom steps either way (800 % .. 12.5 %): the auto zoom-out can drop several at once
+    -- until the new zoom has loaded); none when going back to the kept zoom, already in memory
     local f, b = 2 ^ (z - kz0), {}
-    if not back and f ~= 1 and f <= 8 and f >= 0.125 then
+    if not back and (f == 2 or f == 0.5 or f == 4 or f == 0.25) then
       local sc = floor(100 * f)
       local tf = TILE * f
       local px0, px1, py0, py1 = (x0 - 1) * TILE, (x1 + 2) * TILE, (y0 - 1) * TILE, (y1 + 2) * TILE
@@ -319,26 +294,21 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT, k0, k1, k2, k3)
       end
     end
     backs = #b > 0 and b or nil
-    swapZ, swapAt = z, os.clock()
   end
   cz = z
-  if k0 == nil then k0, k1, k2, k3 = x0 - 1, y0 - 1, x1 + 1, y1 + 1 end
   local same = w0 == z and w1 == x0 and w2 == y0 and w3 == x1 and w4 == y1
-               and wk0 == k0 and wk1 == k1 and wk2 == k2 and wk3 == k3
   if same and not qNew then return end
   w0, w1, w2, w3, w4, qNew = z, x0, y0, x1, y1, false
-  wk0, wk1, wk2, wk3 = k0, k1, k2, k3
   if same then order(queue, cxT, cyT) return end   -- only new tiles queued: nothing to drop
   local removed = 0
   for k in pairs(cache) do
     local kx = floor(k / UK)
     local ky = k - kx * UK
-    if kx < k0 or kx > k2 or ky < k1 or ky > k3 then
+    if kx < x0 - 1 or kx > x1 + 1 or ky < y0 - 1 or ky > y1 + 1 then
       cache[k] = nil
       removed = removed + 1
     end
   end
-  count = count - removed   -- (lost in 1.0.1h: the count only grew)
   local q = {}
   for _, e in ipairs(queue) do
     if e[1] == z and e[2] >= x0 - 1 and e[2] <= x1 + 1 and e[3] >= y0 - 1 and e[3] <= y1 + 1 then q[#q + 1] = e
@@ -348,50 +318,14 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT, k0, k1, k2, k3)
   queue = q
 end
 
--- load ahead (1.1.0g): once every tile on screen has loaded, the ring of one tile around the
--- screen loads too (view() already keeps that ring), so a new row or column scrolling in is there
--- before it shows instead of filling in at the edge. Its own list, not the queue: the queue
--- emptying still means "the screen is complete" (zoom swap), and the screen always goes first.
--- Built once per window (a0..a4); a tile missing on the card is tried once per window.
-local function loadAhead(n)
-  if w0 == nil or w0 ~= cz then return 0 end
-  if a0 ~= w0 or a1 ~= w1 or a2 ~= w2 or a3 ~= w3 or a4 ~= w4 then
-    a0, a1, a2, a3, a4 = w0, w1, w2, w3, w4
-    local m = 0
-    for tx = w1 - 1, w3 + 1 do
-      m = m + 1 ahead[m] = tx * UK + (w2 - 1)
-      m = m + 1 ahead[m] = tx * UK + (w4 + 1)
-    end
-    for ty = w2, w4 do
-      m = m + 1 ahead[m] = (w1 - 1) * UK + ty
-      m = m + 1 ahead[m] = (w3 + 1) * UK + ty
-    end
-    for i = m + 1, #ahead do ahead[i] = nil end
-    aI = 1
-  end
-  local done = 0
-  while done < n and aI <= #ahead do
-    local k = ahead[aI]
-    aI = aI + 1
-    if cache[k] == nil then
-      local kx = floor(k / UK)
-      cache[k] = loadTile(cz, kx, k - kx * UK)
-      count = count + 1
-      done = done + 1
-    end
-  end
-  return done
-end
-
 -- wakeup(): load at most n tiles (2-3 per wakeup measured best on the X20S)
 function TL.process(n)
-  if set == nil then return 0 end
+  if set == nil or #queue == 0 then backs = nil return 0 end
   if needGC then
     collectgarbage()
     collectgarbage()   -- second pass frees userdata with finalisers
     needGC = false
   end
-  if #queue == 0 then backs, swapZ = nil, nil return loadAhead(n or 2) end
   local done = 0
   while done < (n or 2) and #queue > 0 do
     local e = table.remove(queue, 1)
@@ -402,18 +336,12 @@ function TL.process(n)
       done = done + 1
     end
   end
-  if #queue == 0 then backs, swapZ = nil, nil end   -- the new zoom is complete: the stretched tiles go
+  if #queue == 0 then backs = nil end   -- the new zoom is complete: the stretched tiles go
   return done
 end
 
 -- the kept zoom's tiles to draw under the current one while it loads (nil: none)
 function TL.backs() return backs end
--- the zoom swap (see SWAP_MAX_S): on while the new zoom's tiles on screen are still loading
-function TL.swapping()
-  if swapZ == nil then return false end
-  if swapZ ~= cz or os.clock() - swapAt > SWAP_MAX_S then swapZ, backs = nil, nil return false end
-  return true
-end
 
 function TL.pending() return #queue end
 function TL.cached() return count end
