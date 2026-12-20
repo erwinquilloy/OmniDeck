@@ -2399,6 +2399,28 @@ if NATIVE and not SPORT:
     step(0.2, 30)
     print('Betaflight GPS altitude OK')
 
+# MSL on Betaflight 4.5 (MomoBrut, 2026-12-20): disarmed the height starts at 0 from the 3D fix and MSL is the
+# sea level reading; armed the sensor is the height above the arming point and MSL = reading at the arm + it
+if NATIVE and not SPORT:
+    FIELD = 300.0
+    if 'GAlt' not in sensor_list: sensor_list.append('GAlt')
+    def gstep2(v, n=1):
+        for _ in range(n):
+            native['GAlt'] = v
+            step(0.2)
+    st['armed'] = False
+    gstep2(FIELD, 35)
+    assert abs(UIm.T.s.altMSL - FIELD) < 1 and abs(UIm.T.s.alt) < 1, ('disarmed: MSL and a height of 0', UIm.T.s.altMSL, UIm.T.s.alt)
+    st['armed'] = True
+    gstep2(FIELD, 2); gstep2(0.0, 3); gstep2(25.0, 5)
+    assert abs(UIm.T.s.alt - 25) < 1 and abs(UIm.T.s.altMSL - (FIELD + 25)) < 1, ('armed: height and MSL', UIm.T.s.alt, UIm.T.s.altMSL)
+    st['armed'] = False
+    gstep2(FIELD, 10)
+    assert abs(UIm.T.s.altMSL - FIELD) < 1 and abs(UIm.T.s.alt) < 1, ('disarmed again', UIm.T.s.altMSL, UIm.T.s.alt)
+    native.pop('GAlt', None); sensor_list.remove('GAlt')
+    step(0.2, 30)
+    print('Betaflight MSL: sea level disarmed, arm reading + height armed OK')
+
 # Betaflight over ELRS (MomoBrut, TX16S MK2, 2026-12-20): barometer altitude and GPS altitude but no
 # vertical-speed sensor on the radio (its OSD vario is worked out inside the flight controller):
 # the vario is worked out from the altitude, and the GPS altitude is the MSL
