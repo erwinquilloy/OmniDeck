@@ -562,8 +562,16 @@ function M.draw(x, y, w, h, s, o)
   if o.home then
     homeBadge(cx, cy, o.mini and 6 or 9, nil, x, y, w, h, true)
   elseif s.homeDist and s.homeBrg and not fallback then
-    local b = math.rad(s.homeBrg)
-    local hx, hy = scr(math.sin(b) * s.homeDist, math.cos(b) * s.homeDist)
+    -- home from its own position, so it stays on its spot of the map whatever the map's centre
+    -- is (fixed view: the aircraft isn't at the centre, and moves over the map). Without a home
+    -- position: the way from the aircraft (where it is on the map, ade / adn, plus the bearing)
+    local hx, hy
+    if s.homeLat and s.homeLon and lat then
+      hx, hy = scr((s.homeLon - lon) * 111320 * math.cos(math.rad(lat)), (s.homeLat - lat) * 111320)
+    else
+      local b = math.rad(s.homeBrg)
+      hx, hy = scr(ade + math.sin(b) * s.homeDist, adn + math.cos(b) * s.homeDist)
+    end
     local m = o.mini and 6 or 10
     if hx >= x + m and hx <= x + w - m and hy >= y + m and hy <= y + h - m then
       homeBadge(hx, hy, o.mini and 6 or 9, nil, x, y, w, h, true)
