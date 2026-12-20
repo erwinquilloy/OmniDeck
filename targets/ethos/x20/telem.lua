@@ -1315,7 +1315,7 @@ local nativeHomeAlt = nil
 -- -278 m, 2026-11-08). A drop of more than 10 m toward 0 within 5 s of arming is that switch:
 -- the value is then used as sent. INAV sends height above the arming point all along (~0 at the
 -- arm), newer Betaflight sea level all along; both still go through the subtraction.
-local homeAltAt, altRelative, mslBase = nil, false, nil
+local homeAltAt, altRelative = nil, false
 -- CRSF flight mode text. Disarmed is shown by a mark after the name: "*" on ArduPilot and
 -- Betaflight, and on Betaflight also "!" (arming disabled) or "?" (GPS rescue disabled).
 -- INAV sends OK, WAIT or !ERR instead. !FS! says nothing about arming, so keep the last state.
@@ -1542,21 +1542,12 @@ local function readNative(kind)
     end
     if isGpsAlt and nativeHomeAlt and not altRelative and homeAltAt and now() - homeAltAt < 5
        and math.abs(alt) < math.abs(nativeHomeAlt) - 10 then altRelative = true end
-    if isGpsAlt and armed == false then
-      -- disarmed: the sensor is sea level on every firmware. The height starts at 0 from the first 3D
-      -- fix (MomoBrut, Betaflight + ELRS, 2026-12-20) and the MSL box shows the sea level reading.
-      altRelative = false
-      if s.fix == 3 and mslBase == nil then mslBase = alt end
-      s.alt = mslBase and (alt - mslBase) or 0
-      s.altMSL = s.fix == 3 and alt or nil
-    else
-      if armed then mslBase = nil end
-      s.alt = (isGpsAlt and nativeHomeAlt and not altRelative) and (alt - nativeHomeAlt) or alt
-      if isGpsAlt then
-        -- Betaflight 4.5 turns the sensor into the height above the arming point at the arm: the sea
-        -- level is the reading taken at the arm plus that height (INAV: origin altitude + estimate)
-        s.altMSL = (altRelative and nativeHomeAlt) and (nativeHomeAlt + alt) or alt
-      end
+    if armed == false then altRelative = false end   -- disarmed, the sensor is sea level again
+    s.alt = (isGpsAlt and nativeHomeAlt and not altRelative) and (alt - nativeHomeAlt) or alt
+    if isGpsAlt then
+      -- Betaflight 4.5 turns the sensor into the height above the arming point at the arm (MomoBrut,
+      -- 2026-12-20): the sea level is the reading taken at the arm plus that height
+      s.altMSL = (altRelative and nativeHomeAlt) and (nativeHomeAlt + alt) or alt
     end
   end
   if s.vspd == nil then
@@ -1697,7 +1688,7 @@ function T.resetModel()
   textViaCrsf, homeBestDist, latPending, rawText, rawStatus = false, nil, nil, nil, nil
   msgBuf, msgLastLo, msgLastHi = "", nil, nil
   nativeHomeAlt, lastArmed = nil, nil
-  homeAltAt, altRelative, mslBase = nil, false, nil
+  homeAltAt, altRelative = nil, false
   linkKind, linkCheckAt = nil, -100
   srcCache, srcMissAt, srcQuery, srcAt = {}, {}, {}, {}
   sensorList, sensorListAt = nil, -100
