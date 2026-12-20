@@ -2399,26 +2399,6 @@ if NATIVE and not SPORT:
     step(0.2, 30)
     print('Betaflight GPS altitude OK')
 
-# MSL on Betaflight 4.5 (MomoBrut, 2026-12-20): disarmed MSL is the sea level reading; armed the sensor is the height above the arming point and MSL = reading at the arm + it
-if NATIVE and not SPORT:
-    FIELD = 300.0
-    if 'GAlt' not in sensor_list: sensor_list.append('GAlt')
-    def gstep2(v, n=1):
-        for _ in range(n):
-            native['GAlt'] = v
-            step(0.2)
-    st['armed'] = False
-    gstep2(FIELD, 35)
-    assert abs(UIm.T.s.altMSL - FIELD) < 1, ('disarmed: MSL', UIm.T.s.altMSL)
-    st['armed'] = True
-    gstep2(FIELD, 2); gstep2(0.0, 3); gstep2(25.0, 5)
-    assert abs(UIm.T.s.alt - 25) < 1 and abs(UIm.T.s.altMSL - (FIELD + 25)) < 1, ('armed: height and MSL', UIm.T.s.alt, UIm.T.s.altMSL)
-    st['armed'] = False
-    gstep2(FIELD, 10)
-    assert abs(UIm.T.s.altMSL - FIELD) < 1, ('disarmed again', UIm.T.s.altMSL)
-    native.pop('GAlt', None); sensor_list.remove('GAlt')
-    step(0.2, 30)
-    print('Betaflight MSL: sea level disarmed, arm reading + height armed OK')
 
 # Betaflight over ELRS (MomoBrut, TX16S MK2, 2026-12-20): barometer altitude and GPS altitude but no
 # vertical-speed sensor on the radio (its OSD vario is worked out inside the flight controller):
@@ -3222,6 +3202,28 @@ if not (L2SIM or L4SIM or L5SIM or NATIVE or OTX):
     assert 'THR' in txt and 'RPM' not in txt, ('THR mode', txt)
     del st['rpm1'], st['rpm2']
     print('RPM block OK')
+# MSL on Betaflight 4.5 (MomoBrut, 2026-12-20): disarmed MSL is the sea level reading; armed the sensor is the height above the arming point and MSL = reading at the arm + it
+if NATIVE and not SPORT:
+    FIELD = 300.0
+    if 'GAlt' not in sensor_list: sensor_list.append('GAlt')
+    def gstep2(v, n=1):
+        for _ in range(n):
+            native['GAlt'] = v
+            step(0.2)
+    st['armed'] = False
+    gstep2(FIELD, 35)
+    assert abs(UIm.T.s.altMSL - FIELD) < 1, ('disarmed: MSL', UIm.T.s.altMSL)
+    # the frame switches in the same step the arm shows (MomoBrut: both boxes then showed the same height)
+    st['armed'] = True
+    gstep2(0.0, 1); gstep2(30.0, 5)
+    assert abs(UIm.T.s.alt - 30) < 1 and abs(UIm.T.s.altMSL - (FIELD + 30)) < 1, ('arm and switch together', UIm.T.s.alt, UIm.T.s.altMSL)
+    st['armed'] = False
+    gstep2(FIELD, 10)
+    assert abs(UIm.T.s.altMSL - FIELD) < 1 and abs(UIm.T.s.alt) < 1, ('disarmed: height 0, MSL', UIm.T.s.alt, UIm.T.s.altMSL)
+    native.pop('GAlt', None); sensor_list.remove('GAlt')
+    step(0.2, 30)
+    print('Betaflight MSL: sea level disarmed, arm reading + height armed OK')
+
 print('EdgeTX checks OK', tag)
 
 # OD_BENCH=1: Lua instructions to decode ArduPilot CRSF passthrough frames (the EdgeTX limit is
