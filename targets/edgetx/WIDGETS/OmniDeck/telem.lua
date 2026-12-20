@@ -1526,7 +1526,7 @@ end
 -- Sensor check (page 5): what every native sensor resolved to on this radio, so a tester's
 -- photo shows exactly what the telemetry code reads. kind nil = the detected link.
 local CHECK_KEYS = { "lat", "lon", "mode", "roll", "pitch", "hdg", "alt", "vspd", "gspd", "aspd",
-                     "sats", "volt", "curr", "mah", "lq", "rssi" }
+                     "sats", "volt", "curr", "mah", "lq", "rssi", "rssi1", "rssi2" }
 local function qText(q)
   if type(q) == "string" then return '"' .. q .. '"' end
   if type(q) ~= "table" then return tostring(q) end
