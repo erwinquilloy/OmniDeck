@@ -450,7 +450,8 @@ function M.draw(x, y, w, h, s, o)
   -- screen angle of a bearing is bearing + rot (heading up: rot = -yaw).
   -- Tiles cannot be rotated cheaply on the radio, so a tiled map is always north up.
   if fixed and pLat ~= nil then
-    local fc = M.fixedCentre(pLat, pLon, w, h, ppm, useTiles and o.tz or -(o.level or 0), not useTiles)
+    local fc = M.fixedCentre(pLat, pLon, w, h, ppm, useTiles and o.tz or -(o.level or 0),
+                             not useTiles or (TL.full ~= nil and TL.full()))
     lat, lon = fc.lat, fc.lon
   end
   if not o.mini then M.fullFixed = fixed and pLat ~= nil end

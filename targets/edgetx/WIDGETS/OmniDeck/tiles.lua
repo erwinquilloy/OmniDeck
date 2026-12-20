@@ -187,8 +187,20 @@ local backs = nil          -- { bitmap, x, y, scale } of the kept zoom's tiles, 
 -- has nothing to drop or re-sort (most frames). The MK3 map page with a screen full of tiles was at
 -- 90-95 % of the Lua limit doing both on every frame
 local w0, w1, w2, w3, w4 = nil, nil, nil, nil, nil
+local wk0, wk1, wk2, wk3 = nil, nil, nil, nil   -- the keep bounds view() saw last
 local qNew = false
 local fmtExt = nil         -- extension that worked last; tried first
+-- EdgeTX gives all Lua bitmaps together 2 MB (LUA_MEM_EXTRA_MAX: about 100 tiles, less the panel and
+-- HUD bitmaps). Over it Bitmap.open returns an EMPTY bitmap, no error: kept as a tile it stayed
+-- blank until two zoom changes threw it away (MK3, 2026-12-20). A dropped tile counts until the GC
+-- has freed it. So: resident = tiles in memory, dropped ones included; the GC runs once there are
+-- GC_AT of them; the last zoom is kept only when both zooms fit in KEEP_MAX; an empty bitmap is
+-- never cached, the tile is tried again after freeing what isn't on the screen.
+local GC_AT, GC_MIN, KEEP_MAX, RETRY_S = 60, 4, 65, 0.5
+local resident = 0
+local full, fulls, retryAt = false, 0, 0   -- out of bitmap memory; times in a row; next try
+local lastGood = nil       -- a tile file that loaded (tells "memory full" from "broken file")
+local lastKey = nil        -- the file tryLoad() opened last
 
 function TL.setSet(s)
   if s ~= set then TL.clear() end
@@ -202,13 +214,21 @@ function TL.clear()
   cache, count, queue, queued, fmtExt = {}, 0, {}, {}, nil
   cz, keep, kz0, kn, backs = nil, nil, nil, 0, nil
   w0, qNew = nil, false
+  full, fulls, retryAt, lastGood = false, 0, 0, nil
   needGC = true
 end
 
 local function tryLoad(path)
   local ok, bmp = pcall(lcd.loadBitmap, path)
-  if ok and bmp ~= nil then return bmp end
+  if ok and bmp ~= nil then lastKey = path return bmp end
   return nil
+end
+
+-- an empty bitmap: no memory left, or a file EdgeTX can't read
+local function isEmpty(bmp)
+  if not (Bitmap and Bitmap.getSize) then return false end
+  local w = Bitmap.getSize(bmp)
+  return w == nil or w == 0
 end
 
 local EXTS = { ".jpg", ".bmp", ".png" }
@@ -264,7 +284,9 @@ end
 
 -- called by the map each frame with the visible tile range; drops everything else
 -- and re-orders the queue so tiles nearest the aircraft load first
-function TL.view(z, x0, y0, x1, y1, cxT, cyT)
+-- k0..k3 (optional): the tiles to keep instead of the range and its ring (the fixed view's present
+-- screen while the next one loads; the map page's window while the minimap is shown)
+function TL.view(z, x0, y0, x1, y1, cxT, cyT, k0, k1, k2, k3)
   if cz ~= nil and z ~= cz then
     -- a zoom step: the zoom left becomes the kept one (the one kept before is dropped, unless it is
     -- the zoom now shown: then it is the cache again, no SD reads), and is drawn stretched until
@@ -277,6 +299,7 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
       if keep then needGC = true end
     end
     keep, kz0, kn = old, cz, oldN
+    full, fulls, retryAt = false, 0, 0
     queue, queued = {}, {}
     -- stretched: only the old tiles over the new view (each one drawn costs Lua on every frame
     -- until the new zoom has loaded); none when going back to the kept zoom, already in memory
@@ -294,21 +317,30 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
       end
     end
     backs = #b > 0 and b or nil
+    -- both zooms don't fit (800 x 480): the old one goes, or the new one never loads whole
+    if kn + (x1 - x0 + 1) * (y1 - y0 + 1) > KEEP_MAX then
+      keep, kz0, kn, backs, needGC = nil, nil, 0, nil, true
+    end
   end
   cz = z
+  if k0 == nil then k0, k1, k2, k3 = x0 - 1, y0 - 1, x1 + 1, y1 + 1 end
   local same = w0 == z and w1 == x0 and w2 == y0 and w3 == x1 and w4 == y1
+               and wk0 == k0 and wk1 == k1 and wk2 == k2 and wk3 == k3
   if same and not qNew then return end
   w0, w1, w2, w3, w4, qNew = z, x0, y0, x1, y1, false
+  wk0, wk1, wk2, wk3 = k0, k1, k2, k3
   if same then order(queue, cxT, cyT) return end   -- only new tiles queued: nothing to drop
   local removed = 0
   for k in pairs(cache) do
     local kx = floor(k / UK)
     local ky = k - kx * UK
-    if kx < x0 - 1 or kx > x1 + 1 or ky < y0 - 1 or ky > y1 + 1 then
+    if kx < k0 or kx > k2 or ky < k1 or ky > k3 then
       cache[k] = nil
       removed = removed + 1
     end
   end
+  count = count - removed
+  full, fulls, retryAt = false, 0, 0   -- another window: try again at once
   local q = {}
   for _, e in ipairs(queue) do
     if e[1] == z and e[2] >= x0 - 1 and e[2] <= x1 + 1 and e[3] >= y0 - 1 and e[3] <= y1 + 1 then q[#q + 1] = e
@@ -318,20 +350,55 @@ function TL.view(z, x0, y0, x1, y1, cxT, cyT)
   queue = q
 end
 
+-- out of bitmap memory: everything not on the screen goes (the kept zoom, the tiles around it)
+local function trim()
+  keep, kz0, kn, backs = nil, nil, 0, nil
+  if w0 ~= nil then
+    for k in pairs(cache) do
+      local kx = floor(k / UK)
+      local ky = k - kx * UK
+      if kx < w1 or kx > w3 or ky < w2 or ky > w4 then cache[k] = nil count = count - 1 end
+    end
+  end
+  needGC = true
+end
+
 -- wakeup(): load at most n tiles (2-3 per wakeup measured best on the X20S)
 function TL.process(n)
   if set == nil or #queue == 0 then backs = nil return 0 end
-  if needGC then
+  if full and os.clock() < retryAt then return 0 end
+  if needGC or (resident >= GC_AT and resident - count - kn >= GC_MIN) then
     collectgarbage()
     collectgarbage()   -- second pass frees userdata with finalisers
     needGC = false
+    resident = count + kn
   end
   local done = 0
   while done < (n or 2) and #queue > 0 do
     local e = table.remove(queue, 1)
     queued[e[4]] = nil
     if cache[e[4]] == nil then
-      cache[e[4]] = loadTile(e[1], e[2], e[3])
+      local v = loadTile(e[1], e[2], e[3])
+      if v and isEmpty(v) then
+        -- a file that loaded before loads now too: this one is broken, not the memory full
+        local g = lastGood and tryLoad(lastGood)
+        if g and not isEmpty(g) then
+          resident = resident + 1
+          v = false
+        elseif fulls >= 3 and count == 0 then v = false   -- nothing of ours in memory: not a matter of room
+        else
+          full, fulls = true, fulls + 1
+          if fulls > 1 then retryAt = os.clock() + RETRY_S end
+          table.insert(queue, 1, e)
+          queued[e[4]] = true
+          trim()
+          return done
+        end
+      elseif v then
+        lastGood, full, fulls = lastKey, false, 0
+        resident = resident + 1
+      end
+      cache[e[4]] = v
       count = count + 1
       done = done + 1
     end
@@ -344,6 +411,8 @@ end
 function TL.backs() return backs end
 
 function TL.pending() return #queue end
+-- no room for another tile: the fixed view then takes its next centre with what has loaded
+function TL.full() return full end
 function TL.cached() return count end
 
 return TL

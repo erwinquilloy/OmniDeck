@@ -257,13 +257,24 @@ def hud_rect(pitch, roll, xmin, xmax, ymin, ymax, flags=0):
             fill(xmin, ytop, xmax - xmin, hgt)
 LCD_H_C = H
 bitmaps = {}
+# EdgeTX's limit for all Lua bitmaps together (LUA_MEM_EXTRA_MAX, 2 MB on the colour radios): once
+# over it Bitmap.open gives an empty bitmap, no error; memory comes back only when the GC has run
+BMP_MAX = 2 * 1024 * 1024
+bmp_mem = {'used': 0, 'peak': 0, 'refused': 0}
+def bmp_free(size): bmp_mem['used'] -= int(size)
 def bitmap_open(p):
     fp = sd_path(p)
     if not os.path.isfile(fp): return L.table_from({'_id': 0})   # EdgeTX: an empty bitmap, never nil
+    if bmp_mem['used'] > BMP_MAX:
+        bmp_mem['refused'] += 1
+        return L.table_from({'_id': 0})
     img = Image.open(fp)
     img = img.convert('RGBA') if img.mode in ('RGBA', 'LA', 'P') else img.convert('RGB')   # keep transparency
     bitmaps[id(img)] = img
-    return L.table_from({'_id': id(img)})
+    size = img.width * img.height * 2
+    bmp_mem['used'] += size
+    bmp_mem['peak'] = max(bmp_mem['peak'], bmp_mem['used'])
+    return G._OD_BMP(L.table_from({'_id': id(img), '_size': size}))
 def draw_bitmap(bmp, x, y, scale=100):
     if not bmp['_id']: return                                    # empty bitmap: EdgeTX draws nothing
     img = bitmaps[bmp['_id']]
@@ -283,6 +294,10 @@ def bitmap_size(bmp):   # OpenTX / EdgeTX Bitmap.getSize(bitmap) -> width, heigh
     if not bmp['_id']: return 0, 0
     img = bitmaps[bmp['_id']]
     return img.width, img.height
+G._OD_BMPFREE = bmp_free
+G._OD_BMP = L.eval('''(function() local free = _OD_BMPFREE
+  local mt = { __gc = function(b) free(b._size) end }
+  return function(b) return setmetatable(b, mt) end end)()''')
 G.Bitmap = L.table_from({'open': bitmap_open, 'getSize': bitmap_size})
 for k, v in {'LCD_W': W, 'LCD_H': H, 'CUSTOM_COLOR': CUSTOM, 'SOLID': 0, 'SMLSIZE': 0x200, 'MIDSIZE': 0x300,
              'DBLSIZE': 0x400, 'XXLSIZE': 0x500, 'TINSIZE': 0x600, 'VALUE': 1, 'BOOL': 2, 'CENTER': 0x10000, 'RIGHT': 0x20000,
@@ -2790,6 +2805,64 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
       return Bitmap.getSize(b)
     end''')()
     assert tuple(ysz) == (100, 100), 'Yaapu-only tile set loads its tile: %s' % (ysz,)
+    # bitmap memory (MK3, 2026-12-20: after a zoom step the map stayed blank or half blank until
+    # other zooms were visited): an 800 x 480 screen of tiles (9 x 6) at each zoom in turn, then
+    # flown across, with 0.6 MB of other bitmaps: every tile on the screen must be there in the end
+    G._OD_HOLD = lambda n: bmp_mem.__setitem__('used', bmp_mem['used'] + int(n))
+    _bo2 = G.Bitmap['open']
+    _img = Image.new('RGB', (100, 100), (40, 60, 90)); bitmaps[id(_img)] = _img
+    def _tile_open(p):   # any .jpg is a tile; "broken" ones can't be read
+        if bmp_mem['used'] > BMP_MAX: bmp_mem['refused'] += 1; return L.table_from({'_id': 0})
+        if G._OD_BROKEN and G._OD_BROKEN in p: return L.table_from({'_id': 0})
+        bmp_mem['used'] += 20000; bmp_mem['peak'] = max(bmp_mem['peak'], bmp_mem['used'])
+        return G._OD_BMP(L.table_from({'_id': id(_img), '_size': 20000}))
+    G._OD_TILE = _tile_open
+    L.execute('collectgarbage() collectgarbage()')
+    _held = bmp_mem['used']
+    bmp_mem['used'] = bmp_mem['peak'] = bmp_mem['refused'] = 0
+    mr = L.eval('''function()
+      _OD_HOLD(600000)
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      E.lcd.loadBitmap = function(p) if string.sub(p, -4) ~= ".jpg" then return nil end return _OD_TILE(p) end
+      TL.setSet({ label = "t", provider = "ESRI", type = "Satellite", minZ = 10, maxZ = 20 })
+      local clock = 0
+      local function blank(z, x0, y0, x1, y1, k0, k1, k2, k3)
+        TL.view(z, x0, y0, x1, y1, math.floor((x0 + x1) / 2), math.floor((y0 + y1) / 2), k0, k1, k2, k3)
+        local n = 0
+        for y = y0, y1 do for x = x0, x1 do
+          local b = TL.get(z, x, y)
+          if not b or Bitmap.getSize(b) == 0 then n = n + 1 end
+        end end
+        return n
+      end
+      local r = { zoom = 0, fly = 0, small = 0, broken = 0 }
+      for _, z in ipairs({ 20, 19, 18, 19, 20, 17, 18, 19 }) do
+        for _ = 1, 60 do blank(z, 500, 500, 508, 505) TL.process(2) end
+        r.zoom = math.max(r.zoom, blank(z, 500, 500, 508, 505))
+      end
+      for i = 1, 60 do    -- diagonal, a tile each way every 10 frames
+        for _ = 1, 10 do blank(19, 500 + i, 500 + i, 508 + i, 505 + i) TL.process(2) end
+        r.fly = math.max(r.fly, blank(19, 500 + i, 500 + i, 508 + i, 505 + i))
+      end
+      -- a file that can't be read: that tile alone stays empty, the rest load
+      _OD_BROKEN = "/702/704.jpg"
+      for _ = 1, 60 do blank(18, 700, 700, 708, 705) TL.process(2) end
+      r.broken = blank(18, 700, 700, 708, 705)
+      _OD_BROKEN = nil
+      -- 480 x 272: both zooms fit, the old one stays stretched underneath while the new one loads
+      TL.clear() TL.setSet({ label = "t", provider = "ESRI", type = "Satellite", minZ = 10, maxZ = 20 })
+      for _ = 1, 40 do blank(18, 500, 500, 505, 503) TL.process(2) end
+      blank(19, 1002, 1002, 1007, 1005)
+      r.kept = TL.backs() ~= nil
+      _OD_HOLD(-600000)
+      return r
+    end''')()
+    print('map tiles, 2 MB for bitmaps: blank after zooming %d, flying %d, broken file %d (its own); 480 wide keeps the old zoom: %s; peak %.2f MB, refused %d'
+          % (mr.zoom, mr.fly, mr.broken, mr.kept, bmp_mem['peak'] / 1e6, bmp_mem['refused']))
+    assert mr.zoom == 0 and mr.fly == 0 and mr.broken == 1 and mr.kept, ('tiles within the bitmap memory', dict(mr))
+    L.execute('collectgarbage() collectgarbage()')
+    bmp_mem['used'] = _held
     # zoom without a blank map (1.0.1h, Marcin 2026-12-05): after a zoom step the last zoom's tiles are
     # drawn stretched until the new zoom's have loaded; that zoom stays in memory, so zooming back
     # reads nothing from the card
