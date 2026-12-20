@@ -1018,6 +1018,25 @@ local function sportPop()
   return any
 end
 
+-- ---------------------------------------------------------------- derived vertical speed
+-- No vertical-speed sensor on the radio (Betaflight sends none the radio can read although its OSD
+-- has a vario: MomoBrut, TX16S MK2, ELRS, 2026-12-20): worked out from the altitude, one step every
+-- 0.5 s or more and smoothed (the barometer's step is 0.1 m, so 0.2 m/s a step). A gap over 3 s
+-- starts again. A vario sensor, when there is one, is always used instead.
+local vsT, vsA, vsV = nil, nil, nil
+local function derivedVspd(a)
+  local t = now()
+  if a == nil then vsT, vsV = nil, nil return nil end
+  if vsT == nil or t - vsT > 3 then vsT, vsA, vsV = t, a, nil return nil end
+  local dt = t - vsT
+  if dt >= 0.5 then
+    local raw = (a - vsA) / dt
+    vsV = vsV and (vsV + 0.4 * (raw - vsV)) or raw
+    vsT, vsA = t, a
+  end
+  return vsV
+end
+
 -- ---------------------------------------------------------------- native sensors
 -- Used when no passthrough has been heard for 3 s (INAV, Betaflight, ArduPilot without
 -- passthrough). Each list starts with the INAV ETHOS dashboard's own queries, in its order
@@ -1031,6 +1050,7 @@ local NATIVE = {
   alt   = { crsf = { "GPS alt", "Altitude" },
             sport = { { category = TS, appId = 0x0100 }, { category = TS, appId = 0x0820 } } },
   vspd  = { crsf = { "VSpeed" },      sport = { { category = TS, appId = 0x0110 } } },
+  balt  = { crsf = { "Altitude" },    sport = { { category = TS, appId = 0x0100 } } },   -- barometer (for the derived vario)
   gspd  = { crsf = { "GPS speed" },   sport = { { category = TS, appId = 0x0830, subId = 0 } } },
   hdg   = { crsf = { "GPS Heading", "GPS heading", "Yaw" }, sport = { { category = TS, appId = 0x0840 } } },
   sats  = { crsf = { "GPS Satellites", "GPS satellites" },
@@ -1525,6 +1545,11 @@ local function readNative(kind)
     if isGpsAlt and nativeHomeAlt and not altRelative and homeAltAt and now() - homeAltAt < 5
        and math.abs(alt) < math.abs(nativeHomeAlt) - 10 then altRelative = true end
     s.alt = (isGpsAlt and nativeHomeAlt and not altRelative) and (alt - nativeHomeAlt) or alt
+    if isGpsAlt then s.altMSL = alt end   -- the LRS layout's MSL box (Betaflight / INAV send GPS altitude as MSL)
+  end
+  if s.vspd == nil then
+    local bv, bu = srcVal("balt", kind)
+    s.vspd = derivedVspd(bv and toM(bv, bu) or alt)
   end
   if s.lat and s.homeLat then s.homeDist, s.homeBrg = T.distBrg(s.lat, s.lon, s.homeLat, s.homeLon) end
 end

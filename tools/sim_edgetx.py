@@ -448,6 +448,7 @@ G.sportTelemetryPop = sport_pop
 G.sportTelemetryPush = lambda *a: True
 
 native = {}
+NO_VSPD = [False]   # a link with no vertical-speed sensor (Betaflight)
 units = {}       # EdgeTX unit numbers
 STICK = [-1024]   # the radio's throttle stick (getValue("thr"))
 def get_value(name):
@@ -489,6 +490,7 @@ def feed():
                        'GSpd': st['gs'] * 3.6, 'Hdg': st['yaw'], 'Yaw': st['yaw'], 'Sats': st['sats'],
                        'Roll': st['roll'], 'Ptch': -st['pitch'], 'RxBt': st['volt'], 'Curr': st['curr'],
                        'Capa': st['mah']})
+        if NO_VSPD[0]: native.pop('VSpd', None)
         if SPORT:
             native.update({'Tmp1': 14 if st['armed'] else 1, 'RSSI': 88 - feed_n[0] % 2, 'VFAS': st['volt']})
             for k in ('RxBt', 'Capa', 'Yaw'): native.pop(k, None)
@@ -2396,6 +2398,37 @@ if NATIVE and not SPORT:
     native.pop('GAlt', None); sensor_list.remove('GAlt')
     step(0.2, 30)
     print('Betaflight GPS altitude OK')
+
+# Betaflight over ELRS (MomoBrut, TX16S MK2, 2026-12-20): barometer altitude and GPS altitude but no
+# vertical-speed sensor on the radio (its OSD vario is worked out inside the flight controller):
+# the vario is worked out from the altitude, and the GPS altitude is the MSL
+if NATIVE and not SPORT:
+    NO_VSPD[0] = True
+    if 'GAlt' not in sensor_list: sensor_list.append('GAlt')
+    _a0 = st['alt']
+    native['GAlt'] = 400.0
+    step(0.2, 40)                                   # the sources are looked up again every 5 s
+    for _ in range(30):                             # 6 s climbing at 3 m/s
+        st['alt'] += 0.6
+        native['GAlt'] = 400.0 + (st['alt'] - _a0)
+        step(0.2)
+    _vs, _msl = UIm.T.s.vspd, UIm.T.s.altMSL
+    assert _vs is not None and abs(_vs - 3.0) < 0.6, ('derived vario while climbing 3 m/s', _vs)
+    assert _msl is not None and abs(_msl - (400.0 + st['alt'] - _a0)) < 1, ('MSL from the GPS altitude', _msl)
+    step(0.2, 30)                                   # level for 6 s
+    assert abs(UIm.T.s.vspd) < 0.4, ('derived vario level', UIm.T.s.vspd)
+    for _ in range(20):                             # 4 s sinking at 2 m/s
+        st['alt'] -= 0.4
+        native['GAlt'] = 400.0 + (st['alt'] - _a0)
+        step(0.2)
+    assert abs(UIm.T.s.vspd + 2.0) < 0.6, ('derived vario sinking 2 m/s', UIm.T.s.vspd)
+    NO_VSPD[0] = False
+    step(0.2, 10)
+    assert abs(UIm.T.s.vspd - st['vs']) < 0.2, ('a vario sensor is used when there is one', UIm.T.s.vspd, st['vs'])
+    st['alt'] = _a0
+    native.pop('GAlt', None); sensor_list.remove('GAlt')
+    step(0.2, 30)
+    print('Betaflight without a vario sensor: vario from the altitude, MSL from the GPS altitude OK')
 
 # ---- message grouping (1.0.1h): a repeating cycle of PreArm messages stays one line each, with a count
 def _grp_check(T, where):
