@@ -317,6 +317,14 @@ def dir_iter(p):
     it = iter(names)
     return lambda *a: next(it, None)
 G.dir = dir_iter
+# EdgeTX's del(path) (2.9 and later): 0 when deleted, 4 (FR_NO_FILE) when there is no such file
+def del_file(p):
+    fp = sd_path(p)
+    if os.path.isfile(fp):
+        os.remove(fp)
+        return 0
+    return 4
+G['del'] = del_file
 files = {}
 def io_open(p, mode='r'):
     fp = sd_path(p)
@@ -1721,6 +1729,19 @@ if SPORT and not NATIVE:
     assert len(ED._draft()[0]) == 1 and ED._draft()[0][1].cmd == 22, 'Del twice on the takeoff: new mission'
     _btn('Done')
     assert not ED.active and wd.page == 2, 'Done leaves the editor, stays on the map'
+    # an open editor: a guess (genGuess) leaves it open, a known Betaflight over MAVLink closes it
+    frame()
+    _tap(wd.editBtn.x + wd.editBtn.w / 2, wd.editBtn.y + wd.editBtn.h / 2)
+    assert UIm.editor().active
+    UIm.T.s.mavFc, UIm.T.s.genGuess = 'INAV', True
+    _ap_pump(); step(0.05)
+    assert UIm.editor().active, 'only a guess: the editor stays open'
+    UIm.T.s.mavFc, UIm.T.s.genGuess = 'Betaflight', None
+    _ap_pump(); step(0.05)
+    assert not UIm.editor().active, 'Betaflight over MAVLink closes the editor'
+    UIm.T.s.mavFc = None
+    for _ in range(80): _ap_pump(); step(0.05)      # ArduPilot again: the mission is downloaded again
+    print('mission editor: open through a guess, closed by Betaflight over MAVLink OK')
     # ---- VTOL items on a quadplane (Q_ENABLE 1): VTOL takeoff, VTOL land, transitions
     _ap.p['Q_ENABLE'] = 1.0
     frame()
@@ -1869,9 +1890,20 @@ if not NATIVE:
     step(0.2, 10)
     _mm = UIm.T.s.msgs
     assert UIm.T.s.mavFc == 'Betaflight' and UIm.T.s.mode == 'ACRO', ('BF from its arming text', UIm.T.s.mavFc, UIm.T.s.mode, [_mm[i].text for i in range(max(1, len(_mm) - 2), len(_mm) + 1)])
+    # ... and no mission editor there, as no PARAMS / TOOLS (momo 2026-12-22: EDIT still showed)
+    _pg, _am = wd.page, wd.apMission
+    wd.apMission, wd.page = 1, 2
+    frame()
+    assert wd.editBtn is None, 'Betaflight over MAVLink: no mission EDIT button'
     send_text('PreArm: Throttle too high', 2)
     step(0.2, 10)
     assert UIm.T.s.mavFc is None, ('an ArduPilot text undoes it', UIm.T.s.mavFc)
+    wd.page = 2
+    frame()
+    assert wd.editBtn is not None, 'ArduPilot again: EDIT is back'
+    wd.apMission, wd.page = _am, _pg
+    step(0.2, 2)
+    print('mission EDIT: hidden on Betaflight over MAVLink, shown on ArduPilot OK')
     UIm.T.s.prearmAt = None
     st['mode'] = _m0
     step(0.2, 5)
@@ -2726,7 +2758,8 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     del TEXTS[:]
     st_t.run(0)
     cv.img.save(os.path.join(OUT, 'etx_setup_%s.png' % tag))   # the tool draws the whole screen
-    _ver = _re_ver.search(open(os.path.join(HERE, '..', 'targets', 'edgetx', 'WIDGETS', 'OmniDeck', 'ui.lua'), encoding='utf-8').read()).group(1)
+    # (the copy under test: OD_TARGET_DIR when set, as build_edgetx.target_dir)
+    _ver = _re_ver.search(open(os.path.join(os.environ.get('OD_TARGET_DIR') or os.path.join(HERE, '..', 'targets', 'edgetx'), 'WIDGETS', 'OmniDeck', 'ui.lua'), encoding='utf-8').read()).group(1)
     assert ('OmniDeck Setup ' + _ver) in TEXTS, 'setup title shows the version %s: %s' % (_ver, TEXTS[:3])
     # row 1 = Telemetry link: ENTER, NEXT (Auto -> CRSF; S.Port runs NEXT again -> S.Port), ENTER.
     # The link the run uses: the widget reads the saved file, and a CRSF setting on an S.Port run
@@ -2888,13 +2921,173 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
       TL.clear() TL.setSet({ label = "t", provider = "ESRI", type = "Satellite", minZ = 10, maxZ = 20 })
       for _ = 1, 40 do blank(18, 500, 500, 505, 503) TL.process(2) end
       blank(19, 1002, 1002, 1007, 1005)
-      r.kept = TL.backs() ~= nil
+      r.kept = (TL.backs and TL.backs()) ~= nil
       _OD_HOLD(-600000)
       return r
     end''')()
     print('map tiles, 2 MB for bitmaps: blank after zooming %d, flying %d, broken file %d (its own); 480 wide keeps the old zoom: %s; peak %.2f MB, refused %d'
           % (mr.zoom, mr.fly, mr.broken, mr.kept, bmp_mem['peak'] / 1e6, bmp_mem['refused']))
-    assert mr.zoom == 0 and mr.fly == 0 and mr.broken == 1 and mr.kept, ('tiles within the bitmap memory', dict(mr))
+    assert mr.zoom == 0 and mr.fly == 0 and mr.broken == 1 and (mr.kept or os.environ.get('OD_ZOOM_BASE')), ('tiles within the bitmap memory', dict(mr))
+    # flying at a steady zoom (aircraft centred, north up): blank tiles seen on the screen while a
+    # tile row / column scrolls in. A frame = one wakeup (2 tiles loaded); the aircraft crosses a tile
+    # every FPT frames. The screen is complete first, then it flies 40 tiles east and 40 north-east.
+    for _fpt, _w, _h in ((2, 6, 4), (4, 6, 4), (8, 6, 4), (2, 9, 6), (4, 9, 6)):
+        fl = L.eval('''function(fpt, w, h)
+          _OD_HOLD(600000)
+          local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+          local TL = E.loadfile("tiles.lua")()
+          E.lcd.loadBitmap = function(p) if string.sub(p, -4) ~= ".jpg" then return nil end return _OD_TILE(p) end
+          TL.setSet({ label = "t", provider = "ESRI", type = "Satellite", minZ = 10, maxZ = 20 })
+          local blanks, frames, worst, first, log = 0, 0, 0, nil, {}
+          local function frame(cx, cy)
+            local x0, y0 = cx - math.floor(w / 2), cy - math.floor(h / 2)
+            local x1, y1 = x0 + w - 1, y0 + h - 1
+            TL.view(20, x0, y0, x1, y1, cx, cy)
+            local n = 0
+            for y = y0, y1 do for x = x0, x1 do
+              local b = TL.get(20, x, y)
+              if not b or Bitmap.getSize(b) == 0 then n = n + 1 end
+            end end
+            TL.process(2)
+            return n
+          end
+          for _ = 1, 60 do frame(958763, 634531) end             -- the screen, and the ring if it loads ahead
+          local px, py = 958763.5, 634531.5   -- z20 tile numbers at CMAC (Canberra), as large as most of the world's
+          for leg = 1, 2 do
+            for i = 1, 40 * fpt do
+              px = px + 1 / fpt
+              if leg == 2 then py = py + 1 / fpt end
+              local n = frame(math.floor(px), math.floor(py))
+              blanks, frames, worst = blanks + n, frames + 1, math.max(worst, n)
+              if first == nil then first = n end
+              if n == w * h and #log < 3 then log[#log + 1] = frames end
+            end
+            for _ = 1, 60 do frame(math.floor(px), math.floor(py)) end
+          end
+          _OD_HOLD(-600000)
+          local klo, khi = TL._keyRange()
+          return { blanks = blanks, frames = frames, worst = worst, held = TL.cached(), first = first, full = TL.full and TL.full(), log = table.concat(log, ','), klo = klo, khi = khi }
+        end''')(_fpt, _w, _h)
+        print('flying, %dx%d tiles, a tile every %d frames: %d blank-tile frames in %d (worst %d at once), %d tiles held; first %s, all-blank at [%s], full=%s, refused %d'
+              % (_w, _h, _fpt, fl.blanks, fl.frames, fl.worst, fl.held, fl.first, fl.log, fl.full, bmp_mem['refused']))
+        # EdgeTX's Lua is 32-bit (LUA_32BITS): a key past 2^24 is not exact there (1.0.1h-1.1.1i keyed
+        # x * 2^21 + y: every one-tile move dropped the whole screen on the radio, never in this 64-bit sim)
+        assert fl.klo is not None and fl.klo >= 0 and fl.khi < 2 ** 24, ('tile keys within 0 .. 2^24', fl.klo, fl.khi)
+        L.execute('collectgarbage() collectgarbage()')
+    zn = L.eval('''function()
+      _OD_HOLD(600000)
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      E.lcd.loadBitmap = function(p) if string.sub(p, -4) ~= ".jpg" then return nil end return _OD_TILE(p) end
+      TL.setSet({ label = "t", provider = "ESRI", type = "Satellite", minZ = 10, maxZ = 20 })
+      local function show(z, x) TL.view(z, x, 500, x + 5, 503, x + 2, 502) for tx = x, x + 5 do for ty = 500, 503 do TL.get(z, tx, ty) end end end
+      show(18, 500)
+      local first = TL.process(2)                          -- the first view: 2
+      for _ = 1, 40 do show(18, 500) TL.process(2) end
+      show(19, 700)
+      local n, zoom = 0, TL.process(2)                     -- after a zoom step: 4
+      while TL.pending() > 0 do show(19, 700) TL.process(2) n = n + 1 end
+      local ring = TL.process(2)                           -- the ring after it: 2
+      for _ = 1, 40 do show(19, 700) TL.process(2) end
+      show(19, 703)
+      show(19, 720)
+      local fly = TL.process(2)                            -- moving at the same zoom: 2
+      _OD_HOLD(-600000)
+      return { first = first, zoom = zoom, wakeups = n + 1, ring = ring, fly = fly }
+    end''')()
+    # right after a zoom step ZOOM_N tiles per wakeup (tiles.lua; 1.1.1m: 3, 1.1.1g's 4 made the MK3 miss
+    # taps), 2 otherwise
+    import re as _re
+    _zn = int(_re.search(r'local ZOOM_N, ZOOM_S = (\d+)', open(os.path.join(build_edgetx.target_dir(), 'WIDGETS', 'OmniDeck', 'tiles.lua'), encoding='utf-8').read()).group(1))
+    assert (zn.first, zn.zoom, zn.wakeups, zn.ring, zn.fly) == (2, _zn, -(-24 // _zn), 2, 2), ('%d tiles per wakeup after a zoom step only' % _zn, dict(zn))
+    print('zoom step: %d tiles per wakeup until the screen (24 tiles) is loaded in %d wakeups, 2 otherwise OK' % (_zn, zn.wakeups))
+    # 1.1.1j: stationary on a tile edge (MK3, 2026-12-22): the window flips one tile back and forth;
+    # only the column that leaves the ring may go, the screen stays loaded
+    je = L.eval('''function()
+      _OD_HOLD(600000)
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      E.lcd.loadBitmap = function(p) if string.sub(p, -4) ~= ".jpg" then return nil end return _OD_TILE(p) end
+      TL.setSet({ label = "t", provider = "ESRI", type = "Satellite", minZ = 10, maxZ = 20 })
+      local blank, late = 0, 0
+      local function frame(x0)
+        TL.view(20, x0, 634529, x0 + 8, 634533, x0 + 4, 634531)
+        local n = 0
+        for y = 634529, 634533 do for x = x0, x0 + 8 do local b = TL.get(20, x, y) if not b or Bitmap.getSize(b) == 0 then n = n + 1 end end end
+        TL.process(2)
+        return n
+      end
+      for _ = 1, 80 do frame(958759) end
+      local held = TL.cached()
+      for i = 1, 200 do
+        local n = frame((i % 7 < 3) and 958760 or 958759)
+        blank = blank + n
+        if i > 14 then late = late + n end   -- after the first two flips both windows are held
+      end
+      local lo, hi = TL._keyRange()
+      _OD_HOLD(-600000)
+      return { blank = blank, late = late, held = held, after = TL.cached(), lo = lo, hi = hi }
+    end''')()
+    # the first flip may find part of the new column not loaded yet (the ring is capped on 800 x 480); after
+    # it both windows stay held. 1.0.1h-1.1.1i emptied the whole screen at every flip on the radio
+    assert je.blank <= 5 and je.late == 0 and je.lo >= 0 and je.hi < 2 ** 24, ('tile edge jitter: blanks only at the first flip', dict(je))
+    print('tile edge jitter (window one tile back and forth, 200 frames): %d blank tile-frames at the first flip, 0 after; %d -> %d held, keys %d..%d OK' % (je.blank, je.held, je.after, je.lo, je.hi))
+    # 1.1.1k: TL.draw draws every tile of the window at the same place as the per-tile loop it replaced
+    td = L.eval('''function()
+      _OD_HOLD(600000)
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      E.lcd.loadBitmap = function(p) if string.sub(p, -4) ~= ".jpg" then return nil end return _OD_TILE(p) end
+      E.lcd.setWindow(2000, 2000)
+      TL.setSet({ label = "t", provider = "ESRI", type = "Satellite", minZ = 10, maxZ = 20 })
+      local got, raw0 = {}, E.OD_RAW.bitmap
+      E.OD_RAW.bitmap = function(b, x, y) got[#got + 1] = x .. "," .. y end
+      local T, cx, cy, bad, n = TL.TILE, 400, 225, 0, 0
+      for i = 1, 8 do
+        local gx, gy = 95876312.37 + i * 137.3, 63453136.81 - i * 91.9
+        local x0, x1 = math.floor((gx - 400) / T), math.floor((gx + 400) / T)
+        local y0, y1 = math.floor((gy - 204) / T), math.floor((gy + 204) / T)
+        local fgx, fgy = math.floor(gx), math.floor(gy)
+        local function draw() TL.draw(20, x0, y0, x1, y1, cx - (fgx - x0 * T) - (gx - fgx), cy - (fgy - y0 * T) - (gy - fgy)) end
+        TL.view(20, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T))
+        draw()
+        for _ = 1, 60 do TL.view(20, x0, y0, x1, y1, math.floor(gx / T), math.floor(gy / T)) TL.process(2) end
+        got = {}
+        draw()
+        local want, m = {}, 0
+        for ty = y0, y1 do for tx = x0, x1 do want[math.floor(cx + tx * T - gx) .. "," .. math.floor(cy + ty * T - gy)] = true m = m + 1 end end
+        if #got ~= m then bad = bad + 1 end
+        for _, q in ipairs(got) do if not want[q] then bad = bad + 1 end end
+        n = n + #got
+      end
+      E.OD_RAW.bitmap = raw0
+      _OD_HOLD(-600000)
+      return { bad = bad, n = n }
+    end''')()
+    assert td.bad == 0 and td.n > 300, ('TL.draw: same tiles at the same places as the per-tile loop', dict(td))
+    print('tile draw: TL.draw put %d tiles at the same places as the per-tile loop OK' % td.n)
+    # 1.1.1: the same tile set in a new table (a rescan, a settings re-read with "*") keeps the cache;
+    # another set empties it
+    ss = L.eval('''function()
+      _OD_HOLD(600000)
+      local E = loadScript("/WIDGETS/OmniDeck/etx.lua", "bt")()
+      local TL = E.loadfile("tiles.lua")()
+      E.lcd.loadBitmap = function(p) if string.sub(p, -4) ~= ".jpg" then return nil end return _OD_TILE(p) end
+      local function set(lbl, p, t) return { label = lbl, provider = p, type = t, dirP = p, dirT = t, minZ = 10, maxZ = 20 } end
+      local function show() TL.view(18, 500, 500, 505, 503, 502, 502) for x = 500, 505 do for y = 500, 503 do TL.get(18, x, y) end end end
+      TL.setSet(set("GOOGLE Hybrid", "GOOGLE", "Hybrid"))
+      for _ = 1, 40 do show() TL.process(2) end
+      local r = { held = TL.cached() }
+      TL.setSet(set("GOOGLE Hybrid", "GOOGLE", "Hybrid"))       -- same set, new table
+      show()
+      r.kept, r.pend = TL.cached(), TL.pending()
+      TL.setSet(set("ESRI Satellite", "ESRI", "Satellite"))     -- another set
+      r.other = TL.cached()
+      _OD_HOLD(-600000)
+      return r
+    end''')()
+    assert ss.held >= 24 and ss.kept == ss.held and ss.pend == 0 and ss.other == 0, ('same set kept, another set emptied', dict(ss))
+    print('tile set: same set in a new table keeps %d tiles, another set empties the cache OK' % ss.kept)
     L.execute('collectgarbage() collectgarbage()')
     bmp_mem['used'] = _held
     # zoom without a blank map (1.0.1h, Marcin 2026-12-05): after a zoom step the last zoom's tiles are
@@ -3289,3 +3482,70 @@ if not (NATIVE or OTX):
     _p(5); _p(4); assert _T.s.mode == 'FBWA', ('ACRO then FBWA then ACRO', _T.s.mode)
     _p(5); _p(10); _p(10); assert _T.s.mode == 'AUTO', ('two packets change it', _T.s.mode)
     print('mode filter OK')
+
+# 1.1.1n: old compiled files (.luac) are deleted at the first start of a new build (main.lua's
+# selfClean: the package's build.txt against compiled.txt), never on later starts; an older
+# main.lua that ran (its build is not build.txt's) deletes them all and asks for a restart
+if not OTX:
+    _wd, _tl = sd_path('/WIDGETS/OmniDeck'), sd_path('/SCRIPTS/TOOLS')
+    os.makedirs(_tl, exist_ok=True)
+    _bt, _cp = os.path.join(_wd, 'build.txt'), os.path.join(_wd, 'compiled.txt')
+    _ship = open(_bt, encoding='utf-8').read()
+    assert open(_cp, encoding='utf-8').read() == _ship, 'the first start noted its build in compiled.txt'
+    def _mk(wd_names, tl_names):
+        for n in wd_names: open(os.path.join(_wd, n), 'w').close()
+        for n in tl_names: open(os.path.join(_tl, n), 'w').close()
+    def _luac():
+        return sorted([n for n in os.listdir(_wd) if n.endswith('.luac')] + ['TOOLS/' + n for n in os.listdir(_tl) if n.endswith('.luac')])
+    _env0 = G.OD_ENV
+    def _start():
+        return CALL('load', G.loadScript('/WIDGETS/OmniDeck/main.lua'))
+    os.remove(_cp)
+    _mk(['ui.luac', 'tiles.luac', 'etx.luac', 'main.luac'], ['OmniDeck Setup.luac', 'Other.luac'])
+    _d1 = _start()
+    assert _luac() == ['TOOLS/Other.luac', 'main.luac'], ('first start of a new build: the old .luac deleted', _luac())
+    assert open(_cp, encoding='utf-8').read() == _ship and _d1['name'] == 'OmniDeck' and _d1['background'] is not None
+    _mk(['ui.luac', 'tiles.luac'], ['OmniDeck Setup.luac'])
+    _start()
+    assert _luac() == ['TOOLS/OmniDeck Setup.luac', 'TOOLS/Other.luac', 'main.luac', 'tiles.luac', 'ui.luac'], ('later starts delete nothing', _luac())
+    with open(_bt, 'w', encoding='utf-8') as f: f.write('9.9.9z test')
+    _d3 = _start()
+    assert _luac() == ['TOOLS/Other.luac'], ('an older main.lua ran: every OmniDeck .luac deleted', _luac())
+    del TEXTS[:]
+    _w3 = _d3['create'](L.table_from({'x': 0, 'y': 0, 'w': W, 'h': H}))
+    _d3['refresh'](_w3, 0, None)
+    assert any('restart the radio' in t for t in TEXTS), ('... and a restart note instead of the old code', TEXTS[:3])
+    with open(_bt, 'w', encoding='utf-8') as f: f.write(_ship)
+    with open(_cp, 'w', encoding='utf-8') as f: f.write(_ship)
+    os.remove(os.path.join(_tl, 'Other.luac'))
+    G.OD_ENV = _env0
+    print('self-clean: first start of a new build deletes the old .luac (4; the fresh main.luac kept), later starts none, an older main.lua asks for a restart OK')
+
+# OD_REREAD=1 (1.1.1k): the update after a pause re-reads the settings (main.lua: refresh more than
+# 1 s apart). On the MK3 it was measured at 91 % of the limit (wakeup 47 %): which work is it?
+# A 1.5 s gap (telemetry keeps arriving), then one profiled update, by calling function, on the
+# main page and on the map page, next to an ordinary update for comparison
+if os.environ.get('OD_REREAD'):
+    def _gap_then_profile(page, label):
+        global _FIFO256
+        _FIFO256 = True    # the radio's 256-byte Lua telemetry queue: what a pause can leave queued
+        wd.page = page
+        step(0.5)
+        # an ordinary update, profiled
+        G._PROF = L.table_from({}); G._PROFCALLER = os.environ.get('OD_REREAD') != 'line'; G._PROFLINE = os.environ.get('OD_REREAD') == 'line'
+        frame(); n_ord = G._LASTN; p_ord = {str(k): int(v) for k, v in G._PROF.items()}
+        # a 1.5 s gap: telemetry arrives, no refresh
+        for _ in range(30):
+            sim_time[0] += 0.05
+            if sim_time[0] - last_feed[0] >= FEED_S - 1e-9:
+                last_feed[0] = sim_time[0]; feed()
+        G._PROF = L.table_from({}); G._PROFCALLER = os.environ.get('OD_REREAD') != 'line'; G._PROFLINE = os.environ.get('OD_REREAD') == 'line'
+        frame(); n_re = G._LASTN; p_re = {str(k): int(v) for k, v in G._PROF.items()}
+        G._PROF = None; G._PROFCALLER = False; G._PROFLINE = False
+        _FIFO256 = False
+        print('%s: ordinary update %d%%, update after a 1.5 s gap %d%% of the limit' % (label, n_ord, n_re))
+        rows = sorted(((p_re[k] - p_ord.get(k, 0), p_re[k], p_ord.get(k, 0), k) for k in p_re), reverse=True)
+        for d, a, b, k in rows[:12]:
+            print('   %+4d  (%3d vs %3d)  %s' % (d, a, b, k))
+    _gap_then_profile(1, 'main page')
+    _gap_then_profile(2, 'map page')

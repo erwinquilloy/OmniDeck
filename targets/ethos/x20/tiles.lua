@@ -201,8 +201,20 @@ local swapZ = nil          -- the zoom just changed to, until its tiles on scree
 local msgZ, msgUntil = nil, 0   -- "ZOOM n" over the map until then
 local SWAP_LOAD_N, SWAP_LOAD_S, ZOOM_MSG_S = 80, 0.2, 1
 
+-- The set is told by its folders, not by the table: OmniDeck's settings form scans the card again,
+-- which makes new tables for the same set, and taking those for a new set emptied the whole cache
+-- (EdgeTX 1.1.1i). A new table of the same set is only adopted.
+local setK = nil
+local function setKey(s)
+  if s == nil then return nil end
+  return tostring(s.provider) .. "|" .. tostring(s.type) .. "|" .. tostring(s.dirP) .. "|" .. tostring(s.dirT) .. "|" .. tostring(s.dirY)
+end
 function TL.setSet(s)
-  if s ~= set then TL.clear() end
+  if s ~= set then
+    local k = setKey(s)
+    if k == nil or k ~= setK then TL.clear() end
+    setK = k
+  end
   set = s
 end
 function TL.active() return set end

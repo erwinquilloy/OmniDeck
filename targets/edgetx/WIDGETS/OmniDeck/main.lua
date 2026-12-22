@@ -15,6 +15,65 @@
 ]]
 
 local ROOT = "/WIDGETS/OmniDeck/"
+
+-- Old compiled copies (1.1.1n). EdgeTX keeps a compiled .luac next to each .lua and uses it unless
+-- the .lua's file date is newer (an equal date keeps the .luac); it never deletes one. After an
+-- update whose files are not newer (going back to an older build, a copy that kept old dates) the
+-- old code ran: "delete the .luac files after updating". Now a package carries build.txt (its build,
+-- written by tools/build_edgetx.py, which also sets BUILD below and dates every file at the build),
+-- and OmniDeck notes in compiled.txt which build its .luac files belong to. At the first start of
+-- another build it deletes its .luac files (del(), EdgeTX 2.9 and later) and EdgeTX compiles the new
+-- ones; every later start only reads the two short files. Strings via string.*: EdgeTX 2.9 strings
+-- have no methods.
+local BUILD = "dev"
+local function readLine(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local ok, s = pcall(io.read, f, 80)
+  io.close(f)
+  if not ok or type(s) ~= "string" then return nil end
+  return string.match(s, "^[^\r\n]*")
+end
+-- the .luac files in a folder (only those starting with prefix, when given), keep excepted
+local function delLuac(path, prefix, keep)
+  for _, p in ipairs({ path, string.sub(path, 1, -2) }) do   -- dir() with and without the "/"
+    local names = {}
+    local ok = pcall(function() for name in dir(p) do names[#names + 1] = name end end)
+    if ok and #names > 0 then
+      local n = 0
+      for _, name in ipairs(names) do
+        if string.sub(name, -5) == ".luac" and name ~= keep
+           and (prefix == nil or string.sub(name, 1, #prefix) == prefix) then
+          if del(path .. name) == 0 then n = n + 1 end
+        end
+      end
+      return n
+    end
+  end
+  return 0
+end
+-- true: this main.lua is not the one shipped (an older compiled main ran), so a restart is needed
+local function selfClean()
+  if not (dir and del) then return false end                       -- EdgeTX 2.9 and later
+  local shipped = readLine(ROOT .. "build.txt")
+  if shipped == nil or shipped == "" then return false end        -- not from a package
+  if readLine(ROOT .. "compiled.txt") == shipped then return false end   -- this build is clean
+  -- this main.lua is the shipped one: EdgeTX has just compiled it from the new text, keep that
+  local fresh = shipped == BUILD
+  delLuac(ROOT, nil, fresh and "main.luac" or nil)
+  delLuac("/SCRIPTS/TOOLS/", "OmniDeck", nil)
+  local f = io.open(ROOT .. "compiled.txt", "w")
+  if f then io.write(f, shipped) io.close(f) end
+  return not fresh
+end
+if selfClean() then
+  -- an older main.lua ran (its compiled copy was not older than the new text): all compiled files
+  -- are gone now, so the next start runs the new build. Until then a note, not old code on new files
+  return { name = "OmniDeck", options = { { "Page", VALUE, 0, 0, 7 } },
+           create = function(zone) return { zone = zone } end, update = function() end,
+           refresh = function() lcd.drawText(8, 8, "OmniDeck updated: restart the radio", 0) end }
+end
+
 local E = loadScript(ROOT .. "etx.lua", OD_DEBUGLOAD and "T" or "bt")()
 local UI = E.loadfile("ui.lua")()
 
@@ -34,8 +93,8 @@ local function fixedPage(opt)
   return (type(p) == "number" and p >= 1 and p <= 7) and p or nil
 end
 
-local function apply(w)
-  local v, found = CFG.read()
+local function apply(w, why)
+  local v = CFG.read()
   for k, val in pairs(v) do
     if k ~= "voice" then w[k] = val end
   end
@@ -50,9 +109,12 @@ local function apply(w)
     w.zoomSource = nil
   end
   UI.AU.setBeep(w.beep)
-  -- map tiles (OmniDeck Setup): "*" = the first set found on the card, "" = off, else that set
+  -- map tiles (OmniDeck Setup): "*" = the first set found on the card, "" = off, else that set.
+  -- The card is scanned at create() and update() (calls of their own, with their own Lua limit);
+  -- the re-read inside a screen update (1.1.1l) takes the sets found then: the scan cost about 8 %
+  -- of that update's limit, the update after a pause that already carries the most
   if v.tileSet == "*" then
-    local sets = UI.scanTiles()
+    local sets = (why == "create" or why == "update") and UI.scanTiles() or UI.tileSetList()
     w.tileSet = sets[1] and sets[1].label or ""
   else
     w.tileSet = v.tileSet or ""
@@ -62,7 +124,7 @@ end
 local function create(zone, opt)
   local w = UI.create()
   w.zone = zone
-  apply(w)
+  apply(w, "create")
   UI.AU.greetNow()   -- the welcome now, with the voice just loaded (see audio.lua)
   w.homePage = fixedPage(opt)   -- arming / the summary timeout return here (nil = main)
   w.page = w.homePage or w.startPage or 1
@@ -77,7 +139,7 @@ local function create(zone, opt)
 end
 
 local function update(w, opt)
-  apply(w)
+  apply(w, "update")
   local p = fixedPage(opt)
   w.homePage = p
   if p then w.page = p end
@@ -198,7 +260,7 @@ local function refresh(w, evt, touch)
   -- back on screen after a pause (e.g. from OmniDeck Setup): read the settings again
   local now = getTime()
   local reread = now - (w.lastRefresh or now) > 100
-  if reread then apply(w) end
+  if reread then apply(w, "re-read") end
   w.lastRefresh = now
   -- full screen gets events; in a layout zone it shows the minimap only
   local zw, zh = w.zone.w, w.zone.h
@@ -217,6 +279,12 @@ local function refresh(w, evt, touch)
   -- S.Port: one value per frame, about 60 a second. OpenTX: 5 per update from a queue that keeps
   -- the newest 16 (etx.lua); each kind repeats, so a dropped old value is soon sent again
   E.OD_MAX_SPORT = E.OD_OTX and 5 or ((w.page == 1) and 6 or 10)
+  -- the update after a pause (back from a menu or another screen, the first ones after a start):
+  -- the telemetry queued meanwhile was read here, up to 10 frames before drawing, on top of the
+  -- settings read; with the page drawn that update reached 112-117 % of EdgeTX's Lua limit (sim),
+  -- "CPU limit" on the MK3 (measured there: 91 % with no map tiles). One frame before
+  -- drawing then; the rest is read after drawing, within what is left (T.drainCrsf), and next update
+  if reread and not E.OD_OTX then E.OD_MAX_CRSF, E.OD_MAX_SPORT = 1, 2 end
   -- OpenTX: an update that has just read the settings again, or the first one on a new page,
   -- skips this telemetry read: those updates carry extra work of their own (the settings file,
   -- the new page's first layout), and the values are a fraction of a second older for once
@@ -233,7 +301,17 @@ local function refresh(w, evt, touch)
   end
   pageSwitch(w)
   event(w, evt, touch)
-  UI.paint(w)
+  -- (1.1.1l) the update after a pause (back from a menu or another screen, the first ones after a
+  -- start) and the one that finds another model draw nothing: they carry the settings read, the
+  -- model reset and what queued meanwhile, and drawn as well they reached EdgeTX's Lua limit ("CPU
+  -- limit": 91 % on the MK3 with no map tiles; sim up to 117 %). The next update draws, about a
+  -- tenth of a second later
+  -- ... and so does the update that loaded a large module (params.lua for the mission download or
+  -- the PARAMS page, tools.lua, medit.lua): running the file took half of the limit (MK3)
+  local loaded = UI.takeLoaded and UI.takeLoaded()
+  local skip = (reread or w.skipPaint or loaded) and not E.OD_OTX
+  w.skipPaint = nil
+  if not skip then UI.paint(w) end
   -- then catch up on queued telemetry with what is left of this update's Lua budget
   if w.linkMode ~= UI.T.LINK_SPORT then UI.T.drainCrsf(DRAIN_PCT, 12) end
 end

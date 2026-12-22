@@ -157,9 +157,10 @@ end
 -- east-west against half its width, north-south against half its height, so on a wide
 -- screen the aircraft uses the whole map before it zooms out (the ring circle is the
 -- shorter side only). Out at TILE_EDGE of the edge; back in one zoom when the aircraft
--- would sit at TILE_IN_AT of that at the closer zoom (about 32 % of the edge now).
+-- would sit at TILE_IN_AT of that at the closer zoom (about 25 % of the edge now: it was 32 %, and
+-- the map zoomed in and out again too often near the edge, reloading the tiles each time).
 M.TILE_EDGE = 0.9
-M.TILE_IN_AT = 0.7
+M.TILE_IN_AT = 0.55
 -- metres per pixel that keeps an aircraft at (de, dn) metres from home inside TILE_EDGE
 function M.mppNeeded(de, dn, hw, hh)
   return math.max(math.abs(de) / hw, math.abs(dn) / hh) / M.TILE_EDGE

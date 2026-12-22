@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.1d"
+local VERSION = "1.1.1"
 
 local function need(name) return assert(loadfile(name))() end
 local T = need("telem.lua")
@@ -46,6 +46,11 @@ MI.init(T)
 -- radio that never uses it carries none of it
 local PR = nil
 local paramsErr, paramsRetryAt = nil, 0   -- the last failed load of params.lua (see params())
+-- (1.1.1l) a large module was loaded in this update (params.lua with its lists, tools.lua,
+-- medit.lua): running a module's file counts against EdgeTX's per-update Lua limit, and the
+-- mission download loaded params.lua in a wakeup that also drew the page: 96 % on the MK3 (wakeup
+-- 50 %, 2026-12-22), "CPU limit" with map tiles. main.lua leaves that update undrawn
+local justLoaded = false
 local function params()
   -- params.txt (one shared file next to the widget): the pilot's own lists (Params page = User)
   if not PR then
@@ -70,13 +75,14 @@ local function params()
       error(paramsErr, 0)
     end
     PR, paramsErr = p, nil
+    justLoaded = true
   end
   return PR
 end
 local ED = nil   -- mission editor (medit.lua), see editor() below COL
 -- TOOLS page (tools.lua): loaded the first time the page is opened, dropped with the PARAMS module
 local TO = nil
-local function tools() if not TO then TO = need("tools.lua") end return TO end
+local function tools() if not TO then TO = need("tools.lua") justLoaded = true end return TO end
 
 -- the PARAMS code (about 210 KB) leaves memory 10 s after the page is left, so it costs nothing
 -- until it is opened again (then it reloads, and the open tab is read again). Not while the
@@ -751,11 +757,13 @@ end
 -- mission editor (medit.lua): EdgeTX TX16S / MK3 and the X20 family only (big touch screens),
 -- loaded the first time EDIT is tapped
 local function editor()
-  if not ED then ED = need("medit.lua") ED.init(MAP, params(), COL) end
+  if not ED then ED = need("medit.lua") ED.init(MAP, params(), COL) justLoaded = true end
   return ED
 end
 local function editAllowed(w, W, H)
-  return w.apMission == 1 and T.s.fc == "ArduPilot" and W >= 480 and H >= 272
+  -- not Betaflight / INAV over mLRS MAVLink (s.mavFc; s.fc stays "ArduPilot" there) nor ELRS MAVLink
+  -- mode: no mission can be sent, as PARAMS and TOOLS (momo, Betaflight + mLRS: EDIT still showed)
+  return w.apMission == 1 and T.s.fc == "ArduPilot" and not T.s.mavFc and not T.s.elrsMav and W >= 480 and H >= 272
 end
 
 local function mapOpts(w, mini)
@@ -1620,7 +1628,10 @@ local function wakeup(w)
   -- model is picked, and the top bar kept the old name (TX16S MK3 2026-11-25)
   if os.clock() - (w.modelAt or -10) >= (OD_LITE and 2 or 1) then
     w.modelAt = os.clock()
-    if T.checkModel() then freshStart(w) AU.greetAgain() end
+    if T.checkModel() then
+      w.skipPaint = true   -- (main.lua: this update draws nothing, it carries the model reset)
+      freshStart(w) AU.greetAgain()
+    end
     local n = T.modelName()
     if n ~= w.modelName then w.modelName = n end
   end
@@ -1681,7 +1692,7 @@ local function wakeup(w)
   -- aircraft nears the edge, so the aircraft always stays on the map, and back in one step
   -- at a time (at most every ZOOM_IN_S) once the aircraft is well inside the closer range.
   if w.zoomMode == 1 then
-    local ZOOM_IN_S = 2
+    local ZOOM_IN_S, TILE_ZOOM_IN_S = 2, 12
     local now = os.clock()
     if flight == "armed" then
       w.level = 1
@@ -1690,6 +1701,9 @@ local function wakeup(w)
     local d = s.homeDist
     if d and s.homeLat then
       local slow = now - (w.zoomInAt or -100) >= ZOOM_IN_S
+      -- tile map: every zoom step reloads the tiles, so a closer zoom waits longer after any step (in
+      -- or out), and the aircraft has to be well inside it (MAP.TILE_IN_AT)
+      local slowT = now - (w.zoomInAt or -100) >= TILE_ZOOM_IN_S
       if ts then
         local r = MAP.lastRadiusPx or 150
         local hw, hh = MAP.lastHalfW or r, MAP.lastHalfH or r
@@ -1702,8 +1716,8 @@ local function wakeup(w)
         end
         local z = MAP.tileZForMpp(need, s.homeLat, ts.minZ, ts.maxZ, TL)
         if z < w.tz then
-          w.tz = z
-        elseif w.tz < ts.maxZ and slow and need <= MAP.TILE_IN_AT * TL.mpp(s.homeLat, w.tz + 1) then
+          w.tz, w.zoomInAt = z, now
+        elseif w.tz < ts.maxZ and slowT and need <= MAP.TILE_IN_AT * TL.mpp(s.homeLat, w.tz + 1) then
           w.tz, w.zoomInAt = w.tz + 1, now
         end
       else
@@ -1748,14 +1762,16 @@ local function wakeup(w)
   elseif inavDirty then
     -- INAV values changed in flight: stored (EEPROM) after the disarm, whatever page is open
     paramsFor(w).missionWakeup(s)
-  elseif w.apMission == 1 and s.fc == "ArduPilot" and not s.elrsMav and T.alive() then
+  elseif w.apMission == 1 and s.fc == "ArduPilot" and not s.mavFc and not s.elrsMav and T.alive() then
     -- ArduPilot mission download (Stratos firmware, MAVlite) on every other page
     paramsFor(w).missionWakeup(s)
     w.apMissionUsed = true
   end
   -- setting switched Off: the downloaded mission leaves the map (a mission file shows again)
   -- ... and so does a flight controller other than ArduPilot (INAV / Betaflight after a swap)
-  local notAp = s.fc ~= nil and s.fc ~= "ArduPilot"
+  -- (over MAVLink too: s.mavFc, but not while it is only a guess, genGuess: that can be an ArduPilot,
+  -- and an open editor would lose its unsent mission)
+  local notAp = (s.fc ~= nil and s.fc ~= "ArduPilot") or (s.mavFc ~= nil and not s.genGuess)
   if (w.apMission ~= 1 or notAp) and w.apMissionUsed then
     w.apMissionUsed = nil
     MI.setAp(nil)
@@ -2042,4 +2058,8 @@ return {
   editor = function() return ED end,   -- test harness: the mission editor, once opened
   -- the settings list the tile sets on the card; the pages use the same list
   scanTiles = function() tileSets = TL.scan() return tileSets end,
+  -- the sets found already (scanned once, the first time): for the settings read (main.lua apply)
+  tileSetList = function() if tileSets == nil then tileSets = TL.scan() end return tileSets end,
+  -- (main.lua) true once after an update that loaded a large module: that update is not drawn
+  takeLoaded = function() local j = justLoaded justLoaded = false return j end,
 }

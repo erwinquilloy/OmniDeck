@@ -166,9 +166,10 @@ end
 -- east-west against half its width, north-south against half its height, so on a wide
 -- screen the aircraft uses the whole map before it zooms out (the ring circle is the
 -- shorter side only). Out at TILE_EDGE of the edge; back in one zoom when the aircraft
--- would sit at TILE_IN_AT of that at the closer zoom (about 32 % of the edge now).
+-- would sit at TILE_IN_AT of that at the closer zoom (about 25 % of the edge now: it was 32 %, and
+-- the map zoomed in and out again too often near the edge, reloading the tiles each time).
 M.TILE_EDGE = 0.9
-M.TILE_IN_AT = 0.7
+M.TILE_IN_AT = 0.55
 -- metres per pixel that keeps an aircraft at (de, dn) metres from home inside TILE_EDGE
 function M.mppNeeded(de, dn, hw, hh)
   return math.max(math.abs(de) / hw, math.abs(dn) / hh) / M.TILE_EDGE
@@ -543,12 +544,11 @@ function M.draw(x, y, w, h, s, o)
       hide = TL.pending() > 0
     end
     if not hide then
-      for ty = y0, y1 do
-        for tx = x0, x1 do
-          local bmp = TL.get(z, tx, ty)
-          if bmp then lcd.drawBitmap(I(cx + tx * T - gx), I(cy + ty * T - gy), bmp) end
-        end
-      end
+      -- all the screen's tiles in one call (tiles.lua TL.draw: a fraction of the Lua per tile).
+      -- Tile (x0, y0)'s corner, worked out in whole pixels first: on EdgeTX's 32-bit Lua, x0 * T
+      -- at z20 (87 million) is only exact as an integer, and gx is a float
+      local fgx, fgy = I(gx), I(gy)
+      TL.draw(z, x0, y0, x1, y1, cx - (fgx - x0 * T) - (gx - fgx), cy - (fgy - y0 * T) - (gy - fgy))
     end
     if hide and not bk and not o.mini then
       lcd.color(C.text)

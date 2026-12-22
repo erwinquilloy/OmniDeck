@@ -1808,7 +1808,7 @@ if not NATIVE:   # copter speeds: GS only (AS dropped, WIND 0 hidden until non-z
     _dp(0x500C, 10); assert Tm.s.windSpd == 0, ('plane WIND 0 shown', Tm.s.windSpd)
     Tm.s.frame, Tm.s.aspd, Tm.s.gspd, Tm.s.windSpd, Tm.s.windDir, Tm.s.windSeen = _sv
     print('copter speeds: AS dropped, WIND 0 hidden until non-zero; plane unchanged')
-for la, lo in (() if NATIVE else ((14.1749166, 121.2435277), (-33.86, 151.21), (51.48, -0.12), (40.7, -74.0))):
+for la, lo in (() if NATIVE else ((35.6764, 139.6500), (-33.86, 151.21), (51.48, -0.12), (40.7, -74.0))):
     Tm.decodePassthrough(0x0800, mlrs_latlng(la, False))
     Tm.decodePassthrough(0x0800, mlrs_latlng(lo, True))
     assert abs(S.lat - la) < 1e-5 and abs(S.lon - lo) < 1e-5, 'mLRS position %s %s -> %s %s' % (la, lo, S.lat, S.lon)
@@ -3158,6 +3158,20 @@ if SPORT and not NATIVE:
         _btn('Done')
         assert not ED.active and widget.page == 2, 'X20: Done leaves the editor'
         print('X20 mission editor: EDIT, add, +1 m / -1 m, Type, Send (written + verified), Done OK')
+        # 1.1.1m: an open editor stays open while Betaflight / INAV over MAVLink is only a guess
+        # (genGuess: it can be an ArduPilot) and closes once it is known
+        cv = Canvas(); wt['paint'](widget)
+        eb = widget.editBtn
+        _tap(eb.x + eb.w / 2, eb.y + eb.h / 2)
+        assert ED.active, 'X20: EDIT opens the editor again'
+        Tm.s.mavFc, Tm.s.genGuess = 'INAV', True
+        step(0.2)
+        assert ED.active, 'X20: only a guess, the editor stays open'
+        Tm.s.mavFc, Tm.s.genGuess = 'Betaflight', None
+        step(0.2)
+        assert not ED.active, 'X20: Betaflight over MAVLink closes the editor'
+        Tm.s.mavFc = None
+        print('X20 mission editor: open through a guess, closed by Betaflight over MAVLink OK')
     widget.apMission = 0
     step(0.2)
 # ---- PX4 PARAMS over the mLRS bridge (OD_PX4=copter|plane|vtol, CRSF): mLRS sends its passthrough
@@ -3277,9 +3291,20 @@ if not NATIVE:
     for _ in range(10):
         wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))
     assert 6 not in _seen, ('PARAMS out of the cycle for Betaflight over MAVLink', _seen)
+    # 1.1.1m: ... and no mission EDIT button (X20), as no PARAMS (momo 2026-12-22: EDIT still showed)
+    _pg0, _am0 = widget.page, widget.apMission
+    widget.apMission, widget.page = 1, 2
+    cv = Canvas(); wt['paint'](widget)
+    assert not widget.editBtn, 'Betaflight over MAVLink: no mission EDIT button'
+    widget.apMission, widget.page = _am0, _pg0
     text('PreArm: Throttle too high', 2)
     for _ in range(10): step(0.2)
     assert Tm.s.mavFc is None and Tm.s.mode == 'CIRCLE', ('an ArduPilot text undoes it', Tm.s.mavFc, Tm.s.mode)
+    widget.apMission, widget.page = 1, 2
+    cv = Canvas(); wt['paint'](widget)
+    assert bool(widget.editBtn) == (W > 480), ('ArduPilot again: EDIT back on the X20 (the X18 has no editor)', widget.editBtn)
+    widget.apMission, widget.page = _am0, _pg0
+    print('mission EDIT (Ethos %s): hidden on Betaflight over MAVLink, back on ArduPilot OK' % tag)
     _seen = set()
     for _ in range(10):
         wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))

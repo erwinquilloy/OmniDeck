@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.1d"
+local VERSION = "1.1.1"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -704,7 +704,9 @@ local function editor()
   return ED
 end
 local function editAllowed(w, W, H)
-  return w.apMission == 1 and T.s.fc == "ArduPilot" and W >= 480 and H >= 272
+  -- not Betaflight / INAV over mLRS MAVLink (s.mavFc; s.fc stays "ArduPilot" there) nor ELRS MAVLink
+  -- mode: no mission can be sent, as PARAMS and TOOLS (momo, Betaflight + mLRS: EDIT still showed)
+  return w.apMission == 1 and T.s.fc == "ArduPilot" and not T.s.mavFc and not T.s.elrsMav and W >= 480 and H >= 272
 end
 
 local function mapOpts(w, mini)
@@ -1611,7 +1613,7 @@ local function wakeup(w)
   -- aircraft nears the edge, so the aircraft always stays on the map, and back in one step
   -- at a time (at most every ZOOM_IN_S) once the aircraft is well inside the closer range.
   if w.zoomMode == 1 then
-    local ZOOM_IN_S = 2
+    local ZOOM_IN_S, TILE_ZOOM_IN_S = 2, 12
     local now = os.clock()
     if flight == "armed" then
       w.level = 1
@@ -1620,6 +1622,9 @@ local function wakeup(w)
     local d = s.homeDist
     if d and s.homeLat then
       local slow = now - (w.zoomInAt or -100) >= ZOOM_IN_S
+      -- tile map: every zoom step reloads the tiles, so a closer zoom waits longer after any step (in
+      -- or out), and the aircraft has to be well inside it (MAP.TILE_IN_AT)
+      local slowT = now - (w.zoomInAt or -100) >= TILE_ZOOM_IN_S
       if ts then
         local r = MAP.lastRadiusPx or 150
         local hw, hh = MAP.lastHalfW or r, MAP.lastHalfH or r
@@ -1632,8 +1637,8 @@ local function wakeup(w)
         end
         local z = MAP.tileZForMpp(need, s.homeLat, ts.minZ, ts.maxZ, TL)
         if z < w.tz then
-          w.tz = z
-        elseif w.tz < ts.maxZ and slow and need <= MAP.TILE_IN_AT * TL.mpp(s.homeLat, w.tz + 1) then
+          w.tz, w.zoomInAt = z, now
+        elseif w.tz < ts.maxZ and slowT and need <= MAP.TILE_IN_AT * TL.mpp(s.homeLat, w.tz + 1) then
           w.tz, w.zoomInAt = w.tz + 1, now
         end
       else
@@ -1679,14 +1684,16 @@ local function wakeup(w)
   elseif inavDirty then
     -- INAV values changed in flight: stored (EEPROM) after the disarm, whatever page is open
     paramsFor(w).missionWakeup(s)
-  elseif w.apMission == 1 and s.fc == "ArduPilot" and not s.elrsMav and T.alive() then
+  elseif w.apMission == 1 and s.fc == "ArduPilot" and not s.mavFc and not s.elrsMav and T.alive() then
     -- ArduPilot mission download (Stratos firmware, MAVlite) on every other page
     paramsFor(w).missionWakeup(s)
     w.apMissionUsed = true
   end
   -- setting switched Off: the downloaded mission leaves the map (a mission file shows again)
   -- ... and so does a flight controller other than ArduPilot (INAV / Betaflight after a swap)
-  local notAp = s.fc ~= nil and s.fc ~= "ArduPilot"
+  -- (over MAVLink too: s.mavFc, but not while it is only a guess, genGuess: that can be an ArduPilot,
+  -- and an open editor would lose its unsent mission)
+  local notAp = (s.fc ~= nil and s.fc ~= "ArduPilot") or (s.mavFc ~= nil and not s.genGuess)
   if (w.apMission ~= 1 or notAp) and w.apMissionUsed then
     w.apMissionUsed = nil
     MI.setAp(nil)

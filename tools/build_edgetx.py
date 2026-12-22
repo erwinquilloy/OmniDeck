@@ -21,8 +21,10 @@ quicker to update). WIDGETS/OmniDeck/audio/<pack>/*.wav plus README.txt, to extr
 of the SD card. Default packs: every one with a name EdgeTX can use (4 letters at most).
 """
 import os
+import re
 import shutil
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, '..')
@@ -33,6 +35,18 @@ def target_dir(otx=False):
     if os.environ.get('OD_TARGET_DIR'):
         return os.environ['OD_TARGET_DIR']
     return os.path.join(REPO, 'targets', 'opentx' if otx else 'edgetx')
+
+
+# One build, one time (1.1.1n): main.lua's BUILD and build.txt name it, and every file of a zip
+# carries it as its date, so the radio's compiled copies (.luac, dated as the .lua they came from)
+# are older than every file of a later build and EdgeTX compiles the new ones (see main.lua)
+BUILD_TIME = time.localtime()
+
+
+def build_id(otx=False):
+    ui = open(os.path.join(target_dir(otx), 'WIDGETS', 'OmniDeck', 'ui.lua'), encoding='utf-8').read()
+    ver = re.search(r'local VERSION = "([^"]+)"', ui).group(1)
+    return '%s %s' % (ver, time.strftime('%Y-%m-%d %H:%M:%S', BUILD_TIME))
 
 
 def build(sd_root, audio=None, otx=False):
@@ -52,6 +66,16 @@ def build(sd_root, audio=None, otx=False):
     for name in os.listdir(dst):
         if name.endswith('.luac'):
             os.remove(os.path.join(dst, name))
+    if not otx:
+        # the build, for main.lua's clean-up of old compiled files (EdgeTX: del() since 2.9)
+        bid = build_id(otx)
+        with open(os.path.join(dst, 'build.txt'), 'w', encoding='utf-8', newline='') as f:
+            f.write(bid)
+        mp = os.path.join(dst, 'main.lua')
+        m = open(mp, encoding='utf-8', newline='').read()
+        assert m.count('local BUILD = "dev"') == 1, 'main.lua: no BUILD line to set'
+        with open(mp, 'w', encoding='utf-8', newline='') as f:
+            f.write(m.replace('local BUILD = "dev"', 'local BUILD = "%s"' % bid))
     return dst
 
 
@@ -71,15 +95,23 @@ def build_zip(out_zip, otx=False, audio_from=None, audio=None):
         else:
             build(sd, None, otx)
         names = []
+        stamp = BUILD_TIME[:6]   # every entry dated at the build (see BUILD_TIME)
+        def put(z, arc, data):
+            zi = zipfile.ZipInfo(arc, date_time=stamp)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            z.writestr(zi, data)
         with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as z:
             inst = os.path.join(target_dir(otx), 'INSTALL.txt')
             if os.path.isfile(inst):
-                z.write(inst, 'INSTALL.txt')
+                put(z, 'INSTALL.txt', open(inst, 'rb').read())
             for root, dirs, files in os.walk(sd):
                 dirs.sort()
                 rel = os.path.relpath(root, sd).replace(os.sep, '/')
                 if not files and not dirs:
-                    z.writestr(zipfile.ZipInfo(rel + '/'), b'')     # the empty missions / logs folders
+                    zd = zipfile.ZipInfo(rel + '/', date_time=stamp)   # the empty missions / logs folders
+                    zd.external_attr = (0o40755 << 16) | 0x10
+                    z.writestr(zd, b'')
                 for f in sorted(files):
                     arc = (rel + '/' if rel != '.' else '') + f
                     # the pilot's own list is never shipped (params_starter.txt is: the widget makes
@@ -87,12 +119,12 @@ def build_zip(out_zip, otx=False, audio_from=None, audio=None):
                     # build(): build() also writes straight onto a radio's card, where params.txt stays
                     if not otx and arc == 'WIDGETS/OmniDeck/params.txt':
                         continue
-                    z.write(os.path.join(root, f), arc)
+                    put(z, arc, open(os.path.join(root, f), 'rb').read())
             if audio_from:
                 with zipfile.ZipFile(audio_from) as old:
                     for n in old.namelist():
                         if n.startswith('WIDGETS/OmniDeck/audio/') and n.lower().endswith('.wav'):
-                            z.writestr(n, old.read(n))
+                            put(z, n, old.read(n))
         with zipfile.ZipFile(out_zip) as z:
             assert z.testzip() is None
             names = z.namelist()

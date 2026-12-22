@@ -1,10 +1,48 @@
-OmniDeck 1.1.0 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1.1 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
+
+WHAT'S NEW IN 1.1.1 (after 1.1.0)
+- Map tiles move smoothly again, as in 1.0.0: the whole map no longer empties when the aircraft
+  crosses a tile edge (or sits on one with the GPS drifting). Since 1.0.1h a number used to find
+  each tile was too big for EdgeTX's Lua; this was the "map outruns the tiles" report.
+- Map tiles: the tiles around the screen are loaded ahead, the side you are flying towards first,
+  so the map slides along without empty blocks filling in. After a zoom step the map fills from
+  the aircraft outward, three tiles at a time (1 to 2 s on a TX16S MK2, about 2.5 s on an MK3).
+- Map tiles stay inside EdgeTX's 2 MB for Lua pictures: the map no longer stays blank or half
+  blank on an 800x480 radio (also in the EdgeTX 1.1.0 download of 20 December).
+- No more "CPU limit" at start-up, after leaving a menu or another screen, on a model change or when
+  the mission download starts: those updates skip one drawing (a tenth of a second), and the map
+  tiles are drawn with much less Lua work.
+- Home-centred map: zooms back in only 12 s after any zoom step and only once the aircraft is well
+  inside the closer view (about a quarter of the way to the edge), so it no longer zooms in and
+  out near the edge. Zooming out stays immediate.
+- Fixed (Yaapu style) map view: home stays in place on the map.
+- Betaflight or INAV over mLRS MAVLink, and ELRS MAVLink mode: no mission EDIT button and no mission
+  download. No mission can be sent there, as with PARAMS and TOOLS.
+- Betaflight / INAV over CRSF: MSL altitude from the GPS altitude, and a vertical speed worked out
+  from the altitude when the receiver sends none. Betaflight 4.5: MSL keeps the sea level reading
+  after arming, and the height shows 0 while disarmed.
+- Sensor Check: a row for each antenna (RSSI1, RSSI2) on a diversity receiver.
+- Updating: OmniDeck now deletes the radio's old compiled files (.luac) itself. No need to delete
+  them by hand any more (see UPDATING below).
+
+UPDATING (do this every time):
+1. Copy the WIDGETS and SCRIPTS folders from the zip to the root of the card, over the old files.
+2. Eject the card and restart the radio. That's all: at the first start of a new version OmniDeck
+   deletes the radio's old compiled copies (.luac files) and EdgeTX makes new ones (EdgeTX 2.9 or
+   later). This works when updating from 1.1.0 or older too. If OmniDeck shows "OmniDeck updated:
+   restart the radio", restart it once more.
+3. Check the version in SYS > Tools > OmniDeck Setup. If it still shows the old version, or a Lua
+   error appears right after the update (such as "attempt to index a nil value"), delete the
+   .luac files by hand once: every .luac in WIDGETS/OmniDeck/, and OmniDeck Setup.luac and
+   OmniDeck Check.luac in SCRIPTS/TOOLS/. Then restart.
+   Coming from a 1.1.0 test build with the LR layout: delete WIDGETS/OmniDeck/layout4.lua and
+   WIDGETS/OmniDeck/fixed/l4_*.png.
 
 WHAT'S NEW IN 1.1.0 (final build, after 1.1.0i)
 - Main page layouts: OG (the default, as in 1.0.x), Neo, Blitz and LRS. The LR layout of the test
@@ -18,17 +56,6 @@ WHAT'S NEW IN 1.1.0 (final build, after 1.1.0i)
   always "--:--" on INAV / Betaflight over S.Port / F.Port.
 - Map tiles: the High Resolution Map Generator now has OmniDeck as an output target (see MAP
   TILES below).
-
-UPDATING (do this every time):
-1. Copy the WIDGETS and SCRIPTS folders from the zip to the root of the card, over the old files.
-2. DELETE every .luac file in WIDGETS/OmniDeck/ and its folders, and OmniDeck Setup.luac and
-   OmniDeck Check.luac in SCRIPTS/TOOLS/. They are the radio's compiled copies. Do it after the
-   copy has finished.
-3. Eject the card and restart the radio.
-   A Lua error right after an update (such as "attempt to index a nil value") means a .luac was
-   left behind: delete them again and restart.
-   Coming from a 1.1.0 test build with the LR layout: delete WIDGETS/OmniDeck/layout4.lua and
-   WIDGETS/OmniDeck/fixed/l4_*.png.
 
 WHAT'S NEW IN 1.1.0i (test build, after 1.0.1)
 - Your params.txt is never replaced by an update any more. The zips now carry params_starter.txt

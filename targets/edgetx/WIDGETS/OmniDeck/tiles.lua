@@ -168,10 +168,18 @@ end
 
 -- ---------------------------------------------------------------- cache + queue
 local set = nil            -- active tile set (from scan)
--- one zoom (cz) per table: key x * UK + y (a number: building "z/x/y" strings for every tile on
--- every frame, and parsing them back, was most of the MK3 map page's Lua time; Ethos test43 did the same)
+-- one zoom (cz) per table, keyed by a number (building "z/x/y" strings for every tile on every
+-- frame, and parsing them back, was most of the MK3 map page's Lua time; Ethos test43 did the same).
+-- The key is the tile's offset from an origin near the screen: (x - kox) * UK + (y - koy), always
+-- 0 .. 2^24. EdgeTX's Lua is 5.3 with 32-bit integers and single-precision floats (LUA_32BITS):
+-- 1.0.1h to 1.1.0 keyed x * 2^21 + y, which overflows there at any useful zoom (x runs up to 2^20
+-- at z20). The key still found its own tile, but read back it gave a tile far away, so every move of
+-- the window by one tile dropped the whole screen: the map emptied on a stationary aircraft on a
+-- tile edge (TX16S MK3, 2026-12-22) and in flight at every tile crossed, where 1.0.0's string
+-- keys kept up. The sims run 64-bit Lua and could not see it; they check the key range instead.
 local cache = {}           -- key -> bitmap, or false when the file is missing
-local UK = 2097152         -- 2^21: more than the tiles across at zoom 20
+local UK, KO = 4096, 2048  -- key row length; the origin sits KO tiles up and left of the first window
+local kox, koy = nil, nil  -- the key origin (tile x, y) for the current zoom
 local count = 0
 local queue, queued = {}, {}
 local needGC = false
@@ -189,6 +197,23 @@ local backs = nil          -- { bitmap, x, y, scale } of the kept zoom's tiles, 
 local w0, w1, w2, w3, w4 = nil, nil, nil, nil, nil
 local wk0, wk1, wk2, wk3 = nil, nil, nil, nil   -- the keep bounds view() saw last
 local qNew = false
+-- load ahead: once every tile on screen has loaded, the ring of one tile around it loads too (view()
+-- already keeps that ring), so a row or column scrolling in while the aircraft flies is there before
+-- it shows instead of filling in at the edge. Its own list, not the queue: the queue emptying still
+-- means "the screen is complete" (the fixed view takes its next screen then), and the screen always
+-- goes first. Built once per window; stops at AHEAD_MAX tiles held (the 2 MB for bitmaps) and when
+-- the memory is full. A tile missing on the card is tried once per window.
+local AHEAD_MAX = 66
+-- right after a zoom step the map is empty: ZOOM_N tiles per wakeup until the screen is loaded (at
+-- most ZOOM_S seconds), then process()'s own number (2) again. 1.1.1m: 3 (1.1.1g's 4 made the MK3
+-- miss taps: EdgeTX decodes a tile while loading it, inside the screen update). The MK3 updates about
+-- 7 times a second, so its 45-54 tiles take about 2.4 s instead of 3.5 s
+local ZOOM_N, ZOOM_S = 3, 4
+local zoomAt = nil         -- when the zoom step was, while its screen is loading
+local ahead, aI = {}, 1
+local a0, a1, a2, a3, a4 = nil, nil, nil, nil, nil
+local wcx, wcy = 0, 0      -- the window's centre tile
+local mvx, mvy = 0, 0      -- which way the centre has been moving (the ring loads that side first)
 local fmtExt = nil         -- extension that worked last; tried first
 -- EdgeTX gives all Lua bitmaps together 2 MB (LUA_MEM_EXTRA_MAX: about 100 tiles, less the panel and
 -- HUD bitmaps). Over it Bitmap.open returns an EMPTY bitmap, no error: kept as a tile it stayed
@@ -196,14 +221,26 @@ local fmtExt = nil         -- extension that worked last; tried first
 -- has freed it. So: resident = tiles in memory, dropped ones included; the GC runs once there are
 -- GC_AT of them; the last zoom is kept only when both zooms fit in KEEP_MAX; an empty bitmap is
 -- never cached, the tile is tried again after freeing what isn't on the screen.
-local GC_AT, GC_MIN, KEEP_MAX, RETRY_S = 60, 4, 65, 0.5
+local GC_AT, GC_MIN, KEEP_MAX, RETRY_S = 52, 4, 65, 0.5
 local resident = 0
 local full, fulls, retryAt = false, 0, 0   -- out of bitmap memory; times in a row; next try
 local lastGood = nil       -- a tile file that loaded (tells "memory full" from "broken file")
 local lastKey = nil        -- the file tryLoad() opened last
 
+-- The set is told by its folders, not by the table: a rescan of the card (a settings re-read with
+-- "Map tiles" on "*", OmniDeck Setup) makes new tables for the same set, and taking those for a
+-- new set emptied the whole cache. A new table of the same set is only adopted.
+local setK = nil
+local function setKey(s)
+  if s == nil then return nil end
+  return tostring(s.provider) .. "|" .. tostring(s.type) .. "|" .. tostring(s.dirP) .. "|" .. tostring(s.dirT) .. "|" .. tostring(s.dirY)
+end
 function TL.setSet(s)
-  if s ~= set then TL.clear() end
+  if s ~= set then
+    local k = setKey(s)
+    if k == nil or k ~= setK then TL.clear() end
+    setK = k
+  end
   set = s
 end
 function TL.active() return set end
@@ -213,7 +250,7 @@ function TL.clear()
   for k in pairs(cache) do cache[k] = nil end
   cache, count, queue, queued, fmtExt = {}, 0, {}, {}, nil
   cz, keep, kz0, kn, backs = nil, nil, nil, 0, nil
-  w0, qNew = nil, false
+  w0, qNew, a0, kox, koy, zoomAt = nil, false, nil, nil, nil, nil
   full, fulls, retryAt, lastGood = false, 0, 0, nil
   needGC = true
 end
@@ -264,7 +301,10 @@ function TL.get(z, x, y)
     if cz ~= nil then return nil end   -- view() changes the zoom first; this only starts the first one
     cz = z
   end
-  local k = x * UK + y
+  if kox == nil then kox, koy = x - KO, y - KO end
+  -- (no range check here, every tile of every update: view() has moved the origin for the window
+  -- and the tiles it keeps, the fixed view's next screen and the minimap's keep window included)
+  local k = (x - kox) * UK + (y - koy)
   local v = cache[k]
   if v == nil and not queued[k] then queued[k] = true queue[#queue + 1] = { z, x, y, k } qNew = true end
   return v
@@ -288,53 +328,47 @@ end
 -- screen while the next one loads; the map page's window while the minimap is shown)
 function TL.view(z, x0, y0, x1, y1, cxT, cyT, k0, k1, k2, k3)
   if cz ~= nil and z ~= cz then
-    -- a zoom step: the zoom left becomes the kept one (the one kept before is dropped, unless it is
-    -- the zoom now shown: then it is the cache again, no SD reads), and is drawn stretched until
-    -- the new zoom has loaded
-    local old, oldN = cache, count
-    local back = kz0 == z
-    if back then cache, count = keep, kn
-    else
-      cache, count = {}, 0
-      if keep then needGC = true end
-    end
-    keep, kz0, kn = old, cz, oldN
+    -- a zoom step, as in 1.0.0: the old zoom goes at once, nothing is kept or drawn stretched under
+    -- the new one (the map is empty until its tiles load, two per wakeup, nearest first). Only the
+    -- cheaper cache of 1.0.1h and later stays: this is the 1.0.0 look at a lower Lua cost
+    for k in pairs(cache) do cache[k] = nil end
+    cache, count = {}, 0
+    keep, kz0, kn, backs = nil, nil, 0, nil
+    needGC = true
     full, fulls, retryAt = false, 0, 0
     queue, queued = {}, {}
-    -- stretched: only the old tiles over the new view (each one drawn costs Lua on every frame
-    -- until the new zoom has loaded); none when going back to the kept zoom, already in memory
-    local f, b = 2 ^ (z - kz0), {}
-    if not back and (f == 2 or f == 0.5 or f == 4 or f == 0.25) then
-      local sc = floor(100 * f)
-      local tf = TILE * f
-      local px0, px1, py0, py1 = (x0 - 1) * TILE, (x1 + 2) * TILE, (y0 - 1) * TILE, (y1 + 2) * TILE
-      for k, v in pairs(keep) do
-        if v then
-          local kx = floor(k / UK)
-          local bx, by = kx * tf, (k - kx * UK) * tf
-          if bx < px1 and bx + tf > px0 and by < py1 and by + tf > py0 then b[#b + 1] = { v, bx, by, sc } end
-        end
-      end
-    end
-    backs = #b > 0 and b or nil
-    -- both zooms don't fit (800 x 480): the old one goes, or the new one never loads whole
-    if kn + (x1 - x0 + 1) * (y1 - y0 + 1) > KEEP_MAX then
-      keep, kz0, kn, backs, needGC = nil, nil, 0, nil, true
-    end
+    kox, koy, a0 = nil, nil, nil
+    zoomAt = os.clock()
   end
   cz = z
   if k0 == nil then k0, k1, k2, k3 = x0 - 1, y0 - 1, x1 + 1, y1 + 1 end
+  -- the key origin: set at the first window of a zoom; moved only when the tiles to keep reach the
+  -- edge of its key range (about 2000 tiles flown: 75 km at z20). The keys change, so the cache goes
+  if kox == nil or k0 < kox or k2 >= kox + UK or k1 < koy or k3 >= koy + UK then
+    if kox ~= nil and next(cache) ~= nil then
+      for k in pairs(cache) do cache[k] = nil end
+      cache, count, needGC = {}, 0, true
+    end
+    queue, queued, a0 = {}, {}, nil
+    kox, koy = x0 - KO, y0 - KO
+  end
   local same = w0 == z and w1 == x0 and w2 == y0 and w3 == x1 and w4 == y1
                and wk0 == k0 and wk1 == k1 and wk2 == k2 and wk3 == k3
   if same and not qNew then return end
+  if w0 == z then
+    local dx, dy = cxT - wcx, cyT - wcy
+    if dx ~= 0 or dy ~= 0 then mvx, mvy = 0.5 * mvx + dx, 0.5 * mvy + dy end
+  else mvx, mvy = 0, 0 end
   w0, w1, w2, w3, w4, qNew = z, x0, y0, x1, y1, false
+  wcx, wcy = cxT, cyT
   wk0, wk1, wk2, wk3 = k0, k1, k2, k3
   if same then order(queue, cxT, cyT) return end   -- only new tiles queued: nothing to drop
   local removed = 0
+  local r0, r1, r2, r3 = k0 - kox, k1 - koy, k2 - kox, k3 - koy   -- the keep bounds as key offsets
   for k in pairs(cache) do
     local kx = floor(k / UK)
     local ky = k - kx * UK
-    if kx < k0 or kx > k2 or ky < k1 or ky > k3 then
+    if kx < r0 or kx > r2 or ky < r1 or ky > r3 then
       cache[k] = nil
       removed = removed + 1
     end
@@ -353,25 +387,68 @@ end
 -- out of bitmap memory: everything not on the screen goes (the kept zoom, the tiles around it)
 local function trim()
   keep, kz0, kn, backs = nil, nil, 0, nil
-  if w0 ~= nil then
+  if w0 ~= nil and kox ~= nil then
+    local r0, r1, r2, r3 = w1 - kox, w2 - koy, w3 - kox, w4 - koy
     for k in pairs(cache) do
       local kx = floor(k / UK)
       local ky = k - kx * UK
-      if kx < w1 or kx > w3 or ky < w2 or ky > w4 then cache[k] = nil count = count - 1 end
+      if kx < r0 or kx > r2 or ky < r1 or ky > r3 then cache[k] = nil count = count - 1 end
     end
   end
   needGC = true
 end
 
+local function aheadNear(a, b) return a[2] < b[2] end
+local function loadAhead(n)
+  if w0 == nil or w0 ~= cz or full or count >= AHEAD_MAX or kox == nil then return 0 end
+  if a0 ~= w0 or a1 ~= w1 or a2 ~= w2 or a3 ~= w3 or a4 ~= w4 then
+    a0, a1, a2, a3, a4 = w0, w1, w2, w3, w4
+    local m, t = 0, {}
+    for tx = w1 - 1, w3 + 1 do
+      for ty = w2 - 1, w4 + 1 do
+        if tx < w1 or tx > w3 or ty < w2 or ty > w4 then
+          m = m + 1
+          -- the side the aircraft is heading for first; the nearest first when it isn't moving
+          local rx, ry = tx - wcx, ty - wcy
+          t[m] = { (tx - kox) * UK + (ty - koy), -(rx * mvx + ry * mvy) * 1000 + rx * rx + ry * ry }
+        end
+      end
+    end
+    table.sort(t, aheadNear)
+    for i = 1, m do ahead[i] = t[i][1] end
+    for i = m + 1, #ahead do ahead[i] = nil end
+    aI = 1
+  end
+  local done = 0
+  while done < n and aI <= #ahead and count < AHEAD_MAX do
+    local k = ahead[aI]
+    aI = aI + 1
+    if cache[k] == nil then
+      local kx = floor(k / UK)
+      local v = loadTile(cz, kx + kox, k - kx * UK + koy)
+      if v and isEmpty(v) then aI = #ahead + 1 return done end   -- no room: leave the ring alone
+      if v then lastGood = lastKey resident = resident + 1 end
+      cache[k] = v
+      count = count + 1
+      done = done + 1
+    end
+  end
+  return done
+end
+
 -- wakeup(): load at most n tiles (2-3 per wakeup measured best on the X20S)
 function TL.process(n)
-  if set == nil or #queue == 0 then backs = nil return 0 end
+  if set == nil then return 0 end
   if full and os.clock() < retryAt then return 0 end
   if needGC or (resident >= GC_AT and resident - count - kn >= GC_MIN) then
     collectgarbage()
     collectgarbage()   -- second pass frees userdata with finalisers
     needGC = false
     resident = count + kn
+  end
+  if #queue == 0 then backs, zoomAt = nil, nil return loadAhead(n or 2) end   -- idle: the ring around the screen
+  if zoomAt then
+    if os.clock() - zoomAt <= ZOOM_S then n = math.max(n or 2, ZOOM_N) else zoomAt = nil end
   end
   local done = 0
   while done < (n or 2) and #queue > 0 do
@@ -411,6 +488,52 @@ end
 function TL.backs() return backs end
 
 function TL.pending() return #queue end
+-- The screen's tiles, drawn in one call (1.1.1k). Per tile the map drew through TL.get (a call, the
+-- key worked out), two math.floor calls and the adapter's drawBitmap (another call and its clip
+-- test): about 55 Lua instructions, 54 tiles on an 800 x 480 map, some 15 % of EdgeTX's per-update
+-- limit on every update. Here the key steps by adding, the positions are whole pixels stepped by
+-- TILE, the clip test is once per column and the radio's own drawBitmap is called: about 12 per
+-- tile. A tile not loaded yet is queued as get() does. px0, py0: the screen position of tile
+-- (x0, y0)'s top left corner. Past STOP_PCT of the update's limit the rest of the tiles wait for
+-- the next update (as the adapter's text and lines): a heavy update draws less instead of being
+-- stopped by EdgeTX ("CPU limit").
+local STOP_PCT = 90
+function TL.draw(z, x0, y0, x1, y1, px0, py0)
+  if z ~= cz or kox == nil then return end
+  local R = OD_RAW
+  local raw = R and R.bitmap
+  local cl, ct, cr, cb = -100000, -100000, 100000, 100000
+  if R and R.clip then cl, ct, cr, cb = R.clip() end
+  local usage = getUsage
+  local c, q, T = cache, queued, TILE
+  local px, iy0 = floor(px0), floor(py0)
+  local kcol = (x0 - kox) * UK + (y0 - koy)
+  for tx = x0, x1 do
+    if usage and usage() >= STOP_PCT then return end
+    if px < cr and px + T > cl then
+      local k, py = kcol, iy0
+      for ty = y0, y1 do
+        local v = c[k]
+        if v then
+          if py < cb and py + T > ct then
+            if raw then raw(v, px, py) else lcd.drawBitmap(px, py, v) end
+          end
+        elseif v == nil and not q[k] then
+          q[k] = true queue[#queue + 1] = { z, tx, ty, k } qNew = true
+        end
+        k, py = k + 1, py + T
+      end
+    end
+    kcol, px = kcol + UK, px + T
+  end
+end
+
+-- (sims) the smallest and largest key held: must stay within 0 .. 2^24 (exact on EdgeTX's 32-bit Lua)
+function TL._keyRange()
+  local lo, hi = nil, nil
+  for k in pairs(cache) do lo = (lo == nil or k < lo) and k or lo hi = (hi == nil or k > hi) and k or hi end
+  return lo, hi
+end
 -- no room for another tile: the fixed view then takes its next centre with what has loaded
 function TL.full() return full end
 function TL.cached() return count end

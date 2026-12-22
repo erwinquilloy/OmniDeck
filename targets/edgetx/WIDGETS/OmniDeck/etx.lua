@@ -517,6 +517,7 @@ E.lcd = L
 -- through the adapter afterwards stays right.
 E.OD_RAW = {
   text = rawText, size = rawSize, line = rawLine, clipLine = rawClipLine, tri = rawTri, fill = rawFRect,
+  bitmap = rawlcd.drawBitmap,   -- (bitmap, x, y): the map's tiles (tiles.lua TL.draw)
   CUSTOM = CUSTOM, LINE = LINE, FONTS = FONTS, ALIGN = ALIGN, NATIVE = nativeAll,
   color = function(c) col = c if c ~= sent then rawSetColor(CUSTOM, c) sent = c end end,
   clip = function() return cx1, cy1, cx2, cy2, full end,
