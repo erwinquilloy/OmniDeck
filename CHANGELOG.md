@@ -2,6 +2,7 @@
 
 OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-and-white EdgeTX radios. Newest first. Each entry lists what changed since the previous public release, as it behaves in that version. The parameter tool for black-and-white radios, the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor), has its own releases.
 
+- [OmniDeck 1.1.1](#omnideck-111)
 - [OmniDeck 1.1.0](#omnideck-110)
 - [OmniDeck 1.0.1](#omnideck-101--2026-12-07)
 - [OmniDeck Mono 0.1.3](#omnideck-mono-013--2026-12-07)
@@ -11,6 +12,45 @@ OmniDeck for colour radios (FrSky Ethos and EdgeTX) and OmniDeck Mono for black-
 - [OmniDeck Mono 0.1.1](#omnideck-mono-011--2026-11-23)
 - [OmniDeck Mono 0.1.0](#omnideck-mono-010--2026-11-20)
 - [OmniDeck 0.3.0](#omnideck-030--2026-11-12)
+
+## OmniDeck 1.1.1
+
+Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and EdgeTX colour radios.
+
+### Map tiles on EdgeTX
+
+- **No more empty map while flying:** since 1.0.1h the whole map could empty each time the aircraft crossed a tile edge, and even standing still on a tile edge with the GPS drifting ("the map outruns the tiles"). A number OmniDeck used to find each tile was too big for EdgeTX's Lua, whose numbers are 32-bit. The tiles now stay loaded and the map slides smoothly, as in 1.0.0.
+- **The tiles around the screen load ahead**, the side the aircraft is flying towards first, so the next row is there before it scrolls in. EdgeTX's 2 MB for Lua pictures holds about 70 tiles, so on an 800 × 480 screen a few tiles can still fill in at the leading edge at speed.
+- **Zoom change:** the old zoom is dropped at once (no stretched tiles) and the new zoom fills in from the aircraft outward, three tiles per screen update: 1 to 2 s on a TX16S MK2, about 2.5 s on an MK3.
+- **2 MB for Lua pictures:** the tiles stay inside it, so the map no longer stays blank or half blank on an 800 × 480 radio (already in the EdgeTX 1.1.0 download of 20 December).
+- The map's tiles take much less Lua time to draw.
+
+### No "CPU limit" on EdgeTX
+
+- The update after a pause (start-up, coming back from a menu or another screen), the one that finds another model and the one that loads the PARAMS or mission code no longer stop OmniDeck with "CPU limit": they skip their drawing for a tenth of a second, and after a pause the telemetry that queued meanwhile is read after drawing.
+
+### Updating on EdgeTX
+
+- OmniDeck deletes the radio's old compiled files (`.luac`) itself at the first start of a new version (EdgeTX 2.9 or later), and the zips date every file at the build, so the radio always compiles the new code. No need to delete them by hand any more: see [Updating](README.md#updating).
+
+### Map (Ethos and EdgeTX)
+
+- **Home-centred map:** with map tiles it zooms back in only 12 s after the last zoom step (in or out), and only once the aircraft is well inside the closer zoom (about a quarter of the way to the edge, a third before). It no longer zooms in and out near the edge, reloading the tiles each time. Zooming out stays immediate.
+- **Fixed view:** home is drawn from its own position, so it stays in place while the aircraft moves over the map.
+- **Map tiles:** a new scan of the card's map folders (closing the settings, a settings re-read) no longer reloads the map when the tile set stays the same.
+
+### Mission editor
+
+- **Betaflight or INAV over mLRS MAVLink, and ExpressLRS MAVLink mode:** no **EDIT** button (EdgeTX, Ethos X20 family) and no mission download, as no mission can be sent there (as with PARAMS and TOOLS). An open editor closes once such a flight controller is recognised. Reported by [MomoBrut](https://github.com/MomoBrut).
+
+### Betaflight and INAV over CRSF
+
+- **MSL** from the GPS altitude, and a **vertical speed** worked out from the altitude when the receiver sends none (Betaflight sends no vario the radio can read).
+- **Betaflight 4.5** sends the GPS altitude as sea level while disarmed and as the height above the arming point once armed. MSL now keeps the sea level reading after arming (the last disarmed reading plus the height), and the height shows 0 while disarmed. Reported by [MomoBrut](https://github.com/MomoBrut).
+
+### Sensor check
+
+- A row for each antenna (**rssi1**, **rssi2**) on a diversity receiver; over CRSF the main page shows the stronger of the two. Reported by [MomoBrut](https://github.com/MomoBrut).
 
 ## OmniDeck 1.1.0
 

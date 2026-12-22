@@ -14,12 +14,13 @@
 
 ![Main page in flight (Neo layout)](docs/screens/main_neo.png)
 
-**Status:** 1.1.0, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.0.1: **four main page layouts** (OG, Neo, Blitz, LRS), **RPM** in the throttle block, **stock ArduPilot 4.7+ over ExpressLRS / Crossfire** with the [OmniDeck flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) (parameters, TOOLS, mission download and Send, no Stratos needed), Betaflight's **tuning sliders** and INAV's **EZ Tune** on the PARAMS page, spoken ArduPilot warnings and three more voices (voice packs are now a separate download), Yaapu-style map tile zoom, and your `params.txt` is never replaced by an update. Summary in [What's new in 1.1.0](#whats-new-in-110); every change in the [changelog](CHANGELOG.md). Companions: [OmniDeck Mono](#omnideck-mono-black-and-white-radios) 0.1.3 for black-and-white radios, and the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor) 1.0.0, a parameter tool that also runs on black-and-white radios (the same lists, sliders, EZ Tune and FC script). The guide with a side outline is at [erwinquilloy.github.io/ardupilot-tools/omnideck.html](https://erwinquilloy.github.io/ardupilot-tools/omnideck.html).
+**Status:** 1.1.1, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.1.0: **smooth map tiles on EdgeTX** again, no more **"CPU limit"** stops on EdgeTX, and **no more deleting `.luac` files** after an EdgeTX update; see [What's new in 1.1.1](#whats-new-in-111).
 
 **Chat:** questions, ideas and flight reports on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp).
 
 ## Contents
 
+- [What's new in 1.1.1](#whats-new-in-111)
 - [What's new in 1.1.0](#whats-new-in-110)
 - [What it does](#what-it-does)
 - [Radios and links](#radios-and-links)
@@ -46,6 +47,19 @@
 - [Reporting a problem](#reporting-a-problem)
 - [Development](#development)
 - [Credits](#credits)
+
+## What's new in 1.1.1
+
+Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md).
+
+- **Map tiles slide smoothly again on EdgeTX** ([Map tiles](#map-tiles)): the whole map no longer empties when the aircraft crosses a tile edge, or sits on one with the GPS drifting. The tiles around the screen are loaded ahead, the side you are flying towards first, and after a zoom change the new zoom fills in faster.
+- **No more "CPU limit" on EdgeTX** ([EdgeTX versions and the CPU limit](#edgetx-versions-and-the-cpu-limit)) at start-up, after leaving a menu, on a model change or when the mission download starts. The map tiles also take much less Lua time to draw.
+- **Updating EdgeTX without deleting `.luac` files** ([Updating](#updating)): OmniDeck now removes the radio's old compiled files itself at the first start of a new version.
+- **Home-centred map** ([Map](#map)): with map tiles it zooms back in only 12 s after the last zoom step and once the aircraft is well inside the closer zoom, so it no longer zooms in and out near the edge of the map. Ethos and EdgeTX.
+- **Fixed map view:** home stays in place on the map.
+- **Betaflight or INAV over mLRS MAVLink, and ExpressLRS MAVLink mode:** no mission **EDIT** button and no mission download, as no mission can be sent there (as with PARAMS and TOOLS).
+- **Betaflight and INAV over CRSF:** an MSL altitude from the GPS altitude, and a vertical speed worked out from the altitude when the receiver sends none. On Betaflight 4.5, MSL keeps the sea level reading after arming.
+- **Sensor check:** a row for each antenna (RSSI1, RSSI2) on a diversity receiver.
 
 ## What's new in 1.1.0
 
@@ -219,9 +233,9 @@ Download from the [releases page](https://github.com/erwinquilloy/OmniDeck/relea
 
 | Your radio | New install, or coming from 1.0.x | Updating from 1.1.0 or later |
 |---|---|---|
-| Ethos, installing with **Ethos Suite** | `OmniDeck_Ethos_Suite_1.1.0.zip` | `OmniDeck_Ethos_Suite_1.1.0.zip` |
-| Ethos, copying the files yourself | `OmniDeck_Ethos_1.1.0_full.zip` | `OmniDeck_Ethos_1.1.0_update.zip` |
-| EdgeTX | `OmniDeck_EdgeTX_1.1.0_full.zip` | `OmniDeck_EdgeTX_1.1.0_update.zip` |
+| Ethos, installing with **Ethos Suite** | `OmniDeck_Ethos_Suite_1.1.1.zip` | `OmniDeck_Ethos_Suite_1.1.1.zip` |
+| Ethos, copying the files yourself | `OmniDeck_Ethos_1.1.1_full.zip` | `OmniDeck_Ethos_1.1.1_update.zip` |
+| EdgeTX | `OmniDeck_EdgeTX_1.1.1_full.zip` | `OmniDeck_EdgeTX_1.1.1_update.zip` |
 
 Flying stock ArduPilot 4.7+ over ExpressLRS / Crossfire (no Stratos)? Also get `OmniDeck_ArduPilot_script.zip` for the flight controller.
 
@@ -229,7 +243,7 @@ Flying stock ArduPilot 4.7+ over ExpressLRS / Crossfire (no Stratos)? Also get `
 |---|---|
 | `_full.zip` (about 24 MB) | OmniDeck with the Aria and Guy voices. Use it for a new install, or when coming from 1.0.x: the new call-outs need the 1.1.0 voices. |
 | `_update.zip` (under 0.5 MB) | OmniDeck only. Your voices, settings, missions, flight logs and `params.txt` stay as they are. |
-| `OmniDeck_Ethos_Suite_1.1.0.zip` | For **Ethos Suite** (Lua Library › Install from local .zip). Aria and Guy built in. Don't unzip it. |
+| `OmniDeck_Ethos_Suite_1.1.1.zip` | For **Ethos Suite** (Lua Library › Install from local .zip). Aria and Guy built in. Don't unzip it. |
 | `OmniDeck_Voice_*.zip` | Voice packs on their own: Aria and Guy, or one of the other voices below. |
 | `OmniDeck_ArduPilot_script.zip` | Not for the radio: the [flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) and a README. |
 
@@ -252,17 +266,17 @@ Flying stock ArduPilot 4.7+ over ExpressLRS / Crossfire (no Stratos)? Also get `
 
 Two ways in: Ethos Suite, or copying the files yourself. Both end with the same `scripts/omnideck/` folder.
 
-**With Ethos Suite** (`OmniDeck_Ethos_Suite_1.1.0.zip`)
+**With Ethos Suite** (`OmniDeck_Ethos_Suite_1.1.1.zip`)
 
 1. Connect the radio by USB and start **Ethos Suite**.
-2. Open **Lua Library › Install from local .zip** and pick `OmniDeck_Ethos_Suite_1.1.0.zip`. The Suite installs OmniDeck to `scripts/omnideck/` on the radio's SD card or internal storage, whichever the radio uses.
+2. Open **Lua Library › Install from local .zip** and pick `OmniDeck_Ethos_Suite_1.1.1.zip`. The Suite installs OmniDeck to `scripts/omnideck/` on the radio's SD card or internal storage, whichever the radio uses.
 3. Disconnect and restart the radio, then carry on from step 4 below.
 
 The Suite zip carries the `ethos_lua_manifest.json` that current Ethos Suite versions ask for ("No ethos_lua_manifest.json found at zip root" with older OmniDeck Suite zips); older Suites install it too.
 
 If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPilot `.waypoints` files; the `logs` folder appears with the first flight log. Map tiles are never in a package; copy them as in [Map tiles](#map-tiles).
 
-**By hand** (`OmniDeck_Ethos_1.1.0_full.zip`, or `_update.zip` to update)
+**By hand** (`OmniDeck_Ethos_1.1.1_full.zip`, or `_update.zip` to update)
 
 1. Connect the radio by USB and choose the SD card, or use a card reader.
 2. Copy the `scripts` folder from the package to the **root** of the card. You should end up with:
@@ -317,13 +331,13 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 - **App mode layout**: press and hold the widget screen. The EdgeTX button in the corner goes away, and a screen tap or the scroll wheel's centre button changes pages. To get back to the EdgeTX menus, hold RTN until the EdgeTX button appears again. [Video](https://youtu.be/JLlAgr9WBSo)
 - Not in front, a one-zone screen still shows the full display (a small zone only the minimap), and a [page switch](#changing-pages) still turns the pages.
 
-**Updating:** see [Updating](#updating): copy the new files over the old ones, then delete the old `.luac` files.
+**Updating:** see [Updating](#updating): copy the new files over the old ones and restart the radio. From 1.1.1 OmniDeck deletes the old `.luac` files itself.
 
 **Not in the widget list?** Run **SYS › Tools › OmniDeck Check**: it loads the widget the way EdgeTX does and shows the exact error.
 
 ### Updating
 
-Updating from 1.1.0 or later: the `_update` zip (or the newer Suite zip). From 1.0.x: the `_full` zip, as the new call-outs need its voices. The radios keep a compiled copy (`.luac`) of each Lua file; **delete those after every update**, or the radio can go on running the old code, or a mix of old and new.
+Updating from 1.1.0 or later: the `_update` zip (or the newer Suite zip). From 1.0.x: the `_full` zip, as the call-outs added in 1.1.0 need its voices. The radios keep a compiled copy (`.luac`) of each Lua file. On Ethos, **delete those after every update**, or the radio can go on running the old code, or a mix of old and new. On EdgeTX, OmniDeck 1.1.1 and later deletes them itself.
 
 **Ethos, by hand**
 
@@ -338,12 +352,12 @@ Updating from 1.1.0 or later: the `_update` zip (or the newer Suite zip). From 1
 
 1. Connect the radio by USB and pick **USB Storage (SD)**, or use a card reader.
 2. Copy the `WIDGETS` and `SCRIPTS` folders from the zip to the **root** of the card, replacing the files already there.
-3. When the copy has finished, delete every `.luac` file in `WIDGETS/OmniDeck/` and its folders, and `OmniDeck Setup.luac` and `OmniDeck Check.luac` in `SCRIPTS/TOOLS/`.
-4. Eject the card and restart the radio. It compiles the new files on the first start.
+3. Eject the card and restart the radio. That's all: at the first start of a new version OmniDeck deletes the radio's old compiled copies (`.luac`) itself, and EdgeTX compiles the new files (EdgeTX 2.9 or later). This works when updating from 1.1.0 or older too. If OmniDeck shows **OmniDeck updated: restart the radio**, restart it once more.
+4. Check the version in **SYS › Tools › OmniDeck Setup**. Only if it still shows the old version: delete every `.luac` file in `WIDGETS/OmniDeck/`, and `OmniDeck Setup.luac` and `OmniDeck Check.luac` in `SCRIPTS/TOOLS/`, once, then restart.
 
 **What stays:** your settings (Ethos: in the model; EdgeTX: `WIDGETS/OmniDeck/<model name>.cfg`), the voice packs in `audio/`, missions, flight logs, your logos and your `params.txt` (the packages carry only `params_starter.txt`, since 1.1.0: don't copy an older zip over it).
 
-**A Lua error right after an update** (such as `ERROR in create(): ... attempt to index a nil value`) means a `.luac` file was left, or one was compiled while files were still being copied: delete the `.luac` files again and restart.
+**A Lua error right after an update** (such as `ERROR in create(): ... attempt to index a nil value`) means a `.luac` file was left, or one was compiled while files were still being copied: delete the `.luac` files again and restart. On EdgeTX with 1.1.1 or later this should not happen; if it does, delete them by hand once.
 
 **From a 1.1.0 test build with the LR layout:** LR is gone (a model set to it now shows LRS). Its file can go: `x20/layout4.lua` and `x18/layout4.lua` on Ethos; `WIDGETS/OmniDeck/layout4.lua` and `fixed/l4_*.png` on EdgeTX.
 
@@ -648,10 +662,10 @@ The **flight summary** opens by itself on disarm (if **Flight summary on disarm*
 - **Range rings** with their distances. The map zooms itself; + and − or the wheel zoom by hand. A tap near a button or in the gap between them counts as that button; a tap elsewhere on the map changes page.
 - **Trail** in yellow. The **H** badge marks home; off the map it waits on the edge with the distance.
 - **Bottom bar:** the aircraft's latitude and longitude.
-- **Map view** and **Map orientation** settings: aircraft-centred, home-centred or fixed, north up or heading up. A tiled map is always north up. **Fixed** (as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. Always north up.
+- **Map view** and **Map orientation** settings: aircraft-centred, home-centred or fixed, north up or heading up. A tiled map is always north up. **Home-centred** zooms out at once when the aircraft nears the edge, and back in one zoom at a time; with map tiles only 12 s after the last zoom step and once the aircraft is well inside the closer zoom, so the tiles aren't reloaded over and over. **Fixed** (as in Yaapu): the map stands still and the aircraft moves over it; within 15 % of an edge the map moves to a new centre a quarter screen ahead along the track. Always north up.
 - **No GPS fix:** the map shows **NO GPS** when no GPS is detected, and **WAITING FOR GPS FIX** with the satellite count (minimap: **NO FIX**) until a 3D fix (ArduPilot) or 5 satellites (INAV, Betaflight), on a black box below the centre so the aircraft and home stay in view. Positions from before the fix are not used.
 - **3D fix but no position:** the map shows **WAITING FOR POSITION** with the satellite count (minimap: **NO POSITION**). Over ExpressLRS / Crossfire the position comes in its own frame: if it stays, discover the radio's telemetry sensors again so the **GPS** sensor is there.
-- **EDIT** (lower right, with **ArduPilot mission download** On and an ArduPilot flight controller): opens the [mission editor](#mission-editor) on EdgeTX colour radios and the Ethos X20 family.
+- **EDIT** (lower right, with **ArduPilot mission download** On and an ArduPilot flight controller): opens the [mission editor](#mission-editor) on EdgeTX colour radios and the Ethos X20 family. Not shown for Betaflight or INAV over mLRS MAVLink, or in ExpressLRS MAVLink mode: no mission can be sent there.
 
 | | |
 |---|---|
@@ -681,7 +695,7 @@ Flight time, distance flown, furthest from home, maximum altitude, ground speed 
 
 ![Sensor check](docs/screens/sensor_check.png)
 
-Each value, the radio sensor it comes from, and its reading. "not found" in red means the radio has no such sensor (here INAV with no pitot, so no airspeed). The header shows the version, the link, whether passthrough is arriving, the flight controller type and the Lua time per update. Turn it on with **Sensor check page** and send a photo of it with any report.
+Each value, the radio sensor it comes from, and its reading. "not found" in red means the radio has no such sensor (here INAV with no pitot, so no airspeed, and a receiver with one antenna, so no RSSI2). The header shows the version, the link, whether passthrough is arriving, the flight controller type and the Lua time per update. Turn it on with **Sensor check page** and send a photo of it with any report. On a diversity receiver each antenna has a row (**rssi1**, **rssi2**), and over CRSF the main page shows the stronger of the two.
 
 When the rows don't all fit (smaller screens such as the TX16S MK2, or the extra S.Port and EdgeTX link lines in the header), the list scrolls under the header: turn the wheel, or drag up and down. A scrollbar at the right edge shows there is more. A tap still turns the page.
 
@@ -984,7 +998,7 @@ The PARAMS page and the mission editor work the same on EdgeTX, in full screen. 
 
 ### EdgeTX versions and the CPU limit
 
-EdgeTX stops a widget whose screen update runs more than about 20,000 Lua instructions (the "CPU limit" message). It counts instructions, not time, so a faster radio gets no extra room. Ethos has no such limit. OmniDeck lets EdgeTX draw the horizon ground and clipped lines in C where the version allows it.
+EdgeTX stops a widget whose screen update runs more than about 20,000 Lua instructions (the "CPU limit" message). It counts instructions, not time, so a faster radio gets no extra room. Ethos has no such limit. OmniDeck lets EdgeTX draw the horizon ground and clipped lines in C where the version allows it. Since 1.1.1 the few heaviest updates (start-up, the first update after leaving a menu or another screen, a model change, and the one that loads the PARAMS or mission code) skip their drawing for a tenth of a second, and the map tiles are drawn with much less Lua, so those no longer reach the limit.
 
 | EdgeTX | Horizon ground in C | Clipped lines in C | Heaviest main-page update |
 |---|---|---|---|
@@ -1100,7 +1114,7 @@ One tile: `/IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/27470/15200.jpg`. In OmniD
 - JPG tiles load fastest; PNG works too.
 - **Zoom range:** + and − stop at the lowest and highest zoom folders on the card. Delete empty zoom folders, or they count too.
 - **Ethos:** after a zoom change the whole screen of tiles is loaded and drawn at once (one longer frame), with **ZOOM n** over the map for a second, as in Yaapu. While flying, new tiles are queued nearest the aircraft first.
-- **EdgeTX:** after a zoom change the old zoom stays on screen, stretched, until every tile of the new one has loaded; then it switches at once. Two tiles load per update, and the tiles one past each edge load ahead so the next row is ready before it scrolls in.
+- **EdgeTX:** after a zoom change the map fills in from the aircraft outward, three tiles per screen update (two otherwise: EdgeTX decodes each tile inside the update). Once the screen is loaded, the tiles around it load too, the side you are flying towards first, so the next row is there before it scrolls in. The tiles stay inside EdgeTX's 2 MB for Lua pictures; on an 800 x 480 screen that is about 70 tiles, so at speed a few tiles can still fill in at the leading edge.
 
 ## Missions
 
