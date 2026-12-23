@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.1"
+local VERSION = "1.1.1p"
 
 local function need(name) return assert(loadfile(name))() end
 local T = need("telem.lua")
@@ -421,6 +421,7 @@ do
     local function fill(x, y, w, h) if w > 0 and h > 0 then rfill(x, y, w, h, CU) end end
     -- nobg: the block panel bitmap has the background and bar track (fixed/panel_*.png)
     tile = function(x, y, w, h, label, value, color, fVal, fLbl, bar, note, inset, nobg)
+      lcd.check()   -- (1.1.1o: near EdgeTX's limit the page ends here, see safe())
       if not nobg then
         rcolor(COL.tile)
         fill(I(x), I(y), I(w), I(h))
@@ -790,9 +791,21 @@ end
 -- write made in the middle of a screen update). The error stays on the screen instead.
 local paintErr = nil
 local limitHits = 0         -- the page 5 "Lua ms" line reading it is Ethos-only (never shown here)
+-- (1.1.1o) err == lcd.STOP is no error: the update is close to EdgeTX's limit and the rest of the page is
+-- left out this once (etx.lua STARVE_PCT); a part inside a page passes it on, so the page ends there
+local safeIn = 0
 local function safe(part, fn, ...)
+  if safeIn == 0 then lcd.stopOk(true) else lcd.check() end
+  safeIn = safeIn + 1
   local ok, err = pcall(fn, ...)
+  safeIn = safeIn - 1
+  if safeIn == 0 then lcd.stopOk(false) end
   if ok then return end
+  if err == lcd.STOP then
+    if safeIn > 0 then error(err, 0) end
+    lcd.setClipping(0, 0, lcd.getWindowSize())
+    return
+  end
   if string.find(tostring(err), "CPU limit", 1, true) then error(err, 0) end
   local W, H = lcd.getWindowSize()
   lcd.setClipping(0, 0, W, H)          -- the map leaves its clipping on when it fails
@@ -1244,6 +1257,26 @@ local function perfNote(isPaint, t0)
   end
 end
 
+-- (1.1.1p) an information line; one wider than the screen goes on in the next row, split at a double space
+local function infoLine(y, th, W, text)
+  while true do
+    local cut = nil
+    if (lcd.getTextSize(text)) > W - 8 then
+      local p = 0
+      while true do
+        p = string.find(text, "  ", p + 1, true)
+        if not p or (lcd.getTextSize(string.sub(text, 1, p - 1))) > W - 8 then break end
+        if p > 1 then cut = p end
+      end
+    end
+    lcd.drawText(4, y, cut and string.sub(text, 1, cut - 1) or text)
+    y = y + th
+    if not cut then return y end
+    text = "  " .. string.gsub(string.sub(text, cut), "^ +", "")
+    if string.find(text, "%S") == nil then return y end
+  end
+end
+
 local function pageCheck(w, W, H, s, u)
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(0, 0, W, H)
@@ -1280,10 +1313,11 @@ local function pageCheck(w, W, H, s, u)
   end
   if PR then
     lcd.color(COL.home)
-    lcd.drawText(4, y, PR.debug())   -- includes "mission: …" when the download is on
-    y = y + th
+    y = infoLine(y, th, W, PR.debugCore())
+    local md = PR.missionDebug()                  -- when the download is on
+    if md then y = infoLine(y, th, W, md) end
     local a = PR.answerDiag and PR.answerDiag()
-    if a then lcd.drawText(4, y, a) y = y + th end
+    if a then y = infoLine(y, th, W, a) end
   end
   -- mLRS cbridge: what arrives over the bridge (the whole MAVLink stream) and what was dropped
   if T.bridgeDiag and (T.bridgeN or 0) > 0 then
@@ -1292,7 +1326,7 @@ local function pageCheck(w, W, H, s, u)
     y = y + th
   end
   -- INAV mission download: what the flight controller reported and what arrived
-  if MSPC.state() ~= "off" then
+  if MSPC.state() ~= "off" and s.fc ~= "ArduPilot" then
     lcd.color(COL.home)
     lcd.drawText(4, y, MSPC.debug())
     y = y + th
@@ -1567,6 +1601,7 @@ local PR_CTX = { COL = COL, fontFor = fontFor, topBar = topBar }
 local function paint(w)
   local t0 = os.clock()
   local W, H = lcd.getWindowSize()
+  safeIn = 0   -- (an update ended by "CPU limit" leaves it counted)
   local s, u = T.s, units(w)
   u.alarmV, u.alarmA = w.alarmV, w.alarmA
   u.cells = (w.cells or 0) > 0 and w.cells or alarm.cells   -- battery block: the average cell
@@ -2061,5 +2096,10 @@ return {
   -- the sets found already (scanned once, the first time): for the settings read (main.lua apply)
   tileSetList = function() if tileSets == nil then tileSets = TL.scan() end return tileSets end,
   -- (main.lua) true once after an update that loaded a large module: that update is not drawn
+  -- (main.lua) the background alone, for an update with no room left for the page
+  blank = function()
+    lcd.color(COL.panel)
+    lcd.drawFilledRectangle(0, 0, lcd.getWindowSize())
+  end,
   takeLoaded = function() local j = justLoaded justLoaded = false return j end,
 }

@@ -462,7 +462,9 @@ local function pt(appId, lo, hi)
     end
   elseif appId == 0x5005 then
     local vs = ext(lo, hi, 1, 7) * (10 ^ ext(lo, hi, 0, 1)) / 10
-    s.vspd = ext(lo, hi, 8, 1) == 1 and -vs or vs
+    -- Betaflight up to 2026.12 sends climb 0 over MAVLink whatever it does: see climbFromAlt
+    if vs ~= 0 then s.climbSeen, s.climbCalc = true, nil end
+    if not s.climbCalc then s.vspd = ext(lo, hi, 8, 1) == 1 and -vs or vs end
     local hs = ext(lo, hi, 10, 7) * (10 ^ ext(lo, hi, 9, 1)) / 10
     if ext(lo, hi, 28, 1) == 0 then s.gspd, s.gspdAt = hs, t
     elseif not isCopter() then s.aspd, s.aspdAt = hs, t end
@@ -613,18 +615,19 @@ function T.bridgeDiag()
 end
 T.bridgeAt, T.bridgeN = nil, 0   -- (EdgeTX: etx.lua keeps these frames in a queue of their own)
 local RT   -- (PX4 return type, below)
+-- (1.1.1o) a 0x82 frame is read where it is, one byte further in (off), not copied first: with the
+-- one-look headers below a bridge frame costs about a third of what it did (see RT.hb)
 function T.envFrame(cmd, data)
+  local off = 0
   if cmd == 0x82 then
     if data[1] ~= 0x66 then return end   -- mLRS's own Lua replies, not the bridge
-    local d = {}
-    for i = 2, #data do d[i - 1] = data[i] end
-    data = d
+    off = 1
   elseif cmd ~= 0xAA then return end
   T.bridgeAt, T.bridgeN = now(), T.bridgeN + 1
-  T.bridgeBytes = (T.bridgeBytes or 0) + #data
-  if RT.listenTo and now() < RT.listenTo then RT.feed(data, 0) end
-  RT.hb(data, 0)
-  if T.onMavEnv then T.onMavEnv(data) end
+  T.bridgeBytes = (T.bridgeBytes or 0) + #data - off
+  if RT.listenTo and now() < RT.listenTo then RT.feed(data, off) end
+  RT.hb(data, off)
+  if T.onMavEnv then T.onMavEnv(data, off) end
 end
 -- PX4 Return over mLRS: where it goes depends on PX4's RTL_TYPE, which the telemetry doesn't carry.
 -- It is asked for with one PARAM_REQUEST_READ through the bridge (Tx Ser Port = cbridge) when the
@@ -746,7 +749,13 @@ function RT.hb(data, off)
       i = i + 1
       local n = RT.hn
       if n == 0 then
-        if c == 0xFD or c == 0xFE then RT.hbuf, RT.hn = { c }, 1 end
+        if c == 0xFD and i + 8 <= last and (data[i + 6] ~= 0 or data[i + 7] ~= 0 or data[i + 8] ~= 0
+           or data[i + 5] ~= 1 or data[i] ~= 9) then
+          -- (1.1.1o) the whole MAVLink 2 header is in this frame (mLRS starts one with every message)
+          -- and it is not the HEARTBEAT: over it at one look. Byte by byte, here and in params.lua,
+          -- four frames an update took 16 % of EdgeTX's limit (ArduCopter over mLRS, sim 2026-12-23)
+          RT.hskip, i = data[i] + 2 + (data[i + 1] % 2 == 1 and 13 or 0), i + 9
+        elseif c == 0xFD or c == 0xFE then RT.hbuf, RT.hn = { c }, 1 end
       else
         local b = RT.hbuf
         n = n + 1
@@ -806,7 +815,11 @@ local function bridgePop()
   if not crsfOpen() then return end
   -- 4 frames before drawing; while the PARAMS page or a mission uses the bridge, T.drainCrsf reads
   -- more after drawing with what is left of the update's Lua budget
+  -- (1.1.1o) and none past OD_PRE_MAX (main.lua: what drawing this page leaves of the limit): they
+  -- wait in etx.lua's queue of 16 for the next update; one every half second at least (T.bridgeAt
+  -- says whether there is a bridge)
   for _ = 1, 4 do
+    if OD_PRE_MAX and getUsage() >= OD_PRE_MAX and now() - (T.bridgeAt or -10) < 0.5 then return end
     local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0xAA, 0xAA)
     if not ok or cmd == nil or data == nil then return end
     T.envFrame(cmd, data)
@@ -987,21 +1000,46 @@ end
 
 -- ---------------------------------------------------------------- derived vertical speed
 -- No vertical-speed sensor on the radio (Betaflight sends none the radio can read although its OSD
--- has a vario: MomoBrut, TX16S MK2, ELRS, 2026-12-20): worked out from the altitude, one step every
--- 0.5 s or more and smoothed (the barometer's step is 0.1 m, so 0.2 m/s a step). A gap over 3 s
--- starts again. A vario sensor, when there is one, is always used instead.
-local vsT, vsA, vsV = nil, nil, nil
+-- has a vario: MomoBrut, TX16S MK2, ELRS, 2026-12-20): worked out from the altitude: the slope over
+-- about the last 0.8 s (VS_WIN_S) of the moments it changed. Until 1.1.1 it was smoothed over about
+-- 3 s, "really slow" (MomoBrut, 2026-12-23); now 90 % of a climb shows after 0.9-1.8 s and it is
+-- back near 0 as fast. The first change after standing still counts as begun VS_WIN_S ago (twice
+-- that in whole metres, passthrough above 100 m); no change when one was due takes the rate down to
+-- 0. A jump no aircraft makes (Betaflight 4.5 switches its GPS altitude to a height at the arm)
+-- starts again. A vario that works, when there is one, is always used instead.
+local VS_WIN_S = 0.8
+local vsT, vsA, vsGap, vsAt = {}, {}, VS_WIN_S, -100
 local function derivedVspd(a)
   local t = now()
-  if a == nil then vsT, vsV = nil, nil return nil end
-  if vsT == nil or t - vsT > 3 then vsT, vsA, vsV = t, a, nil return nil end
-  local dt = t - vsT
-  if dt >= 0.5 then
-    local raw = (a - vsA) / dt
-    vsV = vsV and (vsV + 0.4 * (raw - vsV)) or raw
-    vsT, vsA = t, a
+  if a == nil or t - vsAt > 3 then vsT, vsA, vsGap = {}, {}, VS_WIN_S end   -- (not asked for a while)
+  vsAt = t
+  if a == nil then return nil end
+  local n = #vsT
+  if n == 0 then vsT[1], vsA[1] = t, a return nil end
+  local last, still = vsA[n], t - vsT[n]
+  local due = math.max(1.5 * vsGap + 0.1, 0.4)   -- it was changing every vsGap seconds
+  if a ~= last then
+    if math.abs(a - last) > 50 * math.max(vsGap, 0.2) then
+      vsT, vsA, vsGap = { t }, { a }, VS_WIN_S
+      return 0
+    end
+    if still > due then
+      local w = (a % 1 == 0 and last % 1 == 0) and 2 * VS_WIN_S or VS_WIN_S
+      vsT, vsA, vsGap, n = { math.max(vsT[n], t - w) }, { last }, VS_WIN_S, 1
+    else vsGap = still end
+    n = n + 1
+    vsT[n], vsA[n] = t, a
+    -- the oldest kept is the newest one at least VS_WIN_S old (read 5 times a second: 6 at most)
+    while n > 2 and vsT[2] <= t - VS_WIN_S + 0.001 do
+      table.remove(vsT, 1) table.remove(vsA, 1)
+      n = n - 1
+    end
+    return (a - vsA[1]) / math.max(t - vsT[1], 0.5)
   end
-  return vsV
+  if n < 2 then return 0 end
+  local k = still > due and 1 - (still - due) / VS_WIN_S or 1
+  if k <= 0 then vsT, vsA = { vsT[n] }, { last } return 0 end
+  return (last - vsA[1]) / math.max(vsT[n] - vsT[1], 0.5) * k
 end
 
 -- ---------------------------------------------------------------- native sensors
@@ -1135,10 +1173,12 @@ local function findSource(key, kind)
   local ck = kind .. key
   local c = srcCache[ck]
   if c and (now() - srcAt[ck] < SRC_REFRESH_S or lookupBudget <= 0) then return c end
+  -- (1.1.1o) not there a moment ago: costs none of the look-ups. Until 1.1.1 four sensors the link does
+  -- not send used up all of them at every update, and those asked for after them were never found
+  if not c and srcMissAt[ck] and now() - srcMissAt[ck] < 2 then return nil end
   if lookupBudget <= 0 then return nil end
   lookupBudget = lookupBudget - 1
   srcCache[ck] = nil
-  if srcMissAt[ck] and now() - srcMissAt[ck] < 2 then return nil end
   for _, q in ipairs(NATIVE[key][kind] or {}) do
     local ok, src = pcall(lookup, q)
     if ok and src then srcCache[ck], srcQuery[ck], srcAt[ck] = src, q, now() return src end
@@ -1152,11 +1192,13 @@ end
 -- dropped by findSource's refresh go with it). Methods are called without a wrapper
 -- function each time - on EdgeTX every instruction counts against the per-update limit.
 local srcUnits = setmetatable({}, { __mode = "k" })
-local function srcVal(key, kind)
+-- noUnit (1.1.1o): the value alone; asking a new sensor's unit reads all 60 sensor slots (etx.lua)
+local function srcVal(key, kind, noUnit)
   local src = findSource(key, kind)
   if not src then return nil end
   local ok, v = pcall(src.value, src)
   if not ok then return nil end
+  if noUnit then return v end
   local u = srcUnits[src]
   if u == nil then
     local okU, uu = pcall(src.unit, src)
@@ -1725,6 +1767,32 @@ local function crsfModeEmpty()
   local ok, sv = pcall(function() return src:stringValue() end)
   return ok and sv == ""
 end
+-- Betaflight up to 2026.12 always sends climb 0 over MAVLink (mavlinkSendHUD), so over mLRS the vario
+-- stayed at 0 (MomoBrut, 2026-12-23). While the climb has never been anything but 0, and it is
+-- Betaflight or the altitude has moved 1 m, the vario comes from the altitude; the first climb that is
+-- not 0 ends it (ArduPilot, a later Betaflight). Altitude: passthrough's, 0.1 m steps and 1 m above
+-- 100 m, then the radio's Alt sensor (0.1 m; mLRS 1.5 and later) from its first change on, moved to
+-- the same height. One that stands still is left over from another link: not used. It is looked for
+-- only here, 10 times at most: an update has 4 sensor look-ups, which other values need too.
+local function climbFromAlt(kind)
+  if s.climbSeen or s.alt == nil then return end
+  s.climbAlt0 = s.climbAlt0 or s.alt
+  if not s.climbCalc then
+    if s.mavFc ~= "Betaflight" and math.abs(s.alt - s.climbAlt0) < 1 then return end
+    s.climbCalc, s.climbTry = true, 0
+  end
+  local a = s.alt
+  if kind == "crsf" and s.climbTry < 10 then
+    local v, u = srcVal("balt", kind)
+    if type(v) == "number" then
+      v = toM(v, u)
+      if s.climbSens0 == nil then s.climbSens0 = v
+      elseif s.climbOff == nil and v ~= s.climbSens0 then s.climbOff = a - v end
+      if s.climbOff then a = v + s.climbOff end
+    else s.climbTry = s.climbTry + 1 end
+  end
+  s.vspd = derivedVspd(a) or 0
+end
 local function crsfModeText()
   local mode = srcVal("mode", "crsf")
   if mode ~= nil and type(mode) ~= "string" then
@@ -1754,6 +1822,7 @@ function T.wakeup(linkMode)
     -- exist on either link, so the link is told apart by a CRSF-only sensor.
     local kind = (linkMode == LINK_CRSF and "crsf") or (linkMode == LINK_SPORT and "sport") or T.detectLink()
     s.prearmSince = nil
+    s.climbSeen, s.climbCalc, s.climbAlt0, s.climbSens0, s.climbOff = nil, nil, nil, nil, nil   -- (another aircraft may come next)
     -- EdgeTX (OD_LITE): 5 reads a second are plenty (the sensors themselves update about that
     -- often) and keep the screen updates inside EdgeTX's per-call Lua limit
     if kind and (not OD_LITE or now() - nativeReadAt >= 0.2) then
@@ -1770,6 +1839,7 @@ function T.wakeup(linkMode)
       local lq, rssi = srcVal("lq", kind), linkRssi(kind)
       if lq then s.lq = lq end
       if rssi then s.rssi = rssi end
+      climbFromAlt(kind)
       -- ArduPilot over CRSF leaves 0x0800 out of passthrough (AP_CRSF_Telem disables GPS_LAT/
       -- GPS_LON) and sends the position only as the native CRSF GPS frame, so without this the
       -- map kept the saved last position (X20 + ELRS + ArduPilot, 2026-11-08; same code here).
@@ -1854,7 +1924,7 @@ end
 -- LR / Blitz: a CRSF extra ("rsnr", "tpwr"), a number or nil (mLRS: see linkRssi)
 local pwrMax, pwrMaxAt = nil, -100
 function T.crsfExtra(key)
-  local v = srcVal(key, "crsf")
+  local v = srcVal(key, "crsf", true)   -- (asked while the page is drawn: no unit)
   if type(v) ~= "number" or v ~= v then return nil end
   if noSnr then
     if key == "rsnr" then return nil end

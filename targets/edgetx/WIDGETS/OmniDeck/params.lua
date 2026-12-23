@@ -959,43 +959,59 @@ local function mavMessage(id, b, sys, comp)
   end
 end
 
--- an mLRS bridge frame (telem.lua): chunk byte, size, MAVLink bytes. Packets run across frames.
-function P.onMavEnv(data)
-  if link == "MSP" and data and mspViaNow == "CRSF" then BR.input(data) return end
+-- a packet's header, h[o + 1] .. h[o + 10]: true = its body is wanted (read next), else it is
+-- stepped over
+local function mavHeader(h, o)
+  if h[o + 7] == 1 then   -- the autopilot's packets: a gap in its sequence = packets lost
+    local D, q = P.DG, h[o + 5]
+    if D.sq then D.lost = D.lost + (q - D.sq - 1) % 256 end
+    D.sq, D.got = q, D.got + 1
+  end
+  local len, id = h[o + 2], h[o + 8] + h[o + 9] * 256 + h[o + 10] * 65536
+  local signed = h[o + 3] % 2 == 1
+  if READ_IDS[id] and not signed and (id ~= 0 or not MV.found) then
+    mvSt, mvNeed, mvGot, mvBody, mvId = 2, len + 2, 0, {}, id
+    return true
+  end
+  mvSt, mvSkip = 0, len + 2 + (signed and 13 or 0)
+  return false
+end
+
+-- an mLRS bridge frame (telem.lua): chunk byte, size, MAVLink bytes, from data[off + 1] on (0xAA:
+-- off 0; 0x82: 1, after its 0x66). Packets run across frames. mLRS starts a frame with every
+-- message, so the header is nearly always whole: read at one look (1.1.1o), a body copied in one
+-- loop. Byte by byte this and telem.lua's RT.hb took 16 % of EdgeTX's limit for 4 frames.
+function P.onMavEnv(data, off)
+  off = off or 0
+  if link == "MSP" and data and mspViaNow == "CRSF" then BR.input(data, off) return end
   if link ~= "MAVLINK" or not data then return end
   -- read only while the page, the mission download or a send uses it (service() ran lately);
   -- otherwise the stream is let go and picked up again at the next packet start
   if os.clock() - MV.usedAt > 2 then mvSt, mvSkip, P.DG.sq = 0, 0, nil return end
-  local e = 2 + (data[2] or 0)
+  local e = off + 2 + (data[off + 2] or 0)
   if e > #data then e = #data end
-  local i = 3
+  local i = off + 3
   while i <= e do
     if mvSkip > 0 then
       local k = e - i + 1
       if k > mvSkip then k = mvSkip end
       mvSkip, i = mvSkip - k, i + k
     elseif mvSt == 0 then
-      if data[i] == 0xFD then mvSt, mvHn, mvHdr[1] = 1, 1, 0xFD end
-      i = i + 1
+      if data[i] ~= 0xFD then i = i + 1
+      elseif i + 9 <= e then
+        if mavHeader(data, i - 1) then for k = 1, 10 do mvHdr[k] = data[i - 1 + k] end end
+        i = i + 10
+      else mvSt, mvHn, mvHdr[1], i = 1, 1, 0xFD, i + 1 end
     elseif mvSt == 1 then
       mvHn = mvHn + 1
       mvHdr[mvHn] = data[i]
       i = i + 1
-      if mvHn == 10 then
-        if mvHdr[7] == 1 then   -- the autopilot's packets: a gap in its sequence = packets lost
-          local D, q = P.DG, mvHdr[5]
-          if D.sq then D.lost = D.lost + (q - D.sq - 1) % 256 end
-          D.sq, D.got = q, D.got + 1
-        end
-        local len, id = mvHdr[2], mvHdr[8] + mvHdr[9] * 256 + mvHdr[10] * 65536
-        local signed = mvHdr[3] % 2 == 1
-        if READ_IDS[id] and not signed and (id ~= 0 or not MV.found) then mvSt, mvNeed, mvGot, mvBody, mvId = 2, len + 2, 0, {}, id
-        else mvSt, mvSkip = 0, len + 2 + (signed and 13 or 0) end
-      end
+      if mvHn == 10 then mavHeader(mvHdr, 0) end
     else
-      mvGot = mvGot + 1
-      mvBody[mvGot] = data[i]
-      i = i + 1
+      local n = e - i + 1
+      if n > mvNeed - mvGot then n = mvNeed - mvGot end
+      for k = 1, n do mvBody[mvGot + k] = data[i + k - 1] end
+      mvGot, i = mvGot + n, i + n
       if mvGot == mvNeed then
         mvSt = 0
         local len = mvNeed - 2
@@ -1509,10 +1525,10 @@ function BR.byte(x)
   if BR.path ~= "bridge" then return end
   mspReply(BR.v2 and (BR.hdr[2] + BR.hdr[3] * 256) or BR.hdr[2], BR.buf, BR.err)
 end
-function BR.input(data)
-  local e = 2 + (data[2] or 0)
+function BR.input(data, off)
+  local e = off + 2 + (data[off + 2] or 0)
   if e > #data then e = #data end
-  local i = 3
+  local i = off + 3
   while i <= e do
     if BR.st == 4 then
       local b, n = BR.buf, BR.need

@@ -319,6 +319,7 @@ local function cell(g, i, col)
 end
 
 local function tag(g, x, y, w, label, v, col)
+  lcd.check()
   lcd.color(BOX)
   lcd.drawFilledRectangle(x, y, w, g.tagH)
   lcd.color(col)
@@ -482,6 +483,7 @@ local function live(g, s, u)
   if v ~= c.raw then c.raw = v c.v = v and string.format("%d", v) or "--" c.u = "%" end
   cell(g, 2)
   if t - extra.at >= 0.2 then
+    lcd.check()
     extra.at = t
     extra.pwr = s.link ~= "S.Port" and X.T.crsfExtra("tpwr") or nil
   end

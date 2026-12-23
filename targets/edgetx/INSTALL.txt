@@ -1,10 +1,22 @@
-OmniDeck 1.1.1 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1.1p for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
+
+WHAT'S NEW IN 1.1.1p (test build, after 1.1.1o)
+- EdgeTX's wallpaper no longer flashes when the aircraft connects or when TOOLS is opened.
+- Sensor Check: the mission has its own line, and a line too wide for the screen goes on in the
+  next row. No INAV mission line with ArduPilot.
+
+WHAT'S NEW IN 1.1.1o (test build, after 1.1.1)
+- "CPU limit" while the aircraft connects over mLRS with Tx Ser Port = cbridge: the bridge data and
+  the start-up messages take much less Lua work, and an update that comes close to EdgeTX's limit
+  ends early; the next one draws the whole page.
+- Vertical speed worked out from the altitude reacts about twice as fast. Also used over mLRS when
+  the flight controller always sends a climb rate of 0 (Betaflight).
 
 WHAT'S NEW IN 1.1.1 (after 1.1.0)
 - Map tiles move smoothly again, as in 1.0.0: the whole map no longer empties when the aircraft

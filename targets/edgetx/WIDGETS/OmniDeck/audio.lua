@@ -164,15 +164,34 @@ local function modeFile(mode, px4, fc)
   return (string.gsub(string.lower(mode), "[%s_]", ""))
 end
 
+-- MESSAGES by the first 3 letters of the phrase, the "*" ones apart. Until 1.1.1 a text with no
+-- sound was compared with every phrase, 5 % of EdgeTX's Lua limit each, and an ArduCopter starting
+-- over mLRS brings three or more in one update (sim, 2026-12-23). Now only with the few that can
+-- match, 0.4 %; the first in the list still wins.
+local BY3, ANYWHERE = {}, {}
+for i, m in ipairs(MESSAGES) do
+  local p = m[1]
+  if string.sub(p, 1, 1) == "*" then
+    ANYWHERE[#ANYWHERE + 1] = { i, string.sub(p, 2), m[2] }
+  else
+    local k = string.sub(p, 1, 3)
+    local b = BY3[k]
+    if not b then b = {} BY3[k] = b end
+    b[#b + 1] = { i, p, m[2] }
+  end
+end
+MESSAGES = nil
 local function messageFile(text)
   local t = string.lower(text)
-  for _, m in ipairs(MESSAGES) do
-    local p = m[1]
-    if string.sub(p, 1, 1) == "*" then
-      if string.find(t, string.sub(p, 2), 1, true) then return m[2] end
-    elseif string.find(t, p, 1, true) == 1 then return m[2] end
+  local at, file = nil, nil
+  for _, m in ipairs(BY3[string.sub(t, 1, 3)] or {}) do
+    if string.find(t, m[2], 1, true) == 1 then at, file = m[1], m[3] break end
   end
-  return nil
+  for _, m in ipairs(ANYWHERE) do
+    if at and at < m[1] then break end
+    if string.find(t, m[2], 1, true) then return m[3] end
+  end
+  return file
 end
 
 local function rising(s, key, file)

@@ -265,6 +265,7 @@ local function vtape(x, y, w, h, value, step, ppu, leftSide, font, boxFont, labe
       end
       v = v + step
     end
+    lcd.check()
     local fl = RCU + f
     for o = 1, 0, -1 do
       rcolor(o == 1 and C.tape or C.tapeTxt)
@@ -303,6 +304,7 @@ local function vtape(x, y, w, h, value, step, ppu, leftSide, font, boxFont, labe
   end
   local W, Hh = lcd.getWindowSize()
   lcd.setClipping(0, 0, W, Hh)
+  lcd.check()   -- (1.1.1o: near the limit the page ends here, not at the next part)
   -- current value box: a size up from the ladder, and wide enough for the digits
   local text = string.format("%d", math.floor(value + 0.5))
   lcd.font(boxFont)
@@ -362,6 +364,7 @@ local function headingTape(x, y, w, h, hdg, homeBrg, font, boxFont, fixedDone)
   for d = start, stop, stepD do
     local tx = cx + (d - hdg) * ppd
     local dd = d % 360
+    if dd % 45 == 0 then lcd.check() end
     local y0 = (dd % 15 == 0) and y + h - h * 0.3 or y + h - h * 0.15
     if not LEAN then
       lcd.color(C.tape)
@@ -393,6 +396,7 @@ local function headingTape(x, y, w, h, hdg, homeBrg, font, boxFont, fixedDone)
   end
   local W, Hh = lcd.getWindowSize()
   lcd.setClipping(0, 0, W, Hh)
+  lcd.check()   -- (1.1.1o: near the limit the page ends here, not at the next part)
   -- heading box (its frame is in the OpenTX overlay bitmap when there is one)
   local txt = string.format("%03d", math.floor(hdg + 0.5) % 360)
   -- EdgeTX: the box frame is always drawn here, after the roll pointer, so near wings level the
@@ -629,6 +633,7 @@ function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip, noGS, boxF, hdgF)
   horizon(hx, hy, hw, hh, roll or 0, pitch or 0, big and FONT_S or (med and FONT_XS or FONT_XXS), ov ~= nil, ov, x, y)
 
   local spd = aspd or gspd
+  lcd.check()   -- (1.1.1o: the tapes draw with EdgeTX's own calls, see etx.lua)
   if spd then
     local bx, by, bw = vtape(x, y + headH + 16, tapeW, h - headH - 22, u.spd(spd), u.spdStep, u.spdPpu(h), true, font, boxFont,
       u.spdLbl, (not aspd) and C.gs or nil, tight)
@@ -636,6 +641,7 @@ function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip, noGS, boxF, hdgF)
       subReadout(bx, by + 3, bw, string.format("%d", R(u.spd(gspd))), hdgFont)
     end
   end
+  lcd.check()
   if alt then
     local ax, ay, aw, ah = vtape(x + w - tapeW - varW, y + headH + 16, tapeW, h - headH - 22, u.alt(alt), u.altStep, u.altPpu(h), false, font, boxFont,
       u.altLbl, nil, tight)
@@ -646,7 +652,9 @@ function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip, noGS, boxF, hdgF)
     end
   end
   -- OpenTX: no vertical-speed bar (Lua budget); its strip keeps the layout, so the overlay fits
+  lcd.check()
   if not OTX then vario(x + w - varW, y + headH + 16, varW, h - headH - 22, vspd) end
+  lcd.check()
   if yaw then
     headingTape(x + tapeW + 4, y, w - 2 * tapeW - varW - 8, headH, yaw, nil, font, hdgFont, ov ~= nil)
   end
@@ -657,6 +665,7 @@ function H.draw(x, y, w, h, s, u, compact, refW, refH, hStrip, noGS, boxF, hdgF)
   -- the strip's 90 degree window and showed the H only within 45 degrees of the nose: it came up
   -- late, with the aircraft already turned for home (X18 2026-11-10). Drawn last and kept between
   -- the speed and altitude tapes, so nothing covers it.
+  lcd.check()
   if yaw and homeBrg then
     local tx, tw = x + tapeW + 4, w - 2 * tapeW - varW - 8
     local rel = (homeBrg - yaw + 540) % 360 - 180

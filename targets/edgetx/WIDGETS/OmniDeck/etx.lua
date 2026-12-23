@@ -51,6 +51,7 @@ end
 -- (TX16S MK2 tester, 2026-11-03). Each shared module starts with "local _ENV = OD_ENV or _ENV".
 OD_ENV = E
 function E.loadfile(name)
+  OD_ENV = E   -- (1.1.1o) a module loaded later (layout5.lua, params.lua) gets this copy, also if etx.lua ran again
   local chunk, err = loadScript(ROOT .. name, OD_DEBUGLOAD and "T" or "bt")
   if not chunk then error(name .. ": " .. tostring(err), 2) end
   return chunk
@@ -139,6 +140,19 @@ local col, sent, fontFlag = 0, nil, 0
 local getUsage = getUsage
 local STARVE_PCT = 90
 local drawn, starved = 0, false
+-- (1.1.1o) and the page ends there, by an error that ui.lua's safe() allows and catches; the next update
+-- draws all of it again. Until 1.1.1 only text and lines were left out and the page's own Lua ran on,
+-- into "CPU limit" where an update had more to do than planned for. That stops the widget until it is
+-- started again (MomoBrut, TX15, LRS page, ArduCopter starting over mLRS, 2026-12-23)
+local STOP, canStop = {}, false
+L.STOP = STOP
+function L.stopOk(on) canStop = on and getUsage ~= nil and not OTX end
+local function over()
+  starved = true
+  if canStop then error(STOP, 0) end
+end
+-- before a part of a page that draws with EdgeTX's own calls (hud.lua), which are not counted here
+function L.check() if canStop and getUsage() >= STARVE_PCT then over() end end
 local W, H = LCD_W or 480, LCD_H or 272
 local cx1, cy1, cx2, cy2 = 0, 0, W, H        -- clip box, x2/y2 exclusive
 local full = true                            -- no clipping: the clip box is the whole window
@@ -146,7 +160,7 @@ local min, max = math.min, math.max
 
 
 -- start of a screen update: the window, and other code may have changed the colour slot
-function L.setWindow(w, h) W, H = w, h cx1, cy1, cx2, cy2 = 0, 0, w, h full = true sent = nil drawn, starved = 0, false end
+function L.setWindow(w, h) W, H = w, h cx1, cy1, cx2, cy2 = 0, 0, w, h full = true sent = nil drawn, starved, canStop = 0, false, false end
 function L.starved() return starved end
 function L.getWindowSize() return W, H end
 function L.RGB(r, g, b) return rawlcd.RGB(r, g, b) end
@@ -161,7 +175,7 @@ function L.getTextSize(text) return rawSize(text, fontFlag) end
 function L.drawText(x, y, text, align)
   -- the budget is looked at every 8th text (inline: a function call here costs more than the check)
   drawn = drawn + 1
-  if drawn >= 8 then drawn = 0 if getUsage and getUsage() >= STARVE_PCT then starved = true end end
+  if drawn >= 8 then drawn = 0 if getUsage and getUsage() >= STARVE_PCT then over() end end
   if starved then return end
   -- no clip area: EdgeTX keeps text inside the widget itself and does the alignment
   if full then
@@ -206,7 +220,7 @@ end
 
 function L.drawLine(x1, y1, x2, y2)
   drawn = drawn + 1
-  if drawn >= 8 then drawn = 0 if getUsage and getUsage() >= STARVE_PCT then starved = true end end
+  if drawn >= 8 then drawn = 0 if getUsage and getUsage() >= STARVE_PCT then over() end end
   if starved then return end
   -- 2.11+: EdgeTX clips every line itself (clip box max inclusive, like the Lua path below)
   if nativeAll then

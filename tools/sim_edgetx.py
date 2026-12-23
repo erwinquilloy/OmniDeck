@@ -308,7 +308,8 @@ for k, v in {'LCD_W': W, 'LCD_H': H, 'CUSTOM_COLOR': CUSTOM, 'SOLID': 0, 'SMLSIZ
 # ------------------------------------------------------------------ radio services
 sim_time = [0.0]
 G.getTime = lambda: int(sim_time[0] * 100)
-G.getUsage = lambda: int(G._USE or 0)
+COST = [1]   # an update costs this many times what it does here (with G._LIM = 100 / COST): the mLRS start check
+G.getUsage = lambda: int((G._USE or 0) * COST[0])
 played = []
 G.playFile = lambda p: played.append(str(p))
 def dir_iter(p):
@@ -472,7 +473,9 @@ G.getFieldInfo = lambda name: L.table_from({'name': str(name), 'id': str(name)})
 sensor_list = []
 def get_sensor(i):
     i = int(i)
-    if i >= len(sensor_list): return None
+    # EdgeTX hands back a table for every slot, a free one too (api_model.cpp luaModelGetSensor)
+    if i >= 60: return None
+    if i >= len(sensor_list): return L.table_from({'type': 0, 'name': '', 'unit': 0, 'prec': 0, 'id': 0, 'instance': 0})
     n = sensor_list[i]
     return L.table_from({'name': n, 'unit': units.get(n, 0)})
 # EdgeTX's model.getModule returns a plain table (no enable()); with an Ethos-style check
@@ -542,6 +545,7 @@ if OTX:
     G._LIM = 50            # 50 hooks x 200 = 10,000 instructions
     # measure, don't stop: every update runs to the end and its count is recorded against 50
     G._NOLIMIT = not os.environ.get('OD_OTX_STRICT')
+_NOLIM0 = G._NOLIMIT
 # EdgeTX 2.9 strings have no metatable: text:sub(...) fails there with "attempt to index
 # local 'text' (a string value)" (TX16S MK2 tester, 2026-11-03). Only string.sub(text, ...) works.
 L.execute('debug.setmetatable("", nil)')
@@ -2455,6 +2459,22 @@ if NATIVE and not SPORT:
         native['GAlt'] = 400.0 + (st['alt'] - _a0)
         step(0.2)
     assert abs(UIm.T.s.vspd + 2.0) < 0.6, ('derived vario sinking 2 m/s', UIm.T.s.vspd)
+    # how fast it follows (MomoBrut, 2026-12-23: 1.1.1 was "really slow", 3 s): 90 % of a 3 m/s climb
+    # within 1.6 s of its start, and back near 0 within 2 s of levelling off
+    step(0.2, 25)
+    _t90 = None
+    for _i in range(25):
+        st['alt'] += 0.6
+        step(0.2)
+        if _t90 is None and UIm.T.s.vspd >= 2.7: _t90 = (_i + 1) * 0.2
+    assert _t90 is not None and _t90 <= 1.6, ('derived vario: 90 % of the climb after', _t90)
+    step(0.2, 10)
+    assert abs(UIm.T.s.vspd) < 0.4, ('derived vario 2 s after levelling off', UIm.T.s.vspd)
+    # a jump (Betaflight 4.5: GPS altitude -> height at the arm) is not a climb
+    st['alt'] += 300; step(0.2, 3)
+    assert abs(UIm.T.s.vspd) < 0.1, ('altitude jump', UIm.T.s.vspd)
+    st['alt'] -= 300; step(0.2, 3)
+    print('derived vario: 90 %% of a climb after %.1f s OK' % _t90)
     NO_VSPD[0] = False
     step(0.2, 10)
     assert abs(UIm.T.s.vspd - st['vs']) < 0.2, ('a vario sensor is used when there is one', UIm.T.s.vspd, st['vs'])
@@ -2462,6 +2482,69 @@ if NATIVE and not SPORT:
     native.pop('GAlt', None); sensor_list.remove('GAlt')
     step(0.2, 30)
     print('Betaflight without a vario sensor: vario from the altitude, MSL from the GPS altitude OK')
+
+# Betaflight over mLRS (passthrough made from its MAVLink): climb always 0, the vario comes from the
+# altitude; the first climb that is not 0 (ArduPilot) is used as it is from then on
+if not NATIVE and not SPORT:
+    _keep = {k: st[k] for k in ('alt', 'vs')}
+    _T = UIm.T.s
+    for _sens in (True, False):                     # mLRS 1.5 and later (Alt sensor), older (none)
+        for _k in ('climbSeen', 'climbCalc', 'climbAlt0', 'climbSens0', 'climbOff'): _T[_k] = None
+        st['alt'], st['vs'] = 20, 0
+        native.pop('Alt', None)
+        if _sens:
+            native['Alt'] = st['alt']; units['Alt'] = 9
+            if 'Alt' not in sensor_list: sensor_list.append('Alt')
+        step(0.2, 40)
+        assert _T.vspd == 0, ('level, climb 0', _T.vspd)
+        for _ in range(20):
+            st['alt'] += 0.6
+            if _sens: native['Alt'] = st['alt']
+            step(0.2)
+        assert abs(_T.vspd - 3) < 0.6, ('climb 0 over MAVLink: vario from the altitude', _sens, _T.vspd)
+        step(0.2, 20)
+        assert abs(_T.vspd) < 0.4, ('... level again', _sens, _T.vspd)
+        st['vs'] = 1.5
+        step(0.2, 6)
+        assert abs(_T.vspd - 1.5) < 0.1 and not _T.climbCalc, ('a real climb is used', _T.vspd)
+        st['vs'] = 0; st['alt'] += 5
+        step(0.2, 6)
+        assert _T.vspd == 0, ('ArduPilot: climb 0 stays 0', _T.vspd)
+    native.pop('Alt', None)
+    if 'Alt' in sensor_list: sensor_list.remove('Alt')
+    st.update(_keep)
+    step(0.2, 30)
+    print('climb always 0 over MAVLink (Betaflight, mLRS): vario from the altitude OK')
+
+# An ArduCopter starting (TX15, 1.1.1: "CPU limit" while it starts, MomoBrut 2026-12-23): about 20 texts
+# with no sound of their own within seconds, on the main page. Every update under the limit, and the
+# screen drawn at least every third update
+if not NATIVE and not SPORT:
+    _drawn = [0]
+    G._PAINTED = lambda: _drawn.__setitem__(0, _drawn[0] + 1)
+    L.execute("function _COUNTPAINT(ui) local p = ui.paint ui.paint = function(w) _PAINTED() return p(w) end return p end")
+    _p0 = G._COUNTPAINT(UIm)
+    _pg, _fr, _peak, _gap, _most = wd.page, st.get('frame'), 0, 0, 0
+    st['frame'] = 2; wd.page = 1
+    _boot = ['ArduCopter V4.7.3 (1a2b3c4d)', 'ChibiOS: 88b84600', 'FlywooH743Pro 003A0021 3233510A', 'RCOut: DS600:1-4 PWM:5-13',
+             'IMU0: fast sampling enabled 8.0kHz/1.0kHz', 'Frame: QUAD/X', 'Barometer 1 calibration complete',
+             'GPS 1: probing for u-blox at 230400 baud', 'EKF3 IMU0 initialised', 'EKF3 IMU1 initialised', 'AHRS: EKF3 active',
+             'EKF3 IMU0 tilt alignment complete', 'EKF3 IMU1 tilt alignment complete', 'PreArm: Compass not calibrated',
+             'PreArm: GPS 1: Bad fix', 'PreArm: Battery 1 below minimum arming voltage', 'GPS 1: detected u-blox']
+    for _i in range(120):
+        if _i < len(_boot): crsf_q.append((0x80, [0xF1, 6] + list(_boot[_i].encode()) + [0]))
+        _n0 = _drawn[0]
+        step(0.05)
+        _peak = max(_peak, G._LASTN)
+        _gap = 0 if _drawn[0] > _n0 else _gap + 1
+        _most = max(_most, _gap)
+    assert _peak <= 97, ('ArduCopter starting: %d %% of the limit' % _peak)
+    assert _most <= 2, ('ArduCopter starting: %d updates in a row not drawn' % _most)
+    UIm.paint = _p0
+    st['frame'] = _fr if _fr is not None else 1
+    wd.page = _pg
+    step(0.2, 10)
+    print('ArduCopter starting, %d texts: at most %d %% of the limit, %d updates in a row not drawn OK' % (len(_boot), _peak, _most))
 
 # ---- message grouping (1.0.1h): a repeating cycle of PreArm messages stays one line each, with a count
 def _grp_check(T, where):
@@ -2735,6 +2818,7 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Check.lua')):
     saved = L.eval('lcd.drawText'); L.execute('lcd.drawText = function(x, y, t, ...) _CAP(x, y, t) end')
     t.run(0)
     L.globals().lcd.drawText = saved
+    G._NOLIMIT = _NOLIM0
     print('check tool:', out)
     assert any('OK: create' in x for x in out), 'check tool reports create OK %s' % out
 else:
@@ -2785,6 +2869,9 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     for e in ['EVT_VIRTUAL_NEXT'] * (len(_keys) - 1 - _keys.index('flightEdit')): st_d.run(G_[e])
     cv.img.save(os.path.join(OUT, 'etx_setup_end_%s.png' % tag))
     open(cfgp, 'w').write(txt)
+    # the widget again from here on, and with it the limit (1.1.1o: until then it stayed off, for the tools'
+    # sake, in every check after them)
+    G._NOLIMIT = _NOLIM0
     # page switch outside full screen: SH pressed (momentary) -> next page; position mode on SC
     G_._GFI_OLD = G_.getFieldInfo
     G_.getFieldInfo = L.eval('function(n) if n == "sh" or n == "sc" or n == "s1" then return { name = n } end return _GFI_OLD and _GFI_OLD(n) end')
@@ -3482,6 +3569,68 @@ if not (NATIVE or OTX):
     _p(5); _p(4); assert _T.s.mode == 'FBWA', ('ACRO then FBWA then ACRO', _T.s.mode)
     _p(5); _p(10); _p(10); assert _T.s.mode == 'AUTO', ('two packets change it', _T.s.mode)
     print('mode filter OK')
+
+# An ArduCopter starting over mLRS with Tx Ser Port = cbridge, on the LRS main page (MomoBrut, TX15,
+# 2026-12-23: "CPU limit" while it starts, up to 1.1.1): its whole MAVLink stream comes as bridge frames
+# next to the passthrough and the texts, and the PARAMS code is loaded for the mission download. Run as if
+# every update cost 1.2 and 1.5 times as much, as a radio may: never "CPU limit", drawn at least every third
+if not NATIVE and not SPORT and not OTX and not os.environ.get('OD_PX4'):
+    from pymavlink.dialects.v20 import ardupilotmega as _mv
+    import random as _rn
+    _r, _m = _rn.Random(5), _mv.MAVLink(None, srcSystem=1, srcComponent=1)
+    def _env(msg):   # one message as mLRS sends it: frames of up to 57 bytes
+        b = msg.pack(_m); _m.seq = (_m.seq + 1) % 256
+        return [(0x82, [0x66, 0, len(b[i:i + 57])] + list(b[i:i + 57])) for i in range(0, len(b), 57)]
+    _stream = [lambda: _m.attitude_encode(1000, .01, .02, .3, .001, .002, .003), lambda: _m.vfr_hud_encode(.1, .1, 90, 0, 584., .2),
+               lambda: _m.battery_status_encode(0, 0, 0, 32767, [3950] * 4 + [65535] * 6, 40, 12, 7, 98),
+               lambda: _m.gps_raw_int_encode(10 ** 9, 3, -353600000, 1491600000, 584000, 80, 120, 3, 9000, 14, 584000, 900, 1200, 300, 0),
+               lambda: _m.global_position_int_encode(1000, -353600000, 1491600000, 584000, 120, 3, 2, 1, 9000),
+               lambda: _m.sys_status_encode(0x5361ffff, 0x5361ffff, 0x5361ffff, 210, 15800, 40, 98, 0, 0, 0, 0, 0, 0),
+               lambda: _m.rc_channels_encode(1000, 16, *([1500] * 16 + [0, 0]), 200), lambda: _m.ahrs2_encode(.01, .02, .3, 584.2, -353600000, 1491600000),
+               lambda: _m.scaled_imu2_encode(1000, 10, 20, -1000, 1, 2, 3, 100, 200, 300), lambda: _m.heartbeat_encode(2, 3, 81, 0, 3)]
+    _keep = (wd.page, wd.layout, wd.apMission, st.get('frame'))
+    wd.page, wd.layout, wd.apMission, st['frame'] = 1, 5, 0, 2
+    step(0.5, 24)                                    # 12 s: the PARAMS code has left memory
+    _drawn = [0]
+    G._PAINTED = lambda: _drawn.__setitem__(0, _drawn[0] + 1)
+    L.execute("function _COUNTPAINT(ui) local p = ui.paint ui.paint = function(w) _PAINTED() return p(w) end return p end")
+    _p0 = G._COUNTPAINT(UIm)
+    L.execute("function _CUT(f) for i = 1, 60 do local n, v = debug.getupvalue(f, i) if n == nil then return end if n == 'E' then return v.lcd.starved() end end end")
+    _boot = ['ArduCopter V4.7.3 (1a2b3c4d)', 'ChibiOS: 88b84600', 'FlywooH743Pro 003A0021 3233510A', 'RCOut: DS600:1-4 PWM:5-13',
+             'IMU0: fast sampling enabled 8.0kHz/1.0kHz', 'Frame: QUAD/X', 'Barometer 1 calibration complete',
+             'GPS 1: probing for u-blox at 230400 baud', 'EKF3 IMU0 initialised', 'EKF3 IMU1 initialised', 'AHRS: EKF3 active',
+             'EKF3 IMU0 tilt alignment complete', 'EKF3 IMU1 tilt alignment complete', 'PreArm: Compass not calibrated',
+             'PreArm: GPS 1: Bad fix', 'PreArm: Battery 1 below minimum arming voltage', 'GPS 1: detected u-blox']
+    wd.apMission, _said = 1, []
+    for _cost in (1.2, 1.5):
+        COST[0], G._LIM, _FIFO256 = _cost, int(100 / _cost), True
+        assert not G._NOLIMIT, 'the limit is off'
+        _peak, _gap, _most, _cut = 0, 0, 0, 0
+        for _i in range(200):
+            # (what the radio holds for one update is 256 bytes: 4 to 6 frames)
+            if _i % 6 == 0 and _i // 6 < len(_boot): crsf_q.append((0x80, [0xF1, 6] + list(_boot[_i // 6].encode()) + [0]))
+            for _ in range(_r.randrange(2, 5)):
+                for _f in _env(_r.choice(_stream)()): crsf_q.append(_f)
+            _n0 = _drawn[0]
+            step(0.05)                               # ("CPU limit" ends the run here)
+            _peak = max(_peak, G._LASTN * _cost)
+            _cut += bool(G._CUT(widget_def['refresh']))
+            _gap = 0 if _drawn[0] > _n0 else _gap + 1
+            _most = max(_most, _gap)
+        COST[0], G._LIM, _FIFO256 = 1, None, False
+        assert _most <= 2, ('ArduCopter starting over mLRS: %d updates in a row not drawn' % _most)
+        # the page ends at 90 % for that update (etx.lua STARVE_PCT) where a radio is slower still
+        assert _cost > 1.2 or _peak <= 97, ('ArduCopter starting over mLRS: %d %% of the limit, %d updates cut short' % (_peak, _cut))
+        _said.append('%.1f x the cost: at most %d %% of the limit, %d of 200 updates cut short' % (_cost, round(_peak), _cut))
+    # and with that over, whole pages again, and no error text left from the pages that were cut short
+    del TEXTS[:]
+    step(0.05, 6)
+    assert not G._CUT(widget_def['refresh']) and len(TEXTS) > 60 and not any(' ERR ' in str(t) for t in TEXTS), ('after the overload', len(TEXTS), TEXTS[-3:])
+    UIm.paint = _p0
+    wd.page, wd.layout, wd.apMission = _keep[:3]
+    st['frame'] = _keep[3] if _keep[3] is not None else 1
+    step(0.5, 24)
+    print('ArduCopter starting over the mLRS bridge, LRS page: %s OK' % '; '.join(_said))
 
 # 1.1.1n: old compiled files (.luac) are deleted at the first start of a new build (main.lua's
 # selfClean: the package's build.txt against compiled.txt), never on later starts; an older
