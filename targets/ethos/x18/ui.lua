@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.1"
+local VERSION = "1.1.1u"
 
 local function need(name) return assert(loadfile((OD_DIR or "") .. name))() end
 local T = need("telem.lua")
@@ -1125,6 +1125,26 @@ local function perfNote(isPaint, t0)
   end
 end
 
+-- (1.1.1p) an information line; one wider than the screen goes on in the next row, split at a double space
+local function infoLine(y, th, W, text)
+  while true do
+    local cut = nil
+    if (lcd.getTextSize(text)) > W - 8 then
+      local p = 0
+      while true do
+        p = string.find(text, "  ", p + 1, true)
+        if not p or (lcd.getTextSize(string.sub(text, 1, p - 1))) > W - 8 then break end
+        if p > 1 then cut = p end
+      end
+    end
+    lcd.drawText(4, y, cut and string.sub(text, 1, cut - 1) or text)
+    y = y + th
+    if not cut then return y end
+    text = "  " .. string.gsub(string.sub(text, cut), "^ +", "")
+    if string.find(text, "%S") == nil then return y end
+  end
+end
+
 local function pageCheck(w, W, H, s, u)
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(0, 0, W, H)
@@ -1136,8 +1156,7 @@ local function pageCheck(w, W, H, s, u)
   lcd.drawText(4, y, "OmniDeck " .. VERSION .. "  SENSOR CHECK")
   y = y + th + 1
   lcd.color(COL.warn)
-  lcd.drawText(4, y, rows.header or "")
-  y = y + th + 1
+  y = infoLine(y, th, W, rows.header or "") + 1   -- (goes on in the next row when too wide: firmware version)
   -- EdgeTX: link statistics from the adapter (frames reaching the widget, updates per second)
   if OD_STATS then
     lcd.color(COL.ok)
@@ -1150,8 +1169,7 @@ local function pageCheck(w, W, H, s, u)
     y = y + th
   end
   lcd.color(COL.txt)
-  lcd.drawText(4, y, T.rawCheck())
-  y = y + th
+  y = infoLine(y, th, W, T.rawCheck())
   -- S.Port: passthrough frames per reader and app ID (X18 + R9 F.Port, test38)
   if T.sportDiag and s.link ~= "CRSF" then
     local d1, d2 = T.sportDiag()
@@ -1161,10 +1179,11 @@ local function pageCheck(w, W, H, s, u)
   end
   if PR then
     lcd.color(COL.home)
-    lcd.drawText(4, y, PR.debug())   -- includes "mission: …" when the download is on
-    y = y + th
+    y = infoLine(y, th, W, PR.debugCore())
+    local md = PR.missionDebug()                  -- when the download is on
+    if md then y = infoLine(y, th, W, md) end
     local a = PR.answerDiag and PR.answerDiag()
-    if a then lcd.drawText(4, y, a) y = y + th end
+    if a then y = infoLine(y, th, W, a) end
   end
   -- mLRS cbridge: what arrives over the bridge (the whole MAVLink stream) and what was dropped
   if T.bridgeDiag and (T.bridgeN or 0) > 0 then
@@ -1173,7 +1192,7 @@ local function pageCheck(w, W, H, s, u)
     y = y + th
   end
   -- INAV mission download: what the flight controller reported and what arrived
-  if MSPC.state() ~= "off" then
+  if MSPC.state() ~= "off" and s.fc ~= "ArduPilot" then
     lcd.color(COL.home)
     lcd.drawText(4, y, MSPC.debug())
     y = y + th
@@ -1509,6 +1528,17 @@ local function wakeup(w)
     local n = T.modelName()
     if n ~= w.modelName then w.modelName = n end
   end
+  -- the LRS layout's MSL: INAV is asked for it (telem.lua MS), not while PARAMS / TOOLS talk to it
+  T.mslOn = not OTX and (w.layout == 5 or w.layout == 4) and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS
+            and not (PR and PR.inav and PR.inav.dirty)
+  -- the Sensor check page: the flight controller's firmware version is asked for while it is open
+  if w.page == PAGE_CHECK and not OTX then
+    if T.fwMod == nil then
+      local ok, m = pcall(need, "fcver.lua")
+      T.fwMod = ok and m or false
+    end
+    if T.fwMod then T.fwMod.tick(T) end
+  else T.fwRx = nil end
   T.wakeup(w.linkMode)
   local s = T.s
   -- ArduPilot sends BATT_CAPACITY; INAV and Betaflight don't, so the pilot enters it

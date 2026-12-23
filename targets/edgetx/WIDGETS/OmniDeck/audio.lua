@@ -73,7 +73,10 @@ local MESSAGES = {
   { "soaring: thermal weak", "2860491" }, { "reached command", "2262475" },
   { "reached waypoint", "3466823" }, { "passed waypoint", "4597275" },
   { "takeoff complete", "3843641" }, { "smart rtl deactivated", "1865209" },
-  { "gps home acquired", "4170928" }, { "smart rtl unavailable", "13077757" },
+  { "smart rtl unavailable", "13077757" },
+  -- "GPS home acquired": said on the EKF's first use of the GPS, as Yaapu does (until 1.1.1 this waited
+  -- for a text with those words, which ArduPilot never sends)
+  { "ekf3 imu0 is using gps", "4170928" }, { "ekf2 imu0 is using gps", "4170928" },
   -- PX4 1.17 (its STATUSTEXT; the rest of its messages are MAVLink events, which mLRS doesn't pass)
   { "takeoff detected", "takeoffdet" }, { "landing detected", "landdetect" },
   { "failsafe activated", "failsafe" }, { "low battery", "lowbat" },
@@ -98,6 +101,12 @@ local MESSAGES = {
   -- "*" matches anywhere: the fence names come first ("Max Alt fence breached", "Circle and Polygon fences breached")
   { "*fence breached", "fencebreach" }, { "*fences breached", "fencebreach" },
 }
+
+local HOME = "4170928"     -- "GPS home acquired"
+local HOME_HOLD_S = 1      -- INAV's home flag must hold this long, still disarmed
+-- these end with the number in the text, "Reached waypoint #3 dist 90m", in the radio's own voice
+local NUMBERED = { ["3466823"] = true, ["4597275"] = true, ["2262475"] = true }
+local NUM_GAP_S = 3        -- the same waypoint again within this is the same message received twice
 
 local voice = nil
 local beepMode = 1         -- 1 every message, 2 warnings and worse, 0 off
@@ -220,7 +229,11 @@ local function pump(now)
   lastPlay = now
   local item = table.remove(queue, 1)
   if string.sub(item, 1, 1) == "/" then pcall(system.playFile, item)
-  elseif voice then pcall(system.playFile, DIR .. voice .. "/" .. item .. ".wav") end
+  elseif voice then
+    local clip, num = string.match(item, "^(.-)#(%d+)$")   -- "3466823#3": the clip, then the number
+    pcall(system.playFile, DIR .. voice .. "/" .. (clip or item) .. ".wav")
+    if num and system.playNumber then pcall(system.playNumber, tonumber(num)) end
+  end
 end
 
 local greeted = false
@@ -254,6 +267,7 @@ function A.update(s, alive, now)
 
   if alive ~= st.up then
     st.up = alive
+    st.home, st.homeT = nil, nil   -- the next battery finds its home again
     if st.armed then say(alive and "telemok" or "telemlost", true) end
   end
   if not alive then pump(now) return end    -- everything else in s is stale until the link returns
@@ -289,6 +303,19 @@ function A.update(s, alive, now)
     st.fixT = nil
   end
 
+  -- INAV: home set (s.homeSet, telem.lua), after the fix call-out and only when it was seen missing
+  -- first. Not while armed: Betaflight sets its home at arming.
+  if s.homeSet == false and st.home == nil then st.home = false end
+  if s.homeSet and st.home == false and st.fix then
+    if s.armed then st.home = true
+    else
+      st.homeT = st.homeT or now
+      if now - st.homeT >= HOME_HOLD_S then st.home = true say(HOME) end
+    end
+  else
+    st.homeT = nil
+  end
+
   if s.armed then battery(s) end
 
   -- ready to arm: spoken when it changes while disarmed, like the INAV dashboard's
@@ -319,8 +346,15 @@ function A.update(s, alive, now)
     if first <= #s.msgs then beep(worst, now) end
     for i = first, #s.msgs do
       local e = s.msgs[i]
-      if e.n == 1 then
+      -- a waypoint is spoken on every lap, not only when its line is new
+      local num = string.match(e.base or e.text, "#(%d+)")
+      if e.n == 1 or num then
         local file = messageFile(e.text)
+        if file and NUMBERED[file] and num then
+          file = file .. "#" .. num
+          if file == st.wp and now - st.wpAt < NUM_GAP_S then file = nil else st.wp, st.wpAt = file, now end
+        elseif e.n > 1 then file = nil
+        elseif file == HOME and s.armed then file = nil end   -- the GPS back in flight: home hasn't moved
         if file then say(file) end
       end
     end

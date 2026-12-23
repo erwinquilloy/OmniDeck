@@ -1,22 +1,10 @@
-OmniDeck 1.1.1p for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1.1 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
 
-
-WHAT'S NEW IN 1.1.1p (test build, after 1.1.1o)
-- EdgeTX's wallpaper no longer flashes when the aircraft connects or when TOOLS is opened.
-- Sensor Check: the mission has its own line, and a line too wide for the screen goes on in the
-  next row. No INAV mission line with ArduPilot.
-
-WHAT'S NEW IN 1.1.1o (test build, after 1.1.1)
-- "CPU limit" while the aircraft connects over mLRS with Tx Ser Port = cbridge: the bridge data and
-  the start-up messages take much less Lua work, and an update that comes close to EdgeTX's limit
-  ends early; the next one draws the whole page.
-- Vertical speed worked out from the altitude reacts about twice as fast. Also used over mLRS when
-  the flight controller always sends a climb rate of 0 (Betaflight).
 
 WHAT'S NEW IN 1.1.1 (after 1.1.0)
 - Map tiles move smoothly again, as in 1.0.0: the whole map no longer empties when the aircraft
@@ -27,19 +15,47 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
   the aircraft outward, three tiles at a time (1 to 2 s on a TX16S MK2, about 2.5 s on an MK3).
 - Map tiles stay inside EdgeTX's 2 MB for Lua pictures: the map no longer stays blank or half
   blank on an 800x480 radio (also in the EdgeTX 1.1.0 download of 20 December).
-- No more "CPU limit" at start-up, after leaving a menu or another screen, on a model change or when
-  the mission download starts: those updates skip one drawing (a tenth of a second), and the map
-  tiles are drawn with much less Lua work.
+- No more "CPU limit" at start-up, after leaving a menu or another screen, on a model change, when the
+  mission download starts, or while the aircraft connects over mLRS with Tx Ser Port = cbridge: heavy
+  updates skip one drawing (a tenth of a second), and the map tiles and the mLRS data take much less
+  Lua work.
+- Telemetry link = Auto: PARAMS and TOOLS no longer stop with "The flight controller doesn't answer" now
+  and then (seen with INAV 8 over mLRS). EdgeTX has one telemetry queue for all links, and Auto read it
+  as CRSF and as S.Port in turn, which broke frames; FrSky links had the same fault the other way round.
+  Auto now goes by the RF module that is switched on in the model.
+- PARAMS and TOOLS with INAV 7, 8 and 9.0 over mLRS (Rx Ser Link Mode = mspX, Tx Ser Port = cbridge,
+  mLRS 1.5.01 or later on the Tx module). Over ELRS, Crossfire, S.Port and F.Port they still need
+  INAV 9.1 or later, and both pages now say so; with INAV 7 or 8 they opened, but no values loaded.
 - Home-centred map: zooms back in only 12 s after any zoom step and only once the aircraft is well
   inside the closer view (about a quarter of the way to the edge), so it no longer zooms in and
   out near the edge. Zooming out stays immediate.
 - Fixed (Yaapu style) map view: home stays in place on the map.
 - Betaflight or INAV over mLRS MAVLink, and ELRS MAVLink mode: no mission EDIT button and no mission
   download. No mission can be sent there, as with PARAMS and TOOLS.
-- Betaflight / INAV over CRSF: MSL altitude from the GPS altitude, and a vertical speed worked out
-  from the altitude when the receiver sends none. Betaflight 4.5: MSL keeps the sea level reading
-  after arming, and the height shows 0 while disarmed.
-- Sensor Check: a row for each antenna (RSSI1, RSSI2) on a diversity receiver.
+- INAV over ELRS, Crossfire and mLRS mspX (Tx Ser Port = cbridge): M on the LRS layout is now the real
+  altitude above sea level. INAV 7, 8 and 9 send only the height above the start there, so OmniDeck
+  asks INAV for its GPS altitude on the ground, after the 3D fix, and adds the height in flight.
+- Betaflight over CRSF: MSL altitude from the GPS altitude. Betaflight 4.5: MSL keeps the sea level
+  reading after arming, and the height shows 0 while disarmed.
+- Betaflight / INAV over CRSF: a vertical speed worked out from the altitude when the receiver sends
+  none.
+- Sensor Check: the flight controller's firmware version next to its name ("fc INAV 8.0.1"). INAV and
+  Betaflight over ELRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ELRS, Crossfire and
+  mLRS. mLRS needs Tx Ser Port = cbridge.
+- Betaflight over mLRS always sends a climb rate of 0: the vertical speed is now worked out from the
+  altitude there too. With mLRS 1.5 or later (Alt sensor on the radio) it follows a climb in about 1 s.
+- Voice, ArduPilot: "Reached waypoint", "Passed waypoint" and "Reached command" now say the number too,
+  in the radio's own voice, on every lap.
+- Voice: "GPS home acquired" when ArduPilot starts using the GPS (its message "EKF3 IMU0 is using GPS")
+  or when INAV has set its home; only while disarmed. INAV over F.Port, S.Port, ELRS and Crossfire (on
+  the last two not with nav_extra_arming_safety = ON), not over mLRS, which doesn't pass it on.
+- Arming box on the horizon (and the "ready to arm" voice): shown only where the flight controller
+  tells it. Hidden for INAV, Betaflight and PX4 over MAVLink, where "CHECKING ARMING" stayed for ever
+  or a PX4 got a READY TO ARM that meant nothing, and for Betaflight 4.5 and older over ELRS /
+  Crossfire, which showed READY TO ARM while arming was blocked. "Arming disabled" messages still show.
+- Sensor Check: a row for each antenna (RSSI1, RSSI2) on a diversity receiver, a "baro" row (the
+  Alt sensor), and the mission on its own line. A line too wide for the screen goes on in the next row.
+- OmniDeck Setup: "Battery mAh (INAV/BF only)" changes in steps of 50 mAh (it was 100).
 - Updating: OmniDeck now deletes the radio's old compiled files (.luac) itself. No need to delete
   them by hand any more (see UPDATING below).
 
@@ -735,10 +751,10 @@ INSTALL
    VOICE: the voices are a separate download (OmniDeck_Voice_EdgeTX.zip). Extract it at the ROOT
    of the SD card too: it adds WIDGETS/OmniDeck/audio/Aria and audio/Guy. Once is enough:
    OmniDeck updates leave that folder alone.
-   UPDATING: after copying, delete every .luac file in WIDGETS/OmniDeck/ and the OmniDeck .luac
-   files in SCRIPTS/TOOLS/ (OmniDeck Setup.luac, OmniDeck Check.luac). They are the radio's
-   compiled copies; it makes new ones from the new files at the next start. If you installed the
-   build called AvMap, delete WIDGETS/AvMap.
+   UPDATING: OmniDeck deletes the radio's old compiled copies (.luac files) itself on EdgeTX 2.9 or
+   later. On an older EdgeTX delete every .luac file in WIDGETS/OmniDeck/ and the OmniDeck .luac
+   files in SCRIPTS/TOOLS/ (OmniDeck Setup.luac, OmniDeck Check.luac) after copying. If you
+   installed the build called AvMap, delete WIDGETS/AvMap.
 3. Eject the card and restart the radio.
    "ERROR in create(): ... attempt to index a nil value (upvalue '?')" after an update: the radio
    kept a compiled copy made while the files were still being copied. Delete the .luac files as

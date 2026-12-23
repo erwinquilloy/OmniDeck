@@ -551,7 +551,8 @@ function H.armStatus(x, y, w, h, s)
     text, col = s.armNote and ("READY, " .. s.armNote) or "READY TO ARM", s.armNote and C.warn or C.climb
   elseif s.armReady == false then
     text, col = s.armNote or "NOT READY TO ARM", C.bad
-  elseif s.fc == "ArduPilot" then
+  elseif s.fc == "ArduPilot" and not s.mavFc and not s.px4 then
+    -- (1.1.1r) not with INAV / Betaflight / PX4 over MAVLink: they never say "ready", so it stayed for ever
     text, col = "CHECKING ARMING", C.dim
   else
     return

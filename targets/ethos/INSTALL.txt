@@ -15,10 +15,35 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
 - Betaflight or INAV over mLRS MAVLink, and ELRS MAVLink mode: no mission EDIT button (X20 family)
   and no mission download on either radio. No mission can be sent there, as with PARAMS and TOOLS.
 - Map tiles: closing OmniDeck's settings no longer reloads the map when the tile set stays the same.
-- Betaflight / INAV over CRSF: MSL altitude from the GPS altitude, and a vertical speed worked out
-  from the altitude when the receiver sends none. Betaflight 4.5: MSL keeps the sea level reading
-  after arming, and the height shows 0 while disarmed.
-- Sensor Check: a row for each antenna (RSSI1, RSSI2) on a diversity receiver.
+- PARAMS and TOOLS with INAV 7, 8 and 9.0 over mLRS (Rx Ser Link Mode = mspX, Tx Ser Port = cbridge,
+  mLRS 1.5.01 or later on the Tx module). Over ELRS, Crossfire, S.Port and F.Port they still need
+  INAV 9.1 or later, and both pages now say so; with INAV 7 or 8 they opened, but no values loaded.
+- INAV over ELRS, Crossfire and mLRS mspX (Tx Ser Port = cbridge): M on the LRS layout is now the real
+  altitude above sea level. INAV 7, 8 and 9 send only the height above the start there, so OmniDeck
+  asks INAV for its GPS altitude on the ground, after the 3D fix, and adds the height in flight.
+- Betaflight over CRSF: MSL altitude from the GPS altitude. Betaflight 4.5: MSL keeps the sea level
+  reading after arming, and the height shows 0 while disarmed.
+- Betaflight / INAV over CRSF: a vertical speed worked out from the altitude when the receiver sends
+  none.
+- Sensor Check: the flight controller's firmware version next to its name ("fc INAV 8.0.1"). INAV and
+  Betaflight over ELRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ELRS, Crossfire and
+  mLRS. mLRS needs Tx Ser Port = cbridge.
+- Betaflight over mLRS always sends a climb rate of 0: the vertical speed is now worked out from the
+  altitude there too. With mLRS 1.5 or later (Altitude sensor on the radio) it follows a climb in
+  about 1 s.
+- Voice, ArduPilot: "Reached waypoint", "Passed waypoint" and "Reached command" now say the number too,
+  in the radio's own voice, on every lap.
+- Voice: "GPS home acquired" when ArduPilot starts using the GPS (its message "EKF3 IMU0 is using GPS")
+  or when INAV has set its home; only while disarmed. INAV over F.Port, S.Port, ELRS and Crossfire (on
+  the last two not with nav_extra_arming_safety = ON), not over mLRS, which doesn't pass it on.
+- Arming box on the horizon (and the "ready to arm" voice): shown only where the flight controller
+  tells it. Hidden for INAV, Betaflight and PX4 over MAVLink, where "CHECKING ARMING" stayed for ever
+  or a PX4 got a READY TO ARM that meant nothing, and for Betaflight 4.5 and older over ELRS /
+  Crossfire, which showed READY TO ARM while arming was blocked. "Arming disabled" messages still show.
+- Sensor Check: a row for each antenna (RSSI1, RSSI2) on a diversity receiver, a "baro" row (the
+  Altitude sensor), and the mission on its own line. A line too wide for the screen goes on in the
+  next row.
+- Settings: "Battery mAh (INAV/BF only)" changes in steps of 50 mAh.
 
 WHAT'S NEW IN 1.1.0 (final build, after 1.1.0i)
 - Main page layouts: OG (the default, as in 1.0.x), Neo, Blitz and LRS. The LR layout of the test

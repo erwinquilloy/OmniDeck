@@ -1300,7 +1300,10 @@ local function mspReply(cmd, b, err)
     -- setting's name and value: msp_shared.c gave each reply a buffer of size 0, and the "Safe"
     -- writes those two use skip a full buffer (fixed in 9.1.0-RC1, INAV commit 922536955).
     -- X20S + ELRS + INAV 9.0.0, 2026-11-23: every value read as 0.
+    -- (1.1.1s) over the mLRS bridge the requests reach INAV on a UART, as the Configurator's do: neither
+    -- that fault nor the version 1 limit of INAV 7 / 8 applies there (fc_msp.c 7.1.2 / 8.0.1 / 9.1.0)
     local maj, mnr = b[1] or 0, b[2] or 0
+    if BR.path == "bridge" and maj >= 7 then IN.state = "ready" return end
     IN.state = (maj > 9 or (maj == 9 and mnr >= 1)) and "ready" or (maj == 9 and "buggy" or "old")
     return
   end
@@ -1483,6 +1486,10 @@ local function mspChunk(c)
       mCmd, mSize, i = u16(c, 3), u16(c, 5), 7
     else
       mCmd, mSize, i = c[3] or 0, c[2] or 0, 4
+      -- INAV 7 / 8 refuse a version 2 request in a form of their own (msp_shared.c 7.0.0 - 8.0.1): error
+      -- bit 0x20 (0x80 only since 9.0), no command byte: size 1, error 0 = version, checksum 1. Taken for
+      -- a reply to nothing, the page opened with an empty list (X20S + F.Port + INAV 8, 2026-12-23)
+      if st - sq == 0x30 and mSize == 1 and mCmd == 0 and c[4] == 1 then mErr = true end
     end
   elseif not mOn or ((mRxSeq + 1) % 16) ~= sq then
     mOn = false
@@ -1695,14 +1702,19 @@ local function blocked(s)
     if IN.state == "notinav" then
       return "Parameters need ArduPilot, INAV or Betaflight", "This flight controller is " .. tostring(IN.variant) .. "."
     end
-    if IN.state == "buggy" then
-      return "Parameters need INAV 9.1 or later", "This one is INAV " .. tostring(IN.ver) .. ": 9.0 sends setting values over the radio link empty (fixed in INAV 9.1.0)."
+    -- (1.1.1t) which INAV is enough depends on the link: 7 over mLRS mspX, 9.1 over the others.
+    -- Lines of 60 letters at most: the TOOLS page shows them as they are, without wrapping
+    if IN.state == "old" and BR.path == "bridge" then
+      return "Parameters need INAV 7 or later", (IN.ver and ("This one is INAV " .. IN.ver .. ". ") or "") .. "Update it, or use INAV Configurator."
     end
-    if IN.state == "old" then
-      return "Parameters need INAV 9.1 or later", (IN.ver and ("This one is INAV " .. IN.ver) or "This INAV answers MSP version 1 only over the radio link") .. ". Update INAV, or use INAV Configurator."
+    if IN.state == "buggy" or IN.state == "old" then
+      local v = IN.ver and ("This one is INAV " .. IN.ver) or "This one is older than INAV 9.0"
+      return "Parameters need INAV 9.1 or later on this link",
+        v .. (IN.state == "buggy" and ": its values arrive empty here." or ".") .. "\nUpdate it, or use mLRS with mspX (INAV 7 or later)."
     end
     if quietAt then
-      return "The flight controller doesn't answer", "INAV 9.1+ over ELRS / Crossfire 150 Hz or S.Port / F.Port.\nmLRS: Tx Ser Port = cbridge with the MSP-over-cbridge Tx firmware."
+      return "The flight controller doesn't answer",
+        "mLRS 1.5.01+: INAV 7+, Rx on mspX, Tx on cbridge.\nELRS, Crossfire 150 Hz, S.Port, F.Port: INAV 9.1+."
     end
     return nil
   end

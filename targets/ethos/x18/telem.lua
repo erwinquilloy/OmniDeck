@@ -68,6 +68,7 @@ local SLOW_PT_S, SPEED_STALE_SLOW_S = 7, 10
 -- noteGap): ELRS never pauses that long, a TBS link at 50 Hz does on its first burst.
 local function slowPt() return s.crsfSlow == true and s.crsfGap == true and s.fc == "ArduPilot" and s.link == "CRSF" end
 local function noteGap(t)
+  if t - s.lastRx > 8 then s.fw = nil end   -- another flight controller, maybe (fcver.lua)
   if s.crsfSlow and s.link == "CRSF" then
     local g = t - s.lastPt
     if g > 1.5 and g < SLOW_PT_S then s.crsfGap = true end
@@ -462,7 +463,9 @@ local function pt(appId, lo, hi)
     end
   elseif appId == 0x5005 then
     local vs = ext(lo, hi, 1, 7) * (10 ^ ext(lo, hi, 0, 1)) / 10
-    s.vspd = ext(lo, hi, 8, 1) == 1 and -vs or vs
+    -- Betaflight up to 2026.12 sends climb 0 over MAVLink whatever it does: see climbFromAlt
+    if vs ~= 0 then s.climbSeen, s.climbCalc = true, nil end
+    if not s.climbCalc then s.vspd = ext(lo, hi, 8, 1) == 1 and -vs or vs end
     local hs = ext(lo, hi, 10, 7) * (10 ^ ext(lo, hi, 9, 1)) / 10
     if ext(lo, hi, 28, 1) == 0 then s.gspd, s.gspdAt = hs, t
     elseif not isCopter() then s.aspd, s.aspdAt = hs, t end
@@ -613,6 +616,83 @@ function T.bridgeDiag()
 end
 T.bridgeAt, T.bridgeN = nil, 0
 local RT   -- (PX4 return type, below)
+-- MSL with INAV over CRSF (MomoBrut, INAV 8 over ELRS, 2026-12-23: M showed the AGL). INAV 7 - 9 send the
+-- height above the start as the CRSF "GPS altitude" (mLRS mspX: the baro height), about 0 on the ground;
+-- Betaflight sends the sea level there, at least while disarmed. So INAV is asked for it: MSP_RAW_GPS
+-- (106) has the GPS altitude in metres above sea level. MS.gnd, the ground's: the answer - the height shown
+-- (0 while disarmed). MSL = that + the height, as on Betaflight 4.5 (Momo's rule). The sensor itself is not
+-- used while disarmed: it is INAV's height estimate, which wanders around 0 (the M box went negative).
+-- Asked every 10 s while disarmed, so the last one before the arm counts; in flight only while nothing is known. Radio started in flight: INAV or Betaflight can't be told apart yet, so
+-- both are asked and the sensor is shown as before until the answer. PX4 sends the sea level: not asked.
+-- Two ways, as params.lua: CRSF MSP frames (ELRS, Crossfire), or raw MSP over the mLRS bridge (Tx Ser
+-- Port = cbridge); the one that answers is kept. INAV 7 / 8 (msp_shared.c) take only MSP version 1, with
+-- its checksum (size ^ command), and answer without version bits and command: 0x1n, size, data,
+-- checksum. INAV 9+: 0x3n, size, command, data (the request's checksum byte is not looked at)
+local MS = { at = -100, wait = 0, tries = 0, seq = 0, n = 0, asked = 0, answers = 0,
+             head = { 36, 88, 62, 0, 106, 0, 18, 0 },                        -- $X> flag, command, size
+             ask81 = { 0x66, 0, 9, 36, 88, 60, 0, 106, 0, 0, 0, 147 } }       -- $X< in an mLRS envelope
+-- d[o + 1]: fix (2 = 3D), satellites, latitude, longitude (1e-7 deg, 4 bytes each), altitude (m, 2 bytes)
+function MS.got(d, o)
+  local function deg(k)
+    local v = d[o + k] + d[o + k + 1] * 256 + d[o + k + 2] * 65536 + d[o + k + 3] * 16777216
+    return (v >= 2147483648 and v - 4294967296 or v) / 1e7
+  end
+  -- INAV 7 / 8 name no command in their answers: it must be about the position on the map
+  if not s.lat or not MS.raw or math.abs(deg(3) - s.lat) > 0.1 or math.abs(deg(7) - s.lon) > 0.1 then return end
+  MS.tries, MS.wait = 0, math.max(10, (now() - MS.at) * 10)   -- a slow link is asked less often
+  if d[o + 1] ~= 2 then return end
+  local a = d[o + 11] + d[o + 12] * 256
+  if a >= 32768 then a = a - 65536 end
+  MS.gnd, MS.answers = a - (s.alt or 0), MS.answers + 1
+end
+-- a CRSF MSP answer (0x7B: two addresses, then the status byte); true = it was for this
+function MS.chunk(d)
+  if T.fwRx and T.fwRx("msp", d) then return true end   -- (Sensor check page: fcver.lua)
+  if now() - MS.at > 60 or #d < 22 or d[4] ~= 18 then return false end
+  local st = math.floor(d[3] / 16)
+  if st == 1 then MS.path = "CRSF" MS.got(d, 4) return true end
+  if st == 3 and d[5] == 106 and #d >= 23 then MS.path = "CRSF" MS.got(d, 5) return true end
+  return false
+end
+-- a bridge frame: $X> answers come mixed with others and can be cut anywhere
+function MS.feed(d, off)
+  local last = off + 2 + (d[off + 2] or 0)
+  if last > #d then last = #d end
+  for i = off + 3, last do
+    local x, n = d[i], MS.n
+    if n >= 8 then
+      MS.b[n - 7], MS.n = x, n + 1
+      if n == 25 then MS.n, MS.path = 0, "bridge" MS.got(MS.b, 0) end
+    elseif n == 3 or x == MS.head[n + 1] then
+      MS.n = n + 1
+      if n == 7 then MS.b = {} end
+    else MS.n = x == 36 and 1 or 0 end
+  end
+end
+-- each read of the CRSF sensors (readNative); T.mslOn: ui.lua (LRS layout, no PARAMS / TOOLS page)
+function MS.tick()
+  local t = now()
+  if not T.mslOn or s.fix ~= 3 or t - MS.at < MS.wait or (s.armed ~= false and MS.gnd) then return end
+  -- not known yet which way: CRSF twice, then the bridge and CRSF in turn (a bridge frame just heard: the
+  -- bridge first); each pair of tries later than the one before
+  local n = MS.tries
+  if n >= 6 then MS.path = nil end
+  local br = MS.path == "bridge"
+  if not MS.path then br = n % 2 == 0 and (n > 0 or (T.bridgeAt ~= nil and t - T.bridgeAt < 10)) end
+  local ok, sent
+  if br then ok, sent = pcall(T.crsfPush, 0x81, MS.ask81)
+  else
+    MS.seq = (MS.seq + 1) % 16
+    ok, sent = pcall(T.crsfPush, 0x7A, { 0xC8, 0xEA, 0x30 + MS.seq, 0, 106, 106 })
+  end
+  if not ok or sent == false then return end   -- the radio was still sending something: next time
+  MS.at, MS.tries, MS.asked = t, n + 1, MS.asked + 1
+  MS.wait = (n == 0 or n % 2 == 1) and 3 or math.min(57, 3 * 2 ^ (n / 2))   -- 3, 3, 6, 3, 12, 3, 24 ... s without an answer
+end
+function MS.reset()
+  MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
+  MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
+end
 function T.envFrame(cmd, data)
   -- 0x82 frames start with 0x66: the bridge bytes follow one byte later. Read in place (off), not
   -- copied into a new table per frame (X20S 2026-12-03: less Lua garbage at mLRS rates)
@@ -625,8 +705,11 @@ function T.envFrame(cmd, data)
   T.bridgeBytes = (T.bridgeBytes or 0) + #data - off
   if RT.listenTo and now() < RT.listenTo then RT.feed(data, off) end
   RT.hb(data, off)
+  if MS.tries > 0 and MS.path ~= "CRSF" and now() - MS.at < 10 then MS.feed(data, off) end
+  if T.fwRx then T.fwRx("env", data, off) end
   if T.onMavEnv then T.onMavEnv(data, off) end
 end
+T.MS = MS
 -- PX4 Return over mLRS: where it goes depends on PX4's RTL_TYPE, which the telemetry doesn't carry.
 -- It is asked for with one PARAM_REQUEST_READ through the bridge (Tx Ser Port = cbridge) when the
 -- PX4 is first seen and each time Return starts (up to 4 tries, 1.5 s apart, each answer looked for
@@ -660,6 +743,7 @@ function RT.env(msgid, extra, pl)
   for i = 1, #p do e[i + 3] = p[i] end
   return e
 end
+T.mavEnv = RT.env   -- (fcver.lua)
 function RT.send()
   if not T.crsfPush then return end
   -- a GCS HEARTBEAT first: mLRS sends nothing over the bridge until the radio has sent it something
@@ -852,6 +936,10 @@ local function crsfPop()
   -- all below 0x29 (read elsewhere). Other types in the range (MSP 0x7B: mspclient.lua) are skipped
   local ok, cmd, data = pcall(crsfSensor.popFrame, crsfSensor, 0x29, 0x80)   -- no closure per pop
   if not ok or cmd == nil or data == nil then return false end
+  if cmd == 0x29 then   -- a CRSF device's name (fcver.lua asks the flight controller for it)
+    if T.fwRx then T.fwRx("dev", data) end
+    return true
+  end
   if cmd == 0x2B or cmd == 0x2D then
     -- ArduPilot 4.7 stops its telemetry for 5 s after each CRSF parameter answer while disarmed
     -- (AP_CRSF_Telem params mode): T.alive() counts that pause as a live link (no red edges)
@@ -859,6 +947,7 @@ local function crsfPop()
     if T.onCrsfParam then T.onCrsfParam(cmd, data) end
     return true
   end
+  if cmd == 0x7B then MS.chunk(data) return true end   -- (mspclient / params have readers of their own)
   if (cmd == 0x80 or cmd == 0x7F) and data[1] == 0xF4 then
     -- MAVlite reply (ArduPlane Stratos over ELRS / Crossfire) for the PARAMS page (params.lua)
     if T.onMavlite then T.onMavlite(data) end
@@ -1020,21 +1109,91 @@ end
 
 -- ---------------------------------------------------------------- derived vertical speed
 -- No vertical-speed sensor on the radio (Betaflight sends none the radio can read although its OSD
--- has a vario: MomoBrut, TX16S MK2, ELRS, 2026-12-20): worked out from the altitude, one step every
--- 0.5 s or more and smoothed (the barometer's step is 0.1 m, so 0.2 m/s a step). A gap over 3 s
--- starts again. A vario sensor, when there is one, is always used instead.
-local vsT, vsA, vsV = nil, nil, nil
+-- has a vario: MomoBrut, TX16S MK2, ELRS, 2026-12-20): worked out from the altitude: the slope over
+-- about the last 0.8 s (VS_WIN_S) of the moments it changed. Until 1.1.1 it was smoothed over about
+-- 3 s, "really slow" (MomoBrut, 2026-12-23); now 90 % of a climb shows after 0.9-1.8 s and it is
+-- back near 0 as fast. The first change after standing still counts as begun VS_WIN_S ago (twice
+-- that in whole metres, passthrough above 100 m); no change when one was due takes the rate down to
+-- 0. A jump no aircraft makes (Betaflight 4.5 switches its GPS altitude to a height at the arm)
+-- starts again. A vario that works, when there is one, is always used instead.
+local VS_WIN_S = 0.8
+local vsT, vsA, vsGap, vsAt = {}, {}, VS_WIN_S, -100
 local function derivedVspd(a)
   local t = now()
-  if a == nil then vsT, vsV = nil, nil return nil end
-  if vsT == nil or t - vsT > 3 then vsT, vsA, vsV = t, a, nil return nil end
-  local dt = t - vsT
-  if dt >= 0.5 then
-    local raw = (a - vsA) / dt
-    vsV = vsV and (vsV + 0.4 * (raw - vsV)) or raw
-    vsT, vsA = t, a
+  if a == nil or t - vsAt > 3 then vsT, vsA, vsGap = {}, {}, VS_WIN_S end   -- (not asked for a while)
+  vsAt = t
+  if a == nil then return nil end
+  local n = #vsT
+  if n == 0 then vsT[1], vsA[1] = t, a return nil end
+  local last, still = vsA[n], t - vsT[n]
+  local due = math.max(1.5 * vsGap + 0.1, 0.4)   -- it was changing every vsGap seconds
+  if a ~= last then
+    if math.abs(a - last) > 50 * math.max(vsGap, 0.2) then
+      vsT, vsA, vsGap = { t }, { a }, VS_WIN_S
+      return 0
+    end
+    if still > due then
+      local w = (a % 1 == 0 and last % 1 == 0) and 2 * VS_WIN_S or VS_WIN_S
+      vsT, vsA, vsGap, n = { math.max(vsT[n], t - w) }, { last }, VS_WIN_S, 1
+    else vsGap = still end
+    n = n + 1
+    vsT[n], vsA[n] = t, a
+    -- the oldest kept is the newest one at least VS_WIN_S old (a barometer sends 10 a second at most)
+    while n > 2 and vsT[2] <= t - VS_WIN_S + 0.001 do
+      table.remove(vsT, 1) table.remove(vsA, 1)
+      n = n - 1
+    end
+    return (a - vsA[1]) / math.max(t - vsT[1], 0.5)
   end
-  return vsV
+  if n < 2 then return 0 end
+  local k = still > due and 1 - (still - due) / VS_WIN_S or 1
+  if k <= 0 then vsT, vsA = { vsT[n] }, { last } return 0 end
+  return (last - vsA[1]) / math.max(vsT[n] - vsT[1], 0.5) * k
+end
+
+-- (1.1.1r) the radio's Altitude sensor over mLRS (0.1 m steps, Betaflight: 2 a second): the last
+-- change over the usual time between changes, learned: measured times jump (radio link, widget
+-- updates), so a short average of them was unsteady (checked on a radio with EdgeTX). Faster
+-- altitudes: as many changes as make 0.45 s.
+-- A change after a rest counts as begun one usual time ago; a late one while moving is a lost packet
+-- and is spread over the time it took. 0.3 s past due the rate is 0. (derivedVspd: whole metres.)
+local AV = { at = -100 }
+function AV.vspd(a, a0)
+  local t = now()
+  if t - AV.at > 3 then AV.h, AV.t, AV.v, AV.g, AV.n, AV.m, AV.w, AV.f = { a0 or a }, t - 6, 0, 0.5, 1, 0, 0, 0 end
+  AV.at = t
+  local h, gap, g = AV.h, t - AV.t, AV.g
+  local last = h[#h]
+  if a ~= last then
+    local d, k = a - last, 1
+    if gap <= 1.5 * g + 0.1 then
+      AV.f = gap < 0.6 * g and AV.f + 1 or 0
+      if AV.f == 0 or AV.f >= 2 then       -- (a single short one follows a late packet: not learned)
+        AV.n = AV.f >= 2 and 2 or math.min(AV.n + 1, 10)   -- twice: they come faster, learn it quickly
+        g = g + (math.max(gap, 0.1) - g) / AV.n
+      end
+      AV.g, AV.m, AV.w = g, 0, 0
+    else
+      if math.abs(AV.v) > 0.3 then
+        AV.m, AV.w = AV.m + 1, AV.w + gap
+        if AV.m >= 3 then   -- late three times in a row while moving: they come slower now
+          g = math.min(AV.w / AV.m, 1)
+          AV.g, AV.n, AV.m, AV.w = g, 2, 0, 0
+        end
+        -- late or lost: the step tells, one usual time's worth of it or more
+        k = math.max(1, math.min(math.floor(gap / g + 0.5), math.floor(d / (AV.v * g) + 0.5)))
+      else AV.m, AV.w = 0, 0 end
+      h = { last }
+    end
+    h[#h + 1], AV.h, AV.t = a, h, t
+    if math.abs(d) > 50 * math.max(k * g, 0.2) then AV.h, AV.v = { a }, 0 return 0 end   -- (no aircraft: a jump)
+    while #h > 2 and (#h - 2) * g > 0.4 do table.remove(h, 1) end
+    -- few changes yet: spread over 0.4 s at least
+    AV.v = (a - h[1]) / math.max((#h - 2 + k) * g, 0.4)
+    return AV.v
+  end
+  if gap > 5 * g + 0.1 then AV.v = 0 end
+  return AV.v * math.min(1, math.max(0, 1 - (gap - 1.3 * g - 0.05) / 0.3))
 end
 
 -- ---------------------------------------------------------------- native sensors
@@ -1351,16 +1510,29 @@ end
 -- Betaflight's "?" only means GPS rescue is off; arming is still allowed.
 -- Betaflight's mode names (telemetry/crsf.c). ArduPilot also ends its CRSF mode text with "*"
 -- when disarmed ("RTL*"), where it only means disarmed, so a mark counts only after these.
-local BF_MODES = { ACRO = true, AIR = true, ANGL = true, HOR = true, PASS = true, POSH = true,
-                   PHFL = true, ALTH = true, CHIR = true, RTH = true }
+-- (1.1.1r) Betaflight 4.5 and older end the text with "*" whenever disarmed, arming blocked or not:
+-- ACRO* / AIR* / HOR* read READY TO ARM while it could not arm. "*" = ready, "!" and "?" came with
+-- 2025.12, which also renamed STAB and MANU. So "*" counts only once a mark or a name that only the
+-- newer ones send was seen (they send "!" while starting); forgotten after 5 s without telemetry
+-- (another aircraft may come next) and at an old name. 2 = a new name, 1 = both have it.
+local BF_MODES = { ACRO = 1, AIR = 1, HOR = 1, RTH = 1, ANGL = 2, PASS = 2, POSH = 2,
+                   PHFL = 2, ALTH = 2, CHIR = 2 }
 local function crsfReady(raw)
+  local t = now()
+  if t - (s.bfNewAt or t) > 5 then s.bfNew = nil end
+  s.bfNewAt = t
   if raw == "" or raw == "!FS!" then return nil end
   if raw == "OK" then return true end
   if raw == "WAIT" then return false, "WAITING FOR GPS" end
   if raw == "!ERR" then return false end
   local name, mark = string.sub(raw, 1, -2), string.sub(raw, -1)
-  if not BF_MODES[name] then return nil end
-  if mark == "*" then return true end
+  local known = BF_MODES[name]
+  if not known then
+    if mark == "*" then s.bfNew = nil end   -- STAB*, MANU*, WAIT*, !ERR*: 4.5 or older
+    return nil
+  end
+  if mark == "!" or mark == "?" or (mark == "*" and known == 2) then s.bfNew = true end
+  if mark == "*" then return s.bfNew end    -- true, or nil: not known
   if mark == "!" then return false end
   if mark == "?" then return true, "NO GPS RESCUE" end
   return nil
@@ -1482,6 +1654,7 @@ local function readNative(kind)
   end
   s.fc = "INAV/BF"
   s.link = kind == "crsf" and "CRSF" or "S.Port"
+  if t - s.lastRx > 3 then MS.wait, MS.tries, s.fw = 0, 0, nil end   -- the link is back: maybe another battery, ask again
   s.lastRx = t
   -- a real fix only: NaN passes "~= 0", and one bad position breaks every map draw after it
   local posIn = false
@@ -1490,6 +1663,8 @@ local function readNative(kind)
   local v, u
   v, u = srcVal("sats", kind)
   if v then s.sats = kind == "sport" and (math.floor(v) % 100) or math.floor(v) end
+  -- S.Port / F.Port: the thousands add up 1 = GPS fix, 2 = home set, 4 = home reset (INAV smartport.c)
+  if v and kind == "sport" then s.homeSet = math.floor(v / 1000) % 4 >= 2 end
   -- under 5 satellites is taken as no fix (INAV / Betaflight send no fix type): no position then,
   -- as on ArduPilot (0x0800). Without a satellite sensor the position is taken as it comes.
   if s.sats ~= nil and s.sats < 5 then s.lat, s.lon = nil, nil
@@ -1516,6 +1691,13 @@ local function readNative(kind)
       local raw = tostring(mode)
       s.mode, armed = crsfMode(raw)
       s.armReady, s.armNote = crsfReady(raw)
+      -- INAV's home position, for the voice (audio.lua): the text is WAIT until INAV has a GPS fix and
+      -- home, then OK or !ERR (crsf.c 8.0.1, 9.1.0). WAIT never seen: not known (nil)
+      if raw == "WAIT" then s.homeSet = false
+      elseif s.homeSet == false and (raw == "OK" or raw == "!ERR") then s.homeSet = true end
+      -- disarmed, INAV's texts are bare; Betaflight's end in * ! or ? (crsf.c of both; see MS)
+      if raw == "OK" or raw == "WAIT" or raw == "!ERR" then MS.inav = true
+      elseif armed == false or s.px4crsf then MS.inav = false end
     else
       s.mode, armed = sportMode(mode)
       s.armReady, s.armNote = nil, nil
@@ -1566,6 +1748,15 @@ local function readNative(kind)
       -- 2026-12-20): the sea level is the reading taken at the arm plus that height
       s.altMSL = (altRelative and nativeHomeAlt) and (nativeHomeAlt + alt) or alt
     end
+    end
+    if isGpsAlt then
+      -- INAV: the altitude asked for (see MS), or none; armed and never seen disarmed: once it is known
+      MS.raw = alt
+      if MS.inav or (MS.inav == nil and armed) then
+        if MS.gnd then s.altMSL = (s.fix == 3 or armed) and MS.gnd + s.alt or nil
+        elseif MS.inav then s.altMSL = nil end
+        MS.tick()
+      end
     end
   end
   if s.vspd == nil then
@@ -1630,7 +1821,8 @@ end
 
 -- Sensor check (page 5): what every native sensor resolved to on this radio, so a tester's
 -- photo shows exactly what the telemetry code reads. kind nil = the detected link.
-local CHECK_KEYS = { "lat", "lon", "mode", "roll", "pitch", "hdg", "alt", "vspd", "gspd", "aspd",
+-- ("balt": the barometer height; the vario over mLRS with Betaflight comes from it)
+local CHECK_KEYS = { "lat", "lon", "mode", "roll", "pitch", "hdg", "alt", "balt", "vspd", "gspd", "aspd",
                      "sats", "volt", "curr", "mah", "lq", "rssi", "rssi1", "rssi2" }
 local function qText(q)
   if type(q) == "string" then return '"' .. q .. '"' end
@@ -1649,11 +1841,11 @@ function T.sensorCheck(kind)
   for i = 0, 1 do mod[#mod + 1] = moduleOn(i) and "on" or "off" end
   local ta = telemActive()
   rows.header = string.format("link %s  int %s ext %s  pt %s  fc %s  tlm %s", tostring(kind), mod[1], mod[2],
-    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.mavFc and (s.mavFc .. " (MAVLink)") or (s.elrsMav and "AP/PX4 (ELRS MAVLink mode)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
+    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.fw or s.mavFc and (s.mavFc .. " (MAVLink)") or (s.elrsMav and "AP/PX4 (ELRS MAVLink mode)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
   if not kind then return rows end
   for _, key in ipairs(CHECK_KEYS) do
     local src = findSource(key, kind)
-    local row = { key = key }
+    local row = { key = key == "balt" and "baro" or key }
     if src then
       local okN, n = pcall(function() return src:name() end)
       local okV, v = pcall(function() return src:value() end)
@@ -1707,6 +1899,8 @@ function T.resetModel()
   msgBuf, msgLastLo, msgLastHi = "", nil, nil
   nativeHomeAlt, lastArmed = nil, nil
   homeAltAt, altRelative, groundAlt, groundLowAt = nil, false, nil, nil
+  MS.reset()
+  RT.htries, RT.hsent, RT.hbAt = 0, nil, nil   -- (an mLRS model after an ELRS one: its bridge is woken again)
   linkKind, linkCheckAt = nil, -100
   srcCache, srcMissAt, srcQuery, srcAt = {}, {}, {}, {}
   sensorList, sensorListAt = nil, -100
@@ -1795,6 +1989,31 @@ local function crsfModeEmpty()
   local ok, sv = pcall(function() return src:stringValue() end)
   return ok and sv == ""
 end
+-- Betaflight up to 2026.12 always sends climb 0 over MAVLink (mavlinkSendHUD), so over mLRS the vario
+-- stayed at 0 (MomoBrut, 2026-12-23). While the climb has never been anything but 0, and it is
+-- Betaflight or the altitude has moved 1 m, the vario comes from the altitude; the first climb that is
+-- not 0 ends it (ArduPilot, a later Betaflight). Altitude: passthrough's, 0.1 m steps and 1 m above
+-- 100 m, then the radio's Altitude sensor (0.1 m; mLRS 1.5 and later) from its first change on, moved to
+-- the same height. One that stands still is left over from another link: not used.
+local function climbFromAlt(kind)
+  if s.climbSeen or s.alt == nil then return end
+  s.climbAlt0 = s.climbAlt0 or s.alt
+  if not s.climbCalc then
+    if s.mavFc ~= "Betaflight" and math.abs(s.alt - s.climbAlt0) < 1 then return end
+    s.climbCalc = true
+  end
+  local a = s.alt
+  if kind == "crsf" then
+    local v, u = srcVal("balt", kind)
+    if type(v) == "number" then
+      v = toM(v, u)
+      if s.climbSens0 == nil then s.climbSens0 = v
+      elseif s.climbOff == nil and v ~= s.climbSens0 then s.climbOff = a - v end
+      if s.climbOff then s.vspd = AV.vspd(v, s.climbSens0) return end
+    end
+  end
+  s.vspd = derivedVspd(a) or 0
+end
 local function crsfModeText()
   local mode = srcVal("mode", "crsf")
   if mode ~= nil and type(mode) ~= "string" then
@@ -1824,6 +2043,7 @@ function T.wakeup(linkMode)
     -- exist on either link, so the link is told apart by a CRSF-only sensor.
     local kind = (linkMode == LINK_CRSF and "crsf") or (linkMode == LINK_SPORT and "sport") or T.detectLink()
     s.prearmSince = nil
+    s.climbSeen, s.climbCalc, s.climbAlt0, s.climbSens0, s.climbOff = nil, nil, nil, nil, nil   -- (another aircraft may come next)
     -- EdgeTX (OD_LITE): 5 reads a second are plenty (the sensors themselves update about that
     -- often) and keep the screen updates inside EdgeTX's per-call Lua limit
     if kind and (not OD_LITE or now() - nativeReadAt >= 0.2) then
@@ -1840,6 +2060,7 @@ function T.wakeup(linkMode)
       local lq, rssi = linkFigs(kind)
       if lq then s.lq = lq end
       if rssi then s.rssi = rssi end
+      climbFromAlt(kind)
       -- ArduPilot over CRSF leaves 0x0800 out of passthrough (AP_CRSF_Telem disables GPS_LAT/
       -- GPS_LON) and sends the position only as the native CRSF GPS frame, so without this the
       -- map kept the saved last position (X20 + ELRS + ArduPilot, 2026-11-08). mLRS builds its
@@ -1887,9 +2108,11 @@ function T.wakeup(linkMode)
     elseif s.ekfBad then block = "EKF"
     elseif s.failsafe then block = "FAILSAFE" end
     if s.armed then s.armReady, s.armNote = nil, nil
-    elseif s.mavFc then
-      -- Betaflight / INAV over MAVLink: ArduPilot's PreArm rules don't apply. Betaflight sends its arming text when the flags change, never again and nothing when they
-      -- clear: neither "ready" nor "not ready" can be told. The reasons are on the messages page.
+    elseif s.mavFc or s.px4 then
+      -- (1.1.1r: PX4 too, it sends no PreArm messages: READY TO ARM came after 40 s whatever its state)
+      -- Betaflight / INAV over MAVLink: ArduPilot's PreArm rules don't apply. Betaflight sends its
+      -- arming text when the flags change, never again and nothing when they clear: neither "ready" nor
+      -- "not ready" can be told. The reasons are on the messages page.
       s.armReady, s.armNote = nil, nil
     elseif block then s.armReady, s.armNote = false, (block ~= "" and ("NOT READY: " .. block) or nil)
     elseif s.prearmSince and now() - s.prearmSince >= PREARM_HOLD_S then s.armReady, s.armNote = true, nil
@@ -1911,6 +2134,11 @@ end
 function T.rawCheck()
   local big = 16777216
   local exact = (big + 1) - big == 1 and (4294967295 % 256) == 255
+  if MS.raw and s.fc == "INAV/BF" then   -- where the MSL comes from (0x5000 / 0x5001 are ArduPilot's)
+    return string.format("32-bit %s  GPS alt %.0f m  %s  MSL asked %d answered %d%s%s", exact and "OK" or "LOST", MS.raw,
+      MS.inav and "INAV" or MS.inav == false and "not INAV" or "INAV?", MS.asked, MS.answers,
+      MS.path and " " .. MS.path or "", MS.gnd and string.format("  ground %.0f m", MS.gnd) or "")
+  end
   local function hex(v) return v and string.format("%04X%04X", v[2], v[1]) or "--" end
   local chars = ""
   if rawText then

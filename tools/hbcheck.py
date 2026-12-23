@@ -52,11 +52,27 @@ def check(L, T, where):
         # ArduPilot: not a generic autopilot any more
         (True, _hb(True, 3, 1 | 64, 0), False, 57, None, None),
     ]
+    # the reader itself (telem.lua's local RT). Clean start: after an MSP session over the same bridge it can
+    # still be skipping a "packet" (a 0xFD / 0xFE among the MSP bytes), and each case sends one HEARTBEAT only
+    RT = L.eval('''function(T) for i = 1, 60 do local n, v = debug.getupvalue(T.envFrame, i)
+        if n == nil then return nil end if n == "RT" then return v end end end''')(T)
+    RT.hn, RT.hskip = 0, 0
     for v2, raw, aa, size, fc, mode in cases:
         _feed(L, T, raw, aa, size)
         assert s.mavFc == fc, ('HEARTBEAT autopilot', where, fc, s.mavFc)
         if mode:
             assert s.mode == mode, ('Betaflight mode name', where, mode, s.mode)
+    # 1.1.1s: INAV / Betaflight over mspX, then an aircraft over MAVLink on the same radio: the MSP bytes left a
+    # long skip behind. One HEARTBEAT a second with other messages between: known within 3 of them
+    s.mavFc, RT.hbAt = None, None
+    _feed(L, T, [0x24, 0x58, 0x3E, 0, 0x07, 0x10, 0xFD, 0xFF, 1, 2, 3, 4, 5, 6, 7, 0xFE, 0xFF])
+    n = 0
+    while n < 4 and s.mavFc != 'Betaflight':
+        n += 1
+        _feed(L, T, _hb(True, 0, 64 | 16, 1))
+        for _ in range(6): _feed(L, T, _att(True))
+    assert n <= 3, ('HEARTBEAT known after MSP traffic', where, n, s.mavFc)
+    s.mavFc, RT.hn, RT.hskip = None, 0, 0
     s.mode = mode0
     print('MAVLink sender (%s): Betaflight MAVLink 1 / 2 (Acro, Horizon, old Angle, Rescue), INAV, ArduPilot '
           'from the bridge HEARTBEAT OK' % where)
