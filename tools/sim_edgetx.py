@@ -797,6 +797,26 @@ def msl_test():
     wd.page, wd.layout, st['armed'], st['fm'], st['sats'] = _keep[:5]
     if NATIVE: native.pop('GAlt', None); sensor_list.remove('GAlt')
     crsf_q.clear(); sport_q.clear(); UIm.T.resetModel(); step(0.2, 40)
+def bfmav_msl_test(part=None):
+    """Betaflight over mLRS mavlinkX: the MSL moves with the height (the checks: tools/bf_msl.py)"""
+    import bf_msl
+    global REFRESH_S
+    _keep = (wd.page, wd.layout, wd.sumAuto, REFRESH_S)
+    wd.page, wd.layout, wd.sumAuto = 1, 5, 0
+    REFRESH_S = max(REFRESH_S, 0.1)
+    def _sensor(which, v):
+        k = {'gps': 'GAlt', 'alt': 'Alt'}[which]
+        if v is None:
+            native.pop(k, None)
+            if k in sensor_list: sensor_list.remove(k)
+        else:
+            native[k] = v
+            if k not in sensor_list: sensor_list.append(k)
+    bf_msl.check(type('Sim', (), dict(T=UIm.T, st=st, native=NATIVE, dt=0.1, now=lambda s: sim_time[0], step=lambda s, dt: step(dt),
+                                      clear=lambda s: crsf_q.clear(), sensor=lambda s, k, v: _sensor(k, v)))(), part)
+    wd.page, wd.layout, wd.sumAuto, REFRESH_S = _keep
+    step(0.2, 40)
+if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf7
 if os.environ.get('OD_MSLTEST'): msl_test(); sys.exit(0)   # (only this: the MSL and the firmware version; 1/4 ... 4/4: in parts)
 
 # OD_QTEST=1 (with --native, OD_QRACE=0.02): the one Lua queue under a steady stream, as on the radio: 31
@@ -2044,13 +2064,26 @@ if not NATIVE:
             send_text(_t, 6); step(0.2, 15)
             assert [p.split('/', 4)[-1].split('/')[-1] if p[0] == '/' else p for p in played if 'tones' not in p] == _w, ('waypoint number', _t, played)
         step(0.2, 15); del played[:]
-        send_text('EKF3 IMU0 is using GPS', 6); step(0.2, 15)
-        assert not [p for p in played if '4170928' in p], ('GPS back in flight: home is not said again', played)
-        st['armed'] = False; step(0.2, 25); del played[:]
-        send_text('EKF2 IMU0 is using GPS', 6); step(0.2, 15)
-        assert len([p for p in played if p.endswith('/Aria/4170928.wav')]) == 1, ('GPS home acquired', played)
+        # "GPS home acquired" on the EKF's origin, on the ground (a plane without a compass gets "is using
+        # GPS" only in flight, user 2026-12-24)
+        def _homes(t):
+            step(0.2, 20); del played[:]
+            send_text(t, 6); step(0.2, 15)
+            return len([p for p in played if p.endswith('/Aria/4170928.wav')])
+        assert _homes('EKF3 IMU0 origin set') == 0, ('origin set in flight: not said', played)
+        st['armed'] = False; step(0.2, 25)
+        assert UIm.T.s.fix >= 3 and not UIm.T.s.armed, ('on the ground with a fix', UIm.T.s.fix, UIm.T.s.armed)
+        for _t, _w in (('EKF3 IMU0 is using GPS', 0), ('AHRS: EKF3 active', 0), ('EKF3 IMU1 origin set', 0),
+                       ('EKF3 IMU0 origin set', 1), ('EKF2 IMU0 origin set', 1),
+                       ('EKF3 IMU0 origin set', 1)):      # the last: the flight controller restarted, its line is in the list
+            assert _homes(_t) == _w, ('GPS home acquired', _t, _w, played)
+        m = UIm.T.s.msgs
+        assert m[len(m)].n > 1, ('the restart was a repeated line', m[len(m)].text)
+        st['fix'] = 1; step(0.2, 25)
+        assert _homes('EKF3 IMU0 origin set') == 0, ('an origin set by hand, no GPS fix: not said', played)
+        st['fix'] = 3; step(0.2, 25)
         st['armed'] = True; step(0.2, 25)
-        print('voice: waypoint numbers, GPS home acquired on the EKF\'s first GPS use OK')
+        print('voice: waypoint numbers, GPS home acquired on the EKF\'s origin, once per start, not in flight OK')
     # Betaflight 2026.6+ over ELRS MAVLink mode (tester 2026-12-06): "Arming disabled:" says BF
     _m0 = st['mode']
     st['mode'] = 0
@@ -2649,6 +2682,7 @@ if NATIVE and not SPORT:
     BF_TEXT[0] = False; step(0.2, 5)   # (its last text must have left the link: it says which Betaflight this is)
     print('Betaflight without a vario sensor: vario from the altitude, MSL from the GPS altitude OK')
 
+if not NATIVE and not SPORT and not OTX and not os.environ.get('OD_NOMSL'): bfmav_msl_test()
 if NATIVE and not SPORT and not OTX and not os.environ.get('OD_NOMSL'): msl_test()   # (OD_NOMSL=1: when it runs on its own beside this)
 
 # Betaflight over mLRS (passthrough made from its MAVLink): climb always 0, the vario comes from the
@@ -3010,7 +3044,12 @@ if not OTX:
         assert 'Stratos' in _pt.TL.res, _pt.TL.res
         _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
         _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1, 'reboot (no ack)')
-        _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        # the restart: no telemetry, the receiver stays connected (tools/test_tools_reboot.py has the other links)
+        crsf_q.clear(); sport_q.clear(); _ap.down.clear()
+        _t0 = sim_time[0]
+        while wd.page != 1 and sim_time[0] - _t0 < 10: sim_time[0] += 0.05; frame()   # (no step(): no telemetry)
+        print('reboot -> main page after %.1f s without telemetry' % (sim_time[0] - _t0))
+        assert wd.page == 1 and sim_time[0] - _t0 < 2, ('main page soon after the reboot', wd.page, _pt.TL.res, sim_time[0] - _t0)
         assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
         wd.page = 7
         _ap.tools = True

@@ -9,7 +9,9 @@ local _ENV = OD_ENV or _ENV
                      S.Port / F.Port in S.Port frames, over mLRS through its bridge (Tx Ser Port = cbridge)
   ArduPilot          over ELRS / Crossfire: a CRSF device ping, answered with "ArduPlane V4.6.3" (it doesn't pause
                      the telemetry as the parameter requests do); over the mLRS bridge: AUTOPILOT_VERSION, PX4 too
-  No way to ask      ArduPilot over S.Port / F.Port, PX4 over ELRS, mLRS without the bridge: the name only
+  Betaflight 2026.6+ over mLRS MAVLink / mavlinkX: AUTOPILOT_VERSION as well (1.1.1w)
+  No way to ask      ArduPilot over S.Port / F.Port, PX4 over ELRS, INAV and older Betaflight over MAVLink, mLRS
+                     without the bridge: the name only
 ]]
 local V = { at = -100, tries = 0, seq = 0, crc = { [2] = 138, [3] = 207 } }   -- crc: of the MSP version 2 request
 local T, sp = nil, nil
@@ -26,12 +28,17 @@ local function answer(a, b, c)
     T.s.fw, V.cmd = string.format("%s %d.%d.%d", V.name, a, b, c), nil
   end
 end
+-- (1.1.1v) the answer's size: the name 4 bytes, the version 3. Betaflight 2025.12 and later send the version once
+-- more as text after the 3; taken only when the answer names its command (named), or a late name could pass for it
+local function fits(n, named)
+  return n == (V.cmd == 2 and 4 or 3) or (named and V.cmd == 3 and n > 3)
+end
 -- status, size, (command,) data from d[o + 1] on. INAV 7 / 8: 0x1n, no command; INAV 9+, Betaflight: 0x3n
 local function msp(d, o)
   local st = floor((d[o + 1] or 0) / 16)
   local p = o + (st == 1 and 2 or 3)
-  if not V.cmd or (st ~= 1 and st ~= 3) or d[o + 2] ~= (V.cmd == 2 and 4 or 3)
-     or (st == 3 and d[o + 3] ~= V.cmd) or not d[p + 3] then return false end
+  if not V.cmd or (st ~= 1 and st ~= 3) or not d[p + 3] or not fits(d[o + 2], st == 3)
+     or (st == 3 and d[o + 3] ~= V.cmd) then return false end
   answer(d[p + 1], d[p + 2], d[p + 3])
   return true
 end
@@ -42,14 +49,18 @@ local function env(d, off)
   if V.way == "ap" then
     -- AUTOPILOT_VERSION (148), its flight_sw_version: type, patch, minor, major (mLRS starts a frame with every message)
     if d[i] == 0xFD and d[i + 7] == 148 and d[i + 8] == 0 and d[i + 9] == 0 and i + 29 <= last then
-      local k = d[i + 26]
-      T.s.fw = string.format("%s %d.%d.%d%s", T.s.px4 and "PX4" or "ArduPilot", d[i + 29], d[i + 28], d[i + 27],
+      local k, a = d[i + 26], d[i + 29]
+      if a >= 20 then   -- Betaflight (the year since 2000, no type), also before its HEARTBEAT has told who it is
+        T.s.fw = string.format("Betaflight %d.%d.%d", 2000 + a, d[i + 28], d[i + 27])
+        return
+      end
+      T.s.fw = string.format("%s %d.%d.%d%s", T.s.px4 and "PX4" or "ArduPilot", a, d[i + 28], d[i + 27],
         k == 255 and "" or k >= 192 and "-rc" or k >= 128 and "-beta" or k >= 64 and "-alpha" or "-dev")
     end
   elseif V.cmd then
     for k = i, last - 10 do   -- $X> flag, command, size, data
       if d[k] == 36 and d[k + 1] == 88 and d[k + 2] == 62 and d[k + 4] == V.cmd and d[k + 5] == 0
-         and d[k + 6] == (V.cmd == 2 and 4 or 3) and d[k + 7] == 0 then
+         and fits(d[k + 6], true) and d[k + 7] == 0 then
         T.MS.path = "bridge"
         return answer(d[k + 8], d[k + 9], d[k + 10])
       end
@@ -75,7 +86,7 @@ function V.rx(kind, d, off)
 end
 
 local function pick(s)
-  if s.px4crsf or s.elrsMav or s.mavFc then return nil end
+  if s.px4crsf or s.elrsMav or s.mavFc == "INAV" then return nil end
   if s.fc == "INAV/BF" then return s.link == "S.Port" and "sport" or "msp" end
   if s.fc ~= "ArduPilot" or s.link ~= "CRSF" then return nil end
   return "ap"
@@ -89,7 +100,7 @@ local function send(way)
   if way == "ap" then
     -- the mLRS bridge when it is there, or a PX4 (only mLRS makes passthrough of one). Else a ping, and every third
     -- time the bridge all the same: it stays silent until the radio has sent it something, and ELRS ignores the frame
-    if not (T.s.px4 or T.bridgeAt and os.clock() - T.bridgeAt < 5 or V.tries % 3 == 2) then
+    if not (T.s.px4 or T.s.mavFc or T.bridgeAt and os.clock() - T.bridgeAt < 5 or V.tries % 3 == 2) then
       return push(0x28, { 0xC8, 0xEA })
     end
     local p = {}   -- COMMAND_LONG 512 (request a message), param1 = 148 as a float

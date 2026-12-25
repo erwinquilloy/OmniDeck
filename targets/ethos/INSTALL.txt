@@ -23,18 +23,22 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
   asks INAV for its GPS altitude on the ground, after the 3D fix, and adds the height in flight.
 - Betaflight over CRSF: MSL altitude from the GPS altitude. Betaflight 4.5: MSL keeps the sea level
   reading after arming, and the height shows 0 while disarmed.
+- Betaflight over mLRS MAVLink / mavlinkX (Tx Ser Port = cbridge): height and M now work as over ELRS.
+  Disarmed: height 0, M = the GPS altitude in 1 m steps (it stood still: 10 m steps from 100 m on).
+  Armed: M = the ground's altitude + the height.
 - Betaflight / INAV over CRSF: a vertical speed worked out from the altitude when the receiver sends
   none.
 - Sensor Check: the flight controller's firmware version next to its name ("fc INAV 8.0.1"). INAV and
   Betaflight over ELRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ELRS, Crossfire and
-  mLRS. mLRS needs Tx Ser Port = cbridge.
+  mLRS. mLRS needs Tx Ser Port = cbridge. Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX too.
 - Betaflight over mLRS always sends a climb rate of 0: the vertical speed is now worked out from the
   altitude there too. With mLRS 1.5 or later (Altitude sensor on the radio) it follows a climb in
   about 1 s.
 - Voice, ArduPilot: "Reached waypoint", "Passed waypoint" and "Reached command" now say the number too,
   in the radio's own voice, on every lap.
-- Voice: "GPS home acquired" when ArduPilot starts using the GPS (its message "EKF3 IMU0 is using GPS")
-  or when INAV has set its home; only while disarmed. INAV over F.Port, S.Port, ELRS and Crossfire (on
+- Voice: "GPS home acquired" when ArduPilot has taken its position from the GPS (its message "EKF3 IMU0
+  origin set", about 10 s after a good 3D fix, with or without a compass) or when INAV has set its home;
+  only while disarmed. It doesn't mean ready to arm. INAV over F.Port, S.Port, ELRS and Crossfire (on
   the last two not with nav_extra_arming_safety = ON), not over mLRS, which doesn't pass it on.
 - Arming box on the horizon (and the "ready to arm" voice): shown only where the flight controller
   tells it. Hidden for INAV, Betaflight and PX4 over MAVLink, where "CHECKING ARMING" stayed for ever
@@ -44,6 +48,9 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
   Altitude sensor), and the mission on its own line. A line too wide for the screen goes on in the
   next row.
 - Settings: "Battery mAh (INAV/BF only)" changes in steps of 50 mAh.
+- TOOLS page, Reboot on ArduPilot: goes to the main page about 1 s after the flight controller has
+  restarted. Over ELRS / Crossfire it stayed at "Reboot: sending..." for good. If the flight
+  controller doesn't react, the page now says "no answer".
 
 WHAT'S NEW IN 1.1.0 (final build, after 1.1.0i)
 - Main page layouts: OG (the default, as in 1.0.x), Neo, Blitz and LRS. The LR layout of the test

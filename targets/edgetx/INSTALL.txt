@@ -37,17 +37,21 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
   asks INAV for its GPS altitude on the ground, after the 3D fix, and adds the height in flight.
 - Betaflight over CRSF: MSL altitude from the GPS altitude. Betaflight 4.5: MSL keeps the sea level
   reading after arming, and the height shows 0 while disarmed.
+- Betaflight over mLRS MAVLink / mavlinkX (Tx Ser Port = cbridge): height and M now work as over ELRS.
+  Disarmed: height 0, M = the GPS altitude in 1 m steps (it stood still: 10 m steps from 100 m on).
+  Armed: M = the ground's altitude + the height.
 - Betaflight / INAV over CRSF: a vertical speed worked out from the altitude when the receiver sends
   none.
 - Sensor Check: the flight controller's firmware version next to its name ("fc INAV 8.0.1"). INAV and
   Betaflight over ELRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ELRS, Crossfire and
-  mLRS. mLRS needs Tx Ser Port = cbridge.
+  mLRS. mLRS needs Tx Ser Port = cbridge. Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX too.
 - Betaflight over mLRS always sends a climb rate of 0: the vertical speed is now worked out from the
   altitude there too. With mLRS 1.5 or later (Alt sensor on the radio) it follows a climb in about 1 s.
 - Voice, ArduPilot: "Reached waypoint", "Passed waypoint" and "Reached command" now say the number too,
   in the radio's own voice, on every lap.
-- Voice: "GPS home acquired" when ArduPilot starts using the GPS (its message "EKF3 IMU0 is using GPS")
-  or when INAV has set its home; only while disarmed. INAV over F.Port, S.Port, ELRS and Crossfire (on
+- Voice: "GPS home acquired" when ArduPilot has taken its position from the GPS (its message "EKF3 IMU0
+  origin set", about 10 s after a good 3D fix, with or without a compass) or when INAV has set its home;
+  only while disarmed. It doesn't mean ready to arm. INAV over F.Port, S.Port, ELRS and Crossfire (on
   the last two not with nav_extra_arming_safety = ON), not over mLRS, which doesn't pass it on.
 - Arming box on the horizon (and the "ready to arm" voice): shown only where the flight controller
   tells it. Hidden for INAV, Betaflight and PX4 over MAVLink, where "CHECKING ARMING" stayed for ever
@@ -56,6 +60,9 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
 - Sensor Check: a row for each antenna (RSSI1, RSSI2) on a diversity receiver, a "baro" row (the
   Alt sensor), and the mission on its own line. A line too wide for the screen goes on in the next row.
 - OmniDeck Setup: "Battery mAh (INAV/BF only)" changes in steps of 50 mAh (it was 100).
+- TOOLS page, Reboot on ArduPilot: goes to the main page about 1 s after the flight controller has
+  restarted. Over ELRS / Crossfire it stayed at "Reboot: sending..." for good. If the flight
+  controller doesn't react, the page now says "no answer".
 - Updating: OmniDeck now deletes the radio's old compiled files (.luac) itself. No need to delete
   them by hand any more (see UPDATING below).
 
@@ -64,7 +71,7 @@ UPDATING (do this every time):
 2. Eject the card and restart the radio. That's all: at the first start of a new version OmniDeck
    deletes the radio's old compiled copies (.luac files) and EdgeTX makes new ones (EdgeTX 2.9 or
    later). This works when updating from 1.1.0 or older too. If OmniDeck shows "OmniDeck updated:
-   restart the radio", restart it once more.
+   restart the radio", or reacts slowly to taps after the update, restart it once more.
 3. Check the version in SYS > Tools > OmniDeck Setup. If it still shows the old version, or a Lua
    error appears right after the update (such as "attempt to index a nil value"), delete the
    .luac files by hand once: every .luac in WIDGETS/OmniDeck/, and OmniDeck Setup.luac and

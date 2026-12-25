@@ -985,6 +985,23 @@ def msl_test():
         for _ in range(20): step()
     widget.page = 4; step(); wt['paint'](widget)   # the last flight's summary is seen, else it opens over the next check
     widget.checkPage, widget.sumAuto = keep2[:2]; widget.page = keep[0]
+def bfmav_msl_test(part=None):
+    """Betaflight over mLRS mavlinkX: the MSL moves with the height (tools/bf_msl.py, shared with sim_edgetx.py)"""
+    import bf_msl
+    T = L.eval("function() for i = 1, 200 do local n, v = debug.getupvalue(_W.wakeup0 or _W.wakeup, i) if n == nil then return nil end if n == 'T' then return v end end end")()
+    keep = (widget.page, widget.layout, widget.sumAuto, AP_EXTRA[0], PAINT[0])
+    old = {k: native_vals.get(k) for k in ('GPS alt', 'Altitude')}
+    widget.page, widget.layout, widget.sumAuto, AP_EXTRA[0], PAINT[0] = 1, 5, 0, True, False
+    def sensor(which, v):
+        k = {'gps': 'GPS alt', 'alt': 'Altitude'}[which]
+        if v is None: native_vals.pop(k, None)
+        else: native_vals[k] = v
+    bf_msl.check(type('Sim', (), dict(T=T, st=st, native=NATIVE, dt=0.2, now=lambda s: sim_time[0], step=lambda s, dt: step(dt),
+                                      clear=lambda s: None, sensor=lambda s, k, v: sensor(k, v)))(), part)
+    for k, v in old.items(): sensor({'GPS alt': 'gps', 'Altitude': 'alt'}[k], v)
+    widget.page, widget.layout, widget.sumAuto, AP_EXTRA[0], PAINT[0] = keep
+    for _ in range(40): step()
+if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf7
 if os.environ.get('OD_MSLTEST'): msl_test(); sys.exit(0)   # (only this: the MSL and the firmware version)
 if R9:
     assert R9_CREATED == R9_NEEDS, 'R9: the missing INAV sensors are created %s' % sorted(hex(a) for a in R9_CREATED)
@@ -2329,15 +2346,22 @@ if not NATIVE:
     text('Reached waypoint #6 dist 90m'); step(0.2); text('Passed waypoint #7 dist 9m')
     for _ in range(25): step(0.2)
     assert played == ['3466823', '#6', '4597275', '#7'], ('two waypoints close together, in order', played)
-    text('EKF3 IMU0 is using GPS')
-    assert hear() == [], ('GPS back in flight: home is not said again', played)
+    # "GPS home acquired" on the EKF's origin, on the ground (a plane without a compass gets "is using
+    # GPS" only in flight, user 2026-12-24)
+    text('EKF3 IMU0 origin set')
+    assert hear() == [], ('origin set in flight: not said', played)
     st['armed'] = False; hear(25)
-    text('EKF3 IMU1 is using GPS')
-    assert '4170928' not in hear(), ('one EKF core is enough', played)
-    text('EKF2 IMU0 is using GPS')
-    assert hear().count('4170928') == 1, ('GPS home acquired', played)
+    for _t, _w in (('EKF3 IMU0 is using GPS', 0), ('AHRS: EKF3 active', 0), ('EKF3 IMU1 origin set', 0),
+                   ('EKF3 IMU0 origin set', 1), ('EKF2 IMU0 origin set', 1),
+                   ('EKF3 IMU0 origin set', 1)):      # the last: the flight controller restarted, its line is in the list
+        text(_t)
+        assert hear(20).count('4170928') == _w, ('GPS home acquired', _t, _w, played)
+    _fix0, st['fix'] = st['fix'], 1; hear(25)
+    text('EKF3 IMU0 origin set')
+    assert '4170928' not in hear(20), ('an origin set by hand, no GPS fix: not said', played)
+    st['fix'] = _fix0; hear(25)
     st['armed'] = True; hear(25)
-    print('voice: waypoint numbers (also a repeated text), GPS home acquired on the EKF\'s first GPS use, not in flight OK')
+    print('voice: waypoint numbers (also a repeated text), GPS home acquired on the EKF\'s origin, once per start, not in flight or without a fix OK')
     if not SPORT:
         # PX4 over mLRS (mLRS issue #561): 0x5001 is always mode 0 (custom_mode + 1 = 1) and mLRS
         # 1.5.01+ puts PX4's mode into the CRSF flight mode text. ArduPilot first: a mode change
@@ -3823,7 +3847,12 @@ elif _tools_ap:
     _ttap('Gyro'); _twait(lambda: _ap.cmds[-1][1][0] == 1 and _pt.TL.resCol == 'bad', 'gyro refused (stock)')
     _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
     _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1, 'reboot (no ack)')
-    _twait(lambda: widget.page == 1, 'reboot sent -> main page')
+    # the restart: no telemetry, the receiver stays connected (tools/test_tools_reboot.py has the other links)
+    _t0 = sim_time[0]
+    while widget.page != 1 and sim_time[0] - _t0 < 10:   # (no step(): no telemetry)
+        sim_time[0] += 0.05; wt['wakeup'](widget)
+    print('reboot -> main page after %.1f s without telemetry' % (sim_time[0] - _t0))
+    assert widget.page == 1 and sim_time[0] - _t0 < 2, ('main page soon after the reboot', widget.page, _pt.TL.res, sim_time[0] - _t0)
     assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
     widget.page = 7
     _ap.armed = True
@@ -3868,3 +3897,4 @@ if not (NATIVE or INAV or os.environ.get('OD_PX4')):
 
 # the firmware version on the Sensor check page (INAV over CRSF: with the MSL checks above)
 if (SPORT or not NATIVE) and not os.environ.get('OD_NOMSL'): msl_test()
+if not SPORT and not NATIVE and not os.environ.get('OD_NOMSL'): bfmav_msl_test()

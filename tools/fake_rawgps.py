@@ -35,7 +35,8 @@ def mav(msgid, extra, pl, seq=0):
 
 
 class RawGps:
-    """link: 'crsf' ELRS / Crossfire, 'mlrs' mLRS mspX with its bridge, 'mav' mLRS MAVLink with its bridge (ArduPilot),
+    """link: 'crsf' ELRS / Crossfire, 'mlrs' mLRS mspX with its bridge, 'mav' mLRS MAVLink with its bridge (ArduPilot,
+    or variant BTFL: Betaflight, whose telemetry/mavlink.c answers from 2026.6 on, and 4.5 / 2025.12 read nothing),
     'sport' S.Port / F.Port, 'none' nothing gets through"""
     def __init__(self, ver, link='crsf', pos=lambda: (0, 0), alt=lambda: 0, delay=0.3):
         self.ver, self.link, self.pos, self.alt, self.delay = ver, link, pos, alt, delay
@@ -43,10 +44,13 @@ class RawGps:
         self.variant, self.vers, self.name = 'INAV', (ver, 0, 1), 'ArduPlane V4.6.3'
         self.asked, self.refused, self.other, self.log = 0, 0, 0, []   # asked: MSP_RAW_GPS; log: (time, frame type)
         self.out, self.hbAt, self.woken = [], -9, False   # out: (due, type, frame)
+        self.noHb = False   # 'mav': its HEARTBEAT doesn't come through
 
     def data(self, cmd=106):
         if cmd == 2: return [ord(c) for c in self.variant]
-        if cmd == 3: return list(self.vers)
+        if cmd == 3:   # (Betaflight 2025.12 and later: the whole version as text after the three bytes, msp.c)
+            text = '20%d.%d.%d' % tuple(self.vers) if self.variant == 'BTFL' and self.vers[0] >= 25 else ''
+            return list(self.vers) + ([len(text)] + [ord(c) for c in text] if text else [])
         if cmd != 106: self.other += 1; return None
         self.asked += 1
         return raw(*self.pos(), self.alt(), self.fix)
@@ -118,12 +122,17 @@ class RawGps:
         p1, cmd, sysid, comp = struct.unpack('<f24xHBB', bytes(b[10:42]))
         assert (p1, cmd, sysid, comp) == (148.0, 512, 1, 1), ('COMMAND_LONG', p1, cmd, sysid, comp)
         a, m, q = self.vers
-        pl = struct.pack('<QQIIIIHH8s8s8s18s', 0xF0EF, 77, a << 24 | m << 16 | q << 8 | 255, 0, 0, 50, 0, 0, b'3fc7011a', b'', b'', bytes(range(18)))
+        bf = self.variant == 'BTFL'
+        self.asked += 1
+        if bf and a < 26: return
+        pl = struct.pack('<QQIIIIHH8s8s8s18s', 0x2000 if bf else 0xF0EF, 77, a << 24 | m << 16 | q << 8 | (0 if bf else 255), 0, 0, 0 if bf else 50, 0, 0,
+                         b'' if bf else b'3fc7011a', b'', b'', bytes(range(18)))
         self._env(mav(148, 178, pl), t)
 
     def due(self, t):
-        if self.link == 'mav' and self.woken and t - self.hbAt >= 1:
-            self.hbAt = t; self._env(mav(0, 50, [5, 0, 0, 0, 1, 3, 81, 4, 3]), t)   # HEARTBEAT: a plane, ArduPilot
+        if self.link == 'mav' and self.woken and not self.noHb and t - self.hbAt >= 1:
+            # HEARTBEAT: a plane, ArduPilot; or a quad, generic autopilot, Angle: Betaflight
+            self.hbAt = t; self._env(mav(0, 50, [1, 0, 0, 0, 2, 0, 80, 3, 3] if self.variant == 'BTFL' else [5, 0, 0, 0, 1, 3, 81, 4, 3]), t)
         r = [(c, f) for d, c, f in self.out if d <= t]
         self.out = [x for x in self.out if x[0] > t]
         return r
@@ -258,15 +267,16 @@ def versions(new, go, S, T, page, link, shot=lambda name: []):
         print('Sensor check: INAV 8.0.1 / 9.1.0 over CRSF, INAV 8.0.1 over the mLRS bridge, MSL beside it OK')
 
     def msp_bf():
-        ask(9, 'crsf', 'BTFL', (4, 5, 2), 'ANGL*', 'Betaflight 4.5.2'); ask(9, 'crsf', 'BTFL', (25, 12, 2), 'ANGL*', 'Betaflight 2025.12.2')
+        ask(9, 'crsf', 'BTFL', (4, 5, 2), 'ANGL*', 'Betaflight 4.5.2'); ask(9, 'crsf', 'BTFL', (25, 12, 5), 'ANGL*', 'Betaflight 2025.12.5')
+        ask(9, 'crsf', 'BTFL', (26, 6, 0), 'ANGL*', 'Betaflight 2026.6.0'); ask(9, 'mlrs', 'BTFL', (25, 12, 5), 'ANGL*', 'Betaflight 2025.12.5', 14)
         f, n = ask(9, 'none', 'INAV', (9, 1, 0), 'OK', 'INAV/BF', 20); assert len(f.log) - n <= 12, ('no answer: few requests', f.log)
         f, n = ask(9, 'crsf', 'INAV', (9, 1, 0), 'Position', 'INAV/BF'); assert len(f.log) == n, ('PX4 was asked', f.log)
-        print('Sensor check: Betaflight 4.5.2 / 2025.12.2, no answer, PX4 OK')
+        print('Sensor check: Betaflight 4.5.2 / 2025.12.5 / 2026.6.0, 2025.12.5 over the mLRS bridge, no answer, PX4 OK')
 
     def msp_sport():
         for a in ((8, 'sport', 'INAV', (8, 0, 1), 'OK', 'INAV 8.0.1'), (9, 'sport', 'INAV', (9, 1, 0), 'OK', 'INAV 9.1.0'),
-                  (9, 'sport', 'BTFL', (4, 5, 2), 'OK', 'Betaflight 4.5.2')): ask(*a)
-        print('Sensor check: INAV 8.0.1 / 9.1.0 and Betaflight 4.5.2 over S.Port OK')
+                  (9, 'sport', 'BTFL', (4, 5, 2), 'OK', 'Betaflight 4.5.2'), (9, 'sport', 'BTFL', (25, 12, 5), 'OK', 'Betaflight 2025.12.5')): ask(*a)
+        print('Sensor check: INAV 8.0.1 / 9.1.0 and Betaflight 4.5.2 / 2025.12.5 over S.Port OK')
 
     def ap():
         f, n = ask(9, 'crsf', '', (4, 6, 3), 'OK', 'ArduPlane V4.6.3'); assert [c for _, c in f.log[n:] if c != 0x81] == [0x28], ('one ping', f.log[n:])
@@ -275,10 +285,25 @@ def versions(new, go, S, T, page, link, shot=lambda name: []):
         k = len(f.log); go('OK', 0.0, 6); assert not [c for _, c in f.log[k:] if c == 0x28], ('asked again although known', f.log[k:])
         print('Sensor check: ArduPilot over ELRS (device ping), over the mLRS bridge, no answer OK')
 
+    def ap_bf():
+        # Betaflight over mLRS MAVLink / mavlinkX (MomoBrut, 2026-12-24: no version): 2026.6 and later answer the request
+        for v, w in (((26, 6, 0), '2026.6.0'), ((26, 12, 2), '2026.12.2')):
+            f, n = ask(9, 'mav', 'BTFL', v, 'OK', 'Betaflight ' + w, 12)
+            assert S().mavFc == 'Betaflight' and f.asked == 1, ('Betaflight over MAVLink', w, S().mavFc, f.asked, f.log[n:])
+            assert not [c for _, c in f.log[n:] if c != 0x81], ('only the bridge', w, f.log[n:])
+        for v in ((25, 12, 5), (4, 5, 2)):   # these read no MAVLink: the name only, few requests
+            f, n = ask(9, 'mav', 'BTFL', v, 'OK', 'Betaflight (MAVLink)', 20)
+            assert 1 <= f.asked <= 8 and S().fw is None, ('older Betaflight', v, f.asked, S().fw)
+        # the answer comes before Betaflight is known: still its name, not "ArduPilot 26.6.0-dev"
+        f = new(9, 'mav', 655); f.variant, f.vers, f.noHb = 'BTFL', (26, 6, 0), True
+        page(5, 5); go('OK', 0.0, 14); assert f.asked and S().fw == 'Betaflight 2026.6.0', ('before its HEARTBEAT', f.asked, S().fw, f.log)
+        f.noHb = False; go('OK', 0.0, 5); assert 'fc Betaflight 2026.6.0  ' in head(), head()
+        print('Sensor check: Betaflight 2026.6.0 / 2026.12.2 over mLRS MAVLink, older ones the name only OK')
+
     def ap_sport():
         f, n = ask(9, 'sport', '', (4, 6, 3), 'OK', 'ArduPilot'); assert not f.log, ('ArduPilot over S.Port was asked', f.log)
         print('Sensor check: ArduPilot over S.Port: the name, nothing sent OK')
-    return {'crsf': [msp_crsf, msp_bf], 'sport': [msp_sport], 'ap': [ap], 'apsport': [ap_sport]}[link] + [longest]
+    return {'crsf': [msp_crsf, msp_bf], 'sport': [msp_sport], 'ap': [ap, ap_bf], 'apsport': [ap_sport]}[link] + [longest]
 
 
 def run(new, go, S, T, more=(), msl=True):

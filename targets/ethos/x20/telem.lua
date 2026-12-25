@@ -441,7 +441,8 @@ local function pt(appId, lo, hi)
     s.fix = ext(lo, hi, 4, 2) + ext(lo, hi, 14, 2)
     s.hdop = ext(lo, hi, 7, 7) * (10 ^ ext(lo, hi, 6, 1)) / 10
     local a = ext(lo, hi, 24, 7) * (10 ^ ext(lo, hi, 22, 2)) / 10
-    s.altMSL = ext(lo, hi, 31, 1) == 1 and -a or a
+    if ext(lo, hi, 31, 1) == 1 then a = -a end
+    if s.mavFc == "Betaflight" then s.mslPt = a else s.altMSL = a end   -- (Betaflight: see MS.bf)
   elseif appId == 0x5003 then
     s.volt = ext(lo, hi, 0, 9) / 10
     s.curr = ext(lo, hi, 10, 7) * (10 ^ ext(lo, hi, 9, 1)) / 10
@@ -449,7 +450,8 @@ local function pt(appId, lo, hi)
   elseif appId == 0x5004 then
     s.homeDist = ext(lo, hi, 2, 10) * (10 ^ ext(lo, hi, 0, 2))
     local a = ext(lo, hi, 14, 10) * (10 ^ ext(lo, hi, 12, 2)) / 10
-    s.alt = ext(lo, hi, 24, 1) == 1 and -a or a
+    if ext(lo, hi, 24, 1) == 1 then a = -a end
+    if s.mavFc == "Betaflight" then s.altFc, s.altNew = a, true else s.alt = a end
     s.homeBrg = ext(lo, hi, 25, 7) * 3
     if s.homeDist == 0 and s.homeBrg == 0 then s.homeBrg = nil end   -- no home yet
     -- pair with a position no older than 0.3 s, so motion between packets stays small
@@ -692,6 +694,7 @@ end
 function MS.reset()
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
+  MS.d, MS.k, MS.on, MS.armAt = nil, 0, nil, nil
 end
 function T.envFrame(cmd, data)
   -- 0x82 frames start with 0x66: the bridge bytes follow one byte later. Read in place (off), not
@@ -1994,13 +1997,13 @@ end
 -- 100 m, then the radio's Altitude sensor (0.1 m; mLRS 1.5 and later) from its first change on, moved to
 -- the same height. One that stands still is left over from another link: not used.
 local function climbFromAlt(kind)
-  if s.climbSeen or s.alt == nil then return end
-  s.climbAlt0 = s.climbAlt0 or s.alt
+  local a = s.mavFc == "Betaflight" and s.altFc or s.alt   -- (s.alt is 0 while disarmed, see MS.bf)
+  if s.climbSeen or a == nil then return end
+  s.climbAlt0 = s.climbAlt0 or a
   if not s.climbCalc then
-    if s.mavFc ~= "Betaflight" and math.abs(s.alt - s.climbAlt0) < 1 then return end
+    if s.mavFc ~= "Betaflight" and math.abs(a - s.climbAlt0) < 1 then return end
     s.climbCalc = true
   end
-  local a = s.alt
   if kind == "crsf" then
     local v, u = srcVal("balt", kind)
     if type(v) == "number" then
@@ -2011,6 +2014,43 @@ local function climbFromAlt(kind)
     end
   end
   s.vspd = derivedVspd(a) or 0
+end
+-- Betaflight over MAVLink (mLRS mavlinkX), once per 0x5004: height and MSL as over ELRS (readNative; user
+-- 2026-12-25). Disarmed: height 0, MSL = the GPS altitude, with a 3D fix. Armed: Betaflight's height, MSL = the
+-- last GPS altitude before the arm (MS.d) + the height. 0x5002 has the GPS altitude in 10 m steps from 100 m on,
+-- 100 m from 1000 m; mLRS also sends it in 1 m steps in the CRSF GPS frame ("GPS alt" / GAlt sensor, metres or
+-- feet), used while the two agree. Radio switched on in flight: MS.d = GPS altitude - height, the first 30 averaged.
+-- The arm flag comes once a second, before or after the height is set to 0 at the arm (up to 2025.12 it is the sea
+-- level while disarmed): 0 for the first second, and a height that is the sea level is not taken as one
+function MS.bf(kind)
+  s.altNew = false
+  local alt, a, on, step = s.altFc, s.mslPt, s.armed, 1
+  if a and s.fix >= 3 then
+    step = math.abs(a)
+    step = step < 100 and 1 or (step < 1000 and 10 or 100)
+    local v = kind == "crsf" and srcVal("alt", kind)
+    local okN, nm = pcall(function() return v and findSource("alt", kind):name() end)
+    if type(v) == "number" and okN and nm == "GPS alt" then
+      if math.abs(v - a) > step + 3 then v = v * 0.3048 end
+      if math.abs(v - a) <= step + 3 then a, step = v, 1 end
+    end
+  else a = nil end
+  if on == false then
+    s.alt, s.altMSL, MS.d, MS.k, MS.on = 0, a, a, a and 30 or 0, false
+    return
+  end
+  if on and MS.on == false then MS.armAt = now() end
+  MS.on = on
+  if MS.armAt and now() - MS.armAt < 1 then alt = 0
+  elseif a then
+    local d, tol = a - alt, 2 + step + math.abs(alt) * 0.01
+    local k = MS.k or 0
+    if k < 30 then
+      MS.k = k + 1
+      MS.d = (not MS.d or math.abs(d - MS.d) > 5 + step) and d or MS.d + (d - MS.d) / MS.k
+    elseif math.abs(d) <= tol and math.abs(MS.d) > 3 * tol then alt = a - MS.d end
+  end
+  s.alt, s.altMSL = alt, MS.d and MS.d + alt
 end
 local function crsfModeText()
   local mode = srcVal("mode", "crsf")
@@ -2052,6 +2092,7 @@ function T.wakeup(linkMode)
     end
   else
     local kind = s.link == "S.Port" and "sport" or "crsf"
+    if s.altNew and s.mavFc == "Betaflight" then MS.bf(kind) end
     -- EdgeTX / OpenTX: the link sensors 5 times a second, as the native read above
     if not OD_LITE or now() - linkReadAt >= 0.2 then
       linkReadAt = now()
