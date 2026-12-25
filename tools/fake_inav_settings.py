@@ -147,7 +147,21 @@ class FakeInav:
         if len(b) < 5 + size: return
         self._buf = None
         self.req.append(cmd)
+        if self.ver[0] < 9:
+            # INAV 7 / 8 take only MSP version 1 over telemetry and refuse version 2 in a form of their own
+            # (msp_shared.c, the same file in 7.0.0, 7.1.2 and 8.0.1): error bit 0x20 (0x80 only since 9.0), no
+            # version bits and no command byte: size 1, error 0 (TELEMETRY_MSP_VER_MISMATCH), checksum 1
+            ch = [0x10 | 0x20 | self._seq, 1, 0, 1]
+            self._seq = (self._seq + 1) & 0x0F
+            if transport == 'sport':
+                ch += [0] * (6 - len(ch))
+                self.down.append(('sport', ch[0] | (ch[1] << 8), ch[2] | (ch[3] << 8) | (ch[4] << 16) | (ch[5] << 24)))
+            else: self.down.append(('crsf', [0xEA, 0xC8] + ch + [0] * (58 - len(ch))))
+            return
         out, err = self.reply(cmd, b[5:5 + size])
+        # INAV 9.0.x: the setting's name, lookup names and value are left out of telemetry replies
+        if self.ver[:2] == [9, 0] and not err and cmd == 0x1003: out = []
+        if self.ver[:2] == [9, 0] and not err and cmd == 0x1007: out = out[out.index(0) + 1:][:17]
         if out is None: return
         body = [0, cmd & 0xFF, cmd >> 8, len(out) & 0xFF, len(out) >> 8] + out
         per = 5 if transport == 'sport' else 57

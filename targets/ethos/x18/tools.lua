@@ -38,6 +38,7 @@ local cal = nil          -- the calibration being watched { fc, what = "acc" | "
 local cd = nil           -- INAV's last calibration data { f = position flags, mz = mag zero, sent = }
 local pollAt = -10
 local home = false       -- Reboot pressed: the main page once it has gone out
+local wokeAt = 0         -- last wakeup of this page
 -- INAV position flag bit -> side, in the order they are named (getPrimaryAxisIndex + the Configurator
 -- bit map in acceleration.c; X up = nose up, Y up = right side down, from the imu.c / osd.c signs)
 local SIDES = { { 0, "level" }, { 1, "upside down" }, { 3, "nose up" }, { 5, "nose down" },
@@ -239,9 +240,14 @@ local function press(P, b)
     end
   end
   home = TL.run(a) and b.k == "reboot"
+  if home then wokeAt = now end
 end
 
 function M.wakeup(P, s)
+  local t = os.clock()
+  -- the page was left before the reboot was through: not kept, and no jump to the main page now
+  if home and t - wokeAt > 2 then home = false P.TL.drop() end
+  wokeAt = t
   P.toolsWakeup(s)
   if home and not P.TL.busy() then
     home = false

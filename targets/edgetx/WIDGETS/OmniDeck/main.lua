@@ -88,6 +88,10 @@ local options = { { "Page", VALUE, 0, 0, 7 } }
 -- queued CRSF frames are read after drawing until this much of the Lua limit is used: one
 -- frame costs a few percent, the simulator's 88 % margin must hold
 local DRAIN_PCT = 75
+-- mLRS bridge frames are read before drawing only if they leave room for it under this (see refresh)
+local PRE_FIT_PCT = 85
+-- past this much an update that carries a load of its own draws the background only (see refresh)
+local SKIP_PCT = 65
 local function fixedPage(opt)
   local p = opt and opt.Page
   return (type(p) == "number" and p >= 1 and p <= 7) and p or nil
@@ -285,6 +289,9 @@ local function refresh(w, evt, touch)
   -- "CPU limit" on the MK3 (measured there: 91 % with no map tiles). One frame before
   -- drawing then; the rest is read after drawing, within what is left (T.drainCrsf), and next update
   if reread and not E.OD_OTX then E.OD_MAX_CRSF, E.OD_MAX_SPORT = 1, 2 end
+  -- (1.1.1o) mLRS bridge frames are read before drawing only up to here (telem.lua bridgePop): the
+  -- limit less what drawing this page cost lately, and some room for the rest of the update
+  E.OD_PRE_MAX = getUsage and not E.OD_OTX and math.max(15, PRE_FIT_PCT - ((w.drawCost or {})[w.page] or 0)) or nil
   -- OpenTX: an update that has just read the settings again, or the first one on a new page,
   -- skips this telemetry read: those updates carry extra work of their own (the settings file,
   -- the new page's first layout), and the values are a fraction of a second older for once
@@ -311,7 +318,21 @@ local function refresh(w, evt, touch)
   local loaded = UI.takeLoaded and UI.takeLoaded()
   local skip = (reread or w.skipPaint or loaded) and not E.OD_OTX
   w.skipPaint = nil
-  if not skip then UI.paint(w) end
+  -- (1.1.1p) they draw now as far as the limit allows (the page ends at 90 %, etx.lua STARVE_PCT): with
+  -- nothing drawn EdgeTX's wallpaper flashed when the aircraft connected and when TOOLS was opened (TX16S)
+  if skip and getUsage and getUsage() >= SKIP_PCT then
+    UI.blank()
+  else
+    local before, p = getUsage and getUsage() or 0, w.page
+    UI.paint(w)
+    if getUsage and not E.OD_OTX then
+      -- (1.1.1o) what drawing this page costs on this radio, for OD_PRE_MAX above: the most lately,
+      -- one less with every update (not while the page is cut short: it would have cost more)
+      local cost = w.drawCost or {}
+      w.drawCost = cost
+      cost[p] = math.max(getUsage() - before, (cost[p] or 0) - (E.lcd.starved() and 0 or 1))
+    end
+  end
   -- then catch up on queued telemetry with what is left of this update's Lua budget
   if w.linkMode ~= UI.T.LINK_SPORT then UI.T.drainCrsf(DRAIN_PCT, 12) end
 end

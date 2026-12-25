@@ -1167,7 +1167,10 @@ local function mspReply(cmd, b, err)
     -- setting's name and value: msp_shared.c gave each reply a buffer of size 0, and the "Safe"
     -- writes those two use skip a full buffer (fixed in 9.1.0-RC1, INAV commit 922536955).
     -- X20S + ELRS + INAV 9.0.0, 2026-11-23: every value read as 0.
+    -- (1.1.1s) over the mLRS bridge the requests reach INAV on a UART, as the Configurator's do: neither
+    -- that fault nor the version 1 limit of INAV 7 / 8 applies there (fc_msp.c 7.1.2 / 8.0.1 / 9.1.0)
     local maj, mnr = b[1] or 0, b[2] or 0
+    if BR.path == "bridge" and maj >= 7 then IN.state = "ready" return end
     IN.state = (maj > 9 or (maj == 9 and mnr >= 1)) and "ready" or (maj == 9 and "buggy" or "old")
     return
   end
@@ -1350,6 +1353,10 @@ local function mspChunk(c)
       mCmd, mSize, i = u16(c, 3), u16(c, 5), 7
     else
       mCmd, mSize, i = c[3] or 0, c[2] or 0, 4
+      -- INAV 7 / 8 refuse a version 2 request in a form of their own (msp_shared.c 7.0.0 - 8.0.1): error
+      -- bit 0x20 (0x80 only since 9.0), no command byte: size 1, error 0 = version, checksum 1. Taken for
+      -- a reply to nothing, the page opened with an empty list (X20S + F.Port + INAV 8, 2026-12-23)
+      if st - sq == 0x30 and mSize == 1 and mCmd == 0 and c[4] == 1 then mErr = true end
     end
   elseif not mOn or ((mRxSeq + 1) % 16) ~= sq then
     mOn = false
@@ -1561,14 +1568,19 @@ local function blocked(s)
     if IN.state == "notinav" then
       return "Parameters need ArduPilot, INAV or Betaflight", "This flight controller is " .. tostring(IN.variant) .. "."
     end
-    if IN.state == "buggy" then
-      return "Parameters need INAV 9.1 or later", "This one is INAV " .. tostring(IN.ver) .. ": 9.0 sends setting values over the radio link empty (fixed in INAV 9.1.0)."
+    -- (1.1.1t) which INAV is enough depends on the link: 7 over mLRS mspX, 9.1 over the others.
+    -- Lines of 60 letters at most: the TOOLS page shows them as they are, without wrapping
+    if IN.state == "old" and BR.path == "bridge" then
+      return "Parameters need INAV 7 or later", (IN.ver and ("This one is INAV " .. IN.ver .. ". ") or "") .. "Update it, or use INAV Configurator."
     end
-    if IN.state == "old" then
-      return "Parameters need INAV 9.1 or later", (IN.ver and ("This one is INAV " .. IN.ver) or "This INAV answers MSP version 1 only over the radio link") .. ". Update INAV, or use INAV Configurator."
+    if IN.state == "buggy" or IN.state == "old" then
+      local v = IN.ver and ("This one is INAV " .. IN.ver) or "This one is older than INAV 9.0"
+      return "Parameters need INAV 9.1 or later on this link",
+        v .. (IN.state == "buggy" and ": its values arrive empty here." or ".") .. "\nUpdate it, or use mLRS with mspX (INAV 7 or later)."
     end
     if quietAt then
-      return "The flight controller doesn't answer", "INAV 9.1+ over ELRS / Crossfire 150 Hz or S.Port / F.Port.\nmLRS: Tx Ser Port = cbridge with the MSP-over-cbridge Tx firmware."
+      return "The flight controller doesn't answer",
+        "mLRS 1.5.01+: INAV 7+, Rx on mspX, Tx on cbridge.\nELRS, Crossfire 150 Hz, S.Port, F.Port: INAV 9.1+."
     end
     return nil
   end
@@ -2073,9 +2085,34 @@ function P.TL.reply(a, b, err)
   end
   if a.k == "trimset" or a.k == "bfprof" then IN.dirty = true end   -- stored by the EEPROM write (disarmed)
   if a.k == "save" then IN.dirty, IN.stored = false, "ok" end
-  if a.k == "reboot" then IN.state, P.TL.bootAt, IN.armed = "reboot", os.clock(), nil end
+  if a.k == "reboot" then P.TL.booted(a) return end
   IN.statusAt = -10   -- the new profile / arming state at once
   P.TL.done(a.ok or (a.label .. ": done"), "ok")
+end
+-- the flight controller is restarting: tools.lua goes to the main page
+function P.TL.booted(a)
+  if link == "MSP" then IN.state, P.TL.bootAt, IN.armed, IN.statusAt = "reboot", os.clock(), nil, -10 end
+  P.TL.done(a.ok, "ok")
+end
+-- the link went away or changed with a command waiting: it gets a result here, or the page would keep
+-- "sending..." for good (Reboot over ELRS, TX16S MK3 2026-12-24: the telemetry counts as lost after
+-- 3 s, the wait for the answer is 4 s). quiet = no telemetry: a reboot that had gone out is the
+-- reason for it. keepQ = a command not sent yet goes out on the new link
+function P.TL.lost(quiet, keepQ)
+  local a, sent = P.TL.q, false
+  if pend and (pend.m == "tool" or pend.m == "toolap") then a, sent = pend.a, #out == 0
+  elseif keepQ then return end
+  if not keepQ then P.TL.q = nil end
+  if not a or a.poll then return end
+  if a.k == "reboot" and sent and quiet then P.TL.booted(a)
+  elseif a.hook then a.hook(nil, "timeout")
+  else P.TL.done(a.label .. (sent and ": no answer" or ": not sent"), "bad") end
+end
+-- the TOOLS page was left with a reboot on its way: nothing of it is kept, unless it failed
+function P.TL.drop()
+  if pend and (pend.m == "tool" or pend.m == "toolap") then pend, out = nil, {} end
+  P.TL.q = nil
+  if P.TL.resCol ~= "bad" then P.TL.done(nil, nil) end
 end
 -- ArduPilot COMMAND_LONG: MAVLink (all 7 params, target) or MAVlite (command, param count, params)
 function P.TL.sendAp(a)
@@ -2135,6 +2172,7 @@ local function service(s, pageOpen)
     pcall(T.crsfPush, 0x81, e)
   end
   if blocked(s) then
+    P.TL.lost(T.alive() == false)
     if pend or #out > 0 then out, pend = {}, nil end
     return
   end
@@ -2156,6 +2194,7 @@ local function service(s, pageOpen)
       mspViaNow, mOn, mPrev, BR.path, BR.st = s.link, false, nil, nil, 0
       IN.state, IN.meta, IN.profile, IN.plat, IN.vlink = "variant", {}, nil, nil, nil
     end
+    P.TL.lost(s.lastRx and os.clock() - s.lastRx >= 1, true)
     link = want
     mvSt, mvSkip, MV.found, MV.ap, MV.vtype, MV.waitAt, MV.idleAt = 0, 0, false, nil, nil, os.clock(), nil
     out, pend = {}, nil
@@ -2221,10 +2260,20 @@ local function service(s, pageOpen)
       P.TL.sendAp(pend.a)
       return
     end
-    if now - pend.at < (pend.a.wait or SET_TIMEOUT) + slowness() then return end
-    local a = pend.a
+    local a, mb = pend.a, pend.mb
+    local boot = a.k == "reboot"
+    -- ArduPilot answers no reboot, it restarts at once: 1 s without telemetry is the answer. Not while
+    -- the mailbox is searched or used, ArduPilot pauses its telemetry itself then (P.MB.hold)
+    if boot and not mb and P.MB.state ~= "find" and s.lastRx and now - math.max(pend.at, s.lastRx) >= 1
+       and not (s.mbAt and now - s.mbAt < 6.5) then
+      pend = nil
+      P.TL.booted(a)
+      return
+    end
+    -- (a reboot still waiting for the mailbox gets the time to find it, as the calibrations)
+    if now - pend.at < ((boot and not mb) and 8 or a.wait or SET_TIMEOUT) + slowness() then return end
     pend = nil
-    if a.k == "reboot" then P.TL.done(a.ok, "ok") else P.TL.done(a.label .. ": no answer", "bad") end
+    if boot and mb then P.TL.booted(a) else P.TL.done(a.label .. ": no answer", "bad") end
     return
   end
   if link ~= "MSP" and P.TL.q and not pend and (link ~= "MAVLINK" or MV.found) then

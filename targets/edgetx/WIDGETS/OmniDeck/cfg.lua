@@ -60,7 +60,7 @@ C.ITEMS = {
   -- voice and alarms
   { "voice", "Voice", "packs" },
   { "beep", "Message beep", { { 1, "Every message" }, { 2, "Warnings and errors" }, { 0, "Off" } } },
-  { "batCap", "Battery mAh (INAV/BF only)", { 0, 30000, 100, "mAh", 1 } },
+  { "batCap", "Battery mAh (INAV/BF only)", { 0, 30000, 50, "mAh", 1 } },
   { "cells", "Battery cells (0 = auto)", { 0, 14, 1, "", 1 } },
   -- the battery block's big figure; the other one is its small label (cells from the line above)
   { "battMain", "Battery block shows", { { 0, "Battery voltage" }, { 1, "Average cell" } } },

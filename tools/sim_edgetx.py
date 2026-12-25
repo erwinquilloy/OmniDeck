@@ -308,9 +308,11 @@ for k, v in {'LCD_W': W, 'LCD_H': H, 'CUSTOM_COLOR': CUSTOM, 'SOLID': 0, 'SMLSIZ
 # ------------------------------------------------------------------ radio services
 sim_time = [0.0]
 G.getTime = lambda: int(sim_time[0] * 100)
-G.getUsage = lambda: int(G._USE or 0)
+COST = [1]   # an update costs this many times what it does here (with G._LIM = 100 / COST): the mLRS start check
+G.getUsage = lambda: int((G._USE or 0) * COST[0])
 played = []
 G.playFile = lambda p: played.append(str(p))
+G.playNumber = lambda n, unit, *a: played.append('#%d/%d' % (n, unit))   # EdgeTX: the unit is required
 def dir_iter(p):
     fp = sd_path(p)
     names = sorted(os.listdir(fp)) if os.path.isdir(fp) else []
@@ -441,15 +443,67 @@ class _RadioQueue(list):
         super().append(item)
 _FIFO256 = False   # True only while the bridge test (OD_BRIDGE_RATE) runs
 crsf_q, sport_q = _RadioQueue(True), _RadioQueue(False)
+class _ByteQueue:
+    """EdgeTX (radio/src/lua/api_general.cpp, 2.9 to main): ONE byte queue for Lua. A CRSF frame goes
+    in as length + command + payload, an S.Port packet as 8 bytes, and both pops take bytes from the
+    front whatever they are: until 2026-12-23 this simulator had a queue for each, so it never showed
+    the frames OmniDeck lost by reading both (Telemetry link = Auto, INAV 8 over mLRS mspX).
+    OD_QRACE=0.02: that share of the frames arrives just after a read that found the queue empty (on
+    the radio frames come in at any moment, also between OmniDeck's two reads)."""
+    def __init__(self):
+        self.b, self.late = bytearray(), []
+        self.sent, self.whole, self.broken, self.wrong = None, 0, 0, 0   # (OD_QTEST: what was put in; read whole / damaged / by the other reader)
+        self.race, self.rnd = float(os.environ.get('OD_QRACE', 0) or 0), __import__('random').Random(7)
+    def push(self, side, raw):
+        if self.late or (self.race and self.rnd.random() < self.race): self.late.append((side, raw))
+        else: self._in(side, raw)
+    def _in(self, side, raw):
+        if _FIFO256 and len(self.b) + len(raw) > 255: side.dropped += 1
+        else: self.b += raw
+    def empty(self):   # a read that found nothing: what was on its way comes in after this one or a later one
+        if self.late and self.rnd.random() < 0.34:
+            for side, raw in self.late: self._in(side, raw)
+            self.late = []
+    def take(self, n):
+        r = bytes(self.b[:n]); del self.b[:n]
+        return r
+    def crsf_pop(self):
+        if not self.b or len(self.b) < self.b[0]: return self.empty()
+        n = max(2, self.b[0])
+        r = self.take(n)
+        if self.sent is not None: self._count(r, SPORT)
+        return (r[1] if len(r) > 1 else 0), L.table_from(list(r[2:]))
+    def sport_pop(self):
+        if len(self.b) < 8: return self.empty()
+        r = self.take(8)
+        if self.sent is not None: self._count(r, not SPORT)
+        return r[0], r[1], r[2] + r[3] * 256, int.from_bytes(r[4:8], 'little')
+    def _count(self, r, other):
+        if r in self.sent: self.whole += 1; self.sent.discard(r)
+        else: self.broken += 1
+        if other: self.wrong += 1
+class _Side:   # the way in for one kind of frame (crsf_q / sport_q)
+    def __init__(self, crsf): self.crsf, self.dropped = crsf, 0
+    def append(self, it):
+        if self.crsf: raw = bytes([len(it[1]) + 2, int(it[0])] + [int(x) & 0xFF for x in it[1]])
+        else: raw = bytes([int(it[0]), int(it[1]), int(it[2]) & 0xFF, int(it[2]) >> 8]) + (int(it[3]) & 0xFFFFFFFF).to_bytes(4, 'little')
+        _bytes.push(self, raw)
+    def clear(self): _bytes.b.clear(); _bytes.late = []
+    def __len__(self): return len(_bytes.b)
+if not OTX:
+    _bytes = _ByteQueue()
+    crsf_q, sport_q = _Side(True), _Side(False)
 streaming = [True]
 G.getRSSI = lambda: 90 if streaming[0] else 0
 def crsf_pop():
+    if not OTX: return _bytes.crsf_pop()
     if not crsf_q: return None
     cmd, data = crsf_q.pop(0)
     return cmd, L.table_from(data)
 G.crossfireTelemetryPop = crsf_pop
 G.crossfireTelemetryPush = lambda cmd, data: True
 def sport_pop():
+    if not OTX: return _bytes.sport_pop()
     if not sport_q: return None
     return tuple(sport_q.pop(0))
 G.sportTelemetryPop = sport_pop
@@ -457,6 +511,7 @@ G.sportTelemetryPush = lambda *a: True
 
 native = {}
 NO_VSPD = [False]   # a link with no vertical-speed sensor (Betaflight)
+BF_TEXT = [False]   # Betaflight's mode text while disarmed (ANGL*), not INAV's (OK)
 units = {}       # EdgeTX unit numbers
 STICK = [-1024]   # the radio's throttle stick (getValue("thr"))
 def get_value(name):
@@ -472,13 +527,18 @@ G.getFieldInfo = lambda name: L.table_from({'name': str(name), 'id': str(name)})
 sensor_list = []
 def get_sensor(i):
     i = int(i)
-    if i >= len(sensor_list): return None
+    # EdgeTX hands back a table for every slot, a free one too (api_model.cpp luaModelGetSensor)
+    if i >= 60: return None
+    if i >= len(sensor_list): return L.table_from({'type': 0, 'name': '', 'unit': 0, 'prec': 0, 'id': 0, 'instance': 0})
     n = sensor_list[i]
     return L.table_from({'name': n, 'unit': units.get(n, 0)})
 # EdgeTX's model.getModule returns a plain table (no enable()); with an Ethos-style check
 # the link was never detected and INAV/BF over TBS showed NO TELEM (TX16S MK2, EdgeTX 2.12)
+# OD_MODULES=6,5: the types of the internal and external module (modules_constants.h: 0 off, 5 Crossfire /
+# ELRS / mLRS, 6 Multi, 7 R9M). Default: the external one of the link that is simulated.
+MODULES = [int(x) for x in os.environ.get('OD_MODULES', '0,7' if '--sport' in sys.argv else '0,5').split(',')]
 def get_module_etx(i):
-    return L.table_from({'Type': 5 if int(i) == 1 else 0, 'protocol': 0, 'subType': 0})
+    return L.table_from({'Type': MODULES[int(i)], 'protocol': 0, 'subType': 0})
 G.model = L.table_from({'getSensor': get_sensor, 'getModule': get_module_etx,
                         'getInfo': lambda *a: L.table_from({'name': 'Sim Plane'})})
 
@@ -493,14 +553,14 @@ LINK_OVR = {}   # CRSF link sensors to override (diversity / mLRS test)
 def feed():
     feed_n[0] += 1
     if NATIVE:
-        fm = st.get('fm') or ('ANGL' if st['armed'] else 'OK')
+        fm = st.get('fm') or ('ANGL' if st['armed'] else 'ANGL*' if BF_TEXT[0] else 'OK')
         native.update({'GPS': {'lat': st['lat'], 'lon': st['lon']}, 'Alt': st['alt'], 'VSpd': st['vs'],
                        'GSpd': st['gs'] * 3.6, 'Hdg': st['yaw'], 'Yaw': st['yaw'], 'Sats': st['sats'],
                        'Roll': st['roll'], 'Ptch': -st['pitch'], 'RxBt': st['volt'], 'Curr': st['curr'],
                        'Capa': st['mah']})
         if NO_VSPD[0]: native.pop('VSpd', None)
         if SPORT:
-            native.update({'Tmp1': 14 if st['armed'] else 1, 'RSSI': 88 - feed_n[0] % 2, 'VFAS': st['volt']})
+            native.update({'Tmp1': st.get('tmp1') or (14 if st['armed'] else 1), 'RSSI': 88 - feed_n[0] % 2, 'VFAS': st['volt']})
             for k in ('RxBt', 'Capa', 'Yaw'): native.pop(k, None)
         else:
             native.update({'FM': fm, 'RQly': 96, '1RSS': -72 - feed_n[0] % 2, 'RSNR': 9, 'TPWR': 250})
@@ -542,6 +602,7 @@ if OTX:
     G._LIM = 50            # 50 hooks x 200 = 10,000 instructions
     # measure, don't stop: every update runs to the end and its count is recorded against 50
     G._NOLIMIT = not os.environ.get('OD_OTX_STRICT')
+_NOLIM0 = G._NOLIMIT
 # EdgeTX 2.9 strings have no metatable: text:sub(...) fails there with "attempt to index
 # local 'text' (a string value)" (TX16S MK2 tester, 2026-11-03). Only string.sub(text, ...) works.
 L.execute('debug.setmetatable("", nil)')
@@ -686,6 +747,99 @@ if OTX_PANELS or ETX_PANELS:
         out = os.path.join(pdir, 'hud_%dx%d.png' % (int(hw), int(hh)))
         img.save(out, optimize=True)
         print('wrote', out, img.size)
+    sys.exit(0)
+def msl_test():
+    """INAV over CRSF: the MSL is asked for (INAV 7 - 9 send the height as the GPS altitude; MomoBrut, INAV 8 over
+    ELRS, 2026-12-23: "MSL is not working, keep showing AGL"). The checks: tools/fake_rawgps.py"""
+    import fake_rawgps
+    global REFRESH_S
+    _keep = (wd.page, wd.layout, st['armed'], st.get('fm'), st['sats'], G.crossfireTelemetryPush, REFRESH_S)
+    _keep2 = (G.sportTelemetryPush, wd.checkPage, wd.sumAuto)
+    wd.checkPage, wd.sumAuto = 1, 0
+    REFRESH_S = max(REFRESH_S, 0.1)   # (10 screens a second are enough here)
+    _py = lambda t: [int(t[k]) for k in range(1, len(t) + 1)]
+    _f = [None]
+    if NATIVE and 'GAlt' not in sensor_list: sensor_list.append('GAlt')
+    def _new(ver, link, ground, sea=False):
+        f = _f[0] = fake_rawgps.RawGps(ver, link, lambda: (st['lat'] + f.shift, st['lon']), lambda: f.ground + f.h)
+        f.shift, f.drift, f.ground, f.h, f.sea = 0.0, 0.0, ground, 0.0, sea or ver >= 10   # sea: the sensor is the sea level (INAV 10, Betaflight)
+        UIm.T.resetModel(); UIm.T.bridgeAt = None; crsf_q.clear()   # (no mLRS bridge heard just now)
+        G.crossfireTelemetryPush = lambda cmd, data: f.push(int(cmd), _py(data), sim_time[0])
+        G.sportTelemetryPush = lambda *a: f.sport_push(*[int(x) for x in a[:4]], sim_time[0]) if len(a) >= 4 else True
+        return f
+    def _go(fm, h, secs, sats=14):
+        st['fm'], st['sats'], st['armed'] = fm, sats, fm not in ('OK', 'WAIT', '!ERR') and fm[-1] not in '*!?'
+        for _ in range(round(secs / 0.2)):
+            f = _f[0]; f.h = h
+            if NATIVE: native['GAlt'] = h + f.drift + (f.ground if f.sea else 0)
+            for x in f.due(sim_time[0]):
+                if x[0] == 0x32: sport_q.append((0x1B, 0x32) + x[1])
+                else: crsf_q.append(x)
+            step(0.2)
+    def _pages():
+        # not on the PARAMS / TOOLS page, and only for the layout that shows it
+        for _pg, _ly in ((6, 5), (7, 5), (1, 3)):
+            f = _new(8, 'crsf', 655); wd.page, wd.layout = _pg, _ly
+            _go('OK', 0.0, 8)
+            assert wd.page == _pg and f.asked == 0, ('asked on page / layout', _pg, _ly, wd.page, f.log)
+        wd.page, wd.layout = 1, 5
+        print('MSL: not asked on PARAMS / TOOLS or with another layout OK')
+    wd.page, wd.layout = 1, 5
+    def _page(n, ly): wd.page, wd.layout = n, ly
+    _lk = ('sport' if SPORT else 'crsf') if NATIVE else ('apsport' if SPORT else 'ap')
+    def _shot(name):
+        del TEXTBOX[:]; frame(); cv.img.convert('RGB').save(os.path.join(OUT, name + '_%dx%d.png' % (W, H)))
+        return [(b[0], b[3], W) for b in TEXTBOX]
+    _vs = fake_rawgps.versions(_new, _go, lambda: UIm.T.s, UIm.T, _page, _lk, _shot)
+    fake_rawgps.run(_new, _go, lambda: UIm.T.s, UIm.T, ([_pages] if _lk == 'crsf' else []) + _vs, msl=_lk == 'crsf')
+    G.crossfireTelemetryPush, REFRESH_S = _keep[5:]
+    G.sportTelemetryPush, wd.checkPage, wd.sumAuto = _keep2
+    wd.page, wd.layout, st['armed'], st['fm'], st['sats'] = _keep[:5]
+    if NATIVE: native.pop('GAlt', None); sensor_list.remove('GAlt')
+    crsf_q.clear(); sport_q.clear(); UIm.T.resetModel(); step(0.2, 40)
+def bfmav_msl_test(part=None):
+    """Betaflight over mLRS mavlinkX: the MSL moves with the height (the checks: tools/bf_msl.py)"""
+    import bf_msl
+    global REFRESH_S
+    _keep = (wd.page, wd.layout, wd.sumAuto, REFRESH_S)
+    wd.page, wd.layout, wd.sumAuto = 1, 5, 0
+    REFRESH_S = max(REFRESH_S, 0.1)
+    def _sensor(which, v):
+        k = {'gps': 'GAlt', 'alt': 'Alt'}[which]
+        if v is None:
+            native.pop(k, None)
+            if k in sensor_list: sensor_list.remove(k)
+        else:
+            native[k] = v
+            if k not in sensor_list: sensor_list.append(k)
+    bf_msl.check(type('Sim', (), dict(T=UIm.T, st=st, native=NATIVE, dt=0.1, now=lambda s: sim_time[0], step=lambda s, dt: step(dt),
+                                      clear=lambda s: crsf_q.clear(), sensor=lambda s, k, v: _sensor(k, v)))(), part)
+    wd.page, wd.layout, wd.sumAuto, REFRESH_S = _keep
+    step(0.2, 40)
+if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf7
+if os.environ.get('OD_MSLTEST'): msl_test(); sys.exit(0)   # (only this: the MSL and the firmware version; 1/4 ... 4/4: in parts)
+
+# OD_QTEST=1 (with --native, OD_QRACE=0.02): the one Lua queue under a steady stream, as on the radio: 31
+# mLRS bridge frames a second, or 30 S.Port packets a second in uneven bunches. Every frame must come out
+# whole, none through the other link's reader. OD_MODULES says which RF modules the model has on.
+if os.environ.get('OD_QTEST'):
+    _r = _bytes.rnd
+    _bytes.b.clear(); _bytes.late = []; _bytes.sent = set()
+    _nq, _upd = 0, 450
+    for _i in range(_upd):
+        for _ in range(_r.choice((2, 3, 3, 4)) if not SPORT else _r.choice((0, 1, 2, 3, 4, 5, 6))):
+            _nq += 1
+            _pl = [_nq & 0xFF, _nq >> 8] + [_r.randrange(256) for _ in range(14)]
+            if SPORT: _raw = [0x1B, 0x32, _pl[0] + 256 * _pl[1], int.from_bytes(bytes(_pl[2:6]), 'little')]
+            else: _raw = (0x82, [0x66, _nq & 0xFF, 16] + _pl)
+            _bytes.sent.add(bytes([0x1B, 0x32, _pl[0], _pl[1]] + _pl[2:6]) if SPORT else bytes([len(_raw[1]) + 2, 0x82] + _raw[1]))
+            (sport_q if SPORT else crsf_q).append(_raw)
+        step(0.1)
+    _lost = _nq - _bytes.whole
+    print('one queue, %s stream, modules %s, setting %s: %d frames in %d s, %d read whole, %d damaged, %d by the wrong reader' % (
+        'S.Port' if SPORT else 'mLRS', MODULES, wd.linkMode, _nq, _upd / 10, _bytes.whole, _bytes.broken, _bytes.wrong))
+    assert _bytes.broken == 0 and _bytes.wrong == 0 and _lost <= 6, 'the telemetry queue is read whole'
+    print('TELEMETRY QUEUE OK')
     sys.exit(0)
 S = UIm.T.s
 print('decoded: fc %s link %s mode %s armed %s alt %s gspd %s aspd %s volt %s sats %s lq %s rssi %s' % (
@@ -1114,9 +1268,12 @@ if NATIVE:
     _BF = os.environ.get('OD_FC', '') if os.environ.get('OD_FC', '').startswith('BF') else ''
     # OD_MLRS_BRIDGE=1: mLRS cbridge with the MSP-over-cbridge Tx firmware (raw MSP in 0x81 / 0x82 frames)
     _MLRS = os.environ.get('OD_MLRS_BRIDGE') == '1' and not SPORT
+    # OD_INAV_VER=8 / 9.0: an older INAV (over the bridge its settings work, 1.1.1s; over ELRS / S.Port not)
+    _IVER = tuple(int(x) for x in (os.environ.get('OD_INAV_VER', '9.1') + '.0').split('.')[:2]) + (0,)
     _NOFEAT = os.environ.get('OD_BF_NOFEAT') == '1'   # Betaflight built without dyn notch / RPM filter
-    _fi = FakeBF(api={'BF45': 46, 'BF2025': 47, 'BF2026': 48, 'BFOLD': 45}[_BF], bridge=_MLRS, nofeat=_NOFEAT) if _BF else FakeInav(bridge=_MLRS)
+    _fi = FakeBF(api={'BF45': 46, 'BF2025': 47, 'BF2026': 48, 'BFOLD': 45}[_BF], bridge=_MLRS, nofeat=_NOFEAT) if _BF else FakeInav(ver=_IVER, bridge=_MLRS)
     _fi.cal.clock = lambda: sim_time[0]
+    _IOLD = not _BF and (_IVER < (9, 1, 0) if not _MLRS else _IVER < (7, 0, 0))   # too old for PARAMS on this link
     _lst = lambda t: [int(t[k]) for k in range(1, len(t) + 1)] if not isinstance(t, (list, tuple)) else list(t)
     G.crossfireTelemetryPush = lambda cmd, data: _fi.crsf_push(int(cmd), _lst(data))
     G.sportTelemetryPush = lambda *a: _fi.sport_push(*[int(x) for x in a[:4]]) if len(a) >= 4 else True
@@ -1338,7 +1495,23 @@ if NATIVE:
             if _pr0 is not None: _dbg.add(str(_pr0.debug()).split('  ')[0][:40])
         assert any('waiting variant' in d or 'waiting version' in d for d in _dbg) or _pr0 is not None, _dbg
         PRi = _findPR(UIm) or _findPR(widget_def)
-        assert PRi is not None and PRi.inav.state == 'ready' and PRi.inav.ver == '9.1.0', ('INAV detected', PRi and PRi.inav.state)
+        if _IOLD:   # an INAV whose settings can't be reached on this link: the page says so, nothing is asked for
+            _want = 'buggy' if _IVER[:2] == (9, 0) else 'old'
+            assert PRi is not None and PRi.inav.state == _want, ('INAV %d.%d' % _IVER[:2], PRi and PRi.inav.state)
+            assert not [c for c in _fi.req if c in (0x1003, 0x1004, 0x1007)], 'no setting asked for'
+            _lnk = 'mLRS' if _MLRS else 'S.Port' if SPORT else 'ELRS'
+            _why, _more = PRi._blocked(UIm.T.s)
+            assert _why == ('Parameters need INAV 7 or later' if _MLRS else 'Parameters need INAV 9.1 or later on this link'), _why
+            assert ('older than INAV 9.0' if PRi.inav.ver is None else 'INAV %d.%d.0' % _IVER[:2]) in _more and all(len(x) <= 60 for x in _more.split('\n')), _more   # (TOOLS doesn't wrap)
+            assert ('mspX' in _more) == (not _MLRS), _more
+            render('etx_iparams_old%d_%s_%s.png' % (_IVER[0], _lnk.replace('.', ''), tag), 6)
+            wd.toolsPage = 1
+            wd.page = 7
+            _ipump(20)
+            render('etx_itools_old%d_%s_%s.png' % (_IVER[0], _lnk.replace('.', ''), tag), 7)
+            print('INAV %d.%d over %s (EdgeTX): "%s", no setting asked for OK' % (_IVER[0], _IVER[1], _lnk, _why))
+            sys.exit(0)
+        assert PRi is not None and PRi.inav.state == 'ready' and PRi.inav.ver == '%d.%d.0' % _IVER[:2], ('INAV detected', PRi and PRi.inav.state, PRi and PRi.inav.ver)
         _v = lambda n: PRi.valueOf(n)
         if not SPORT:
             assert ('MSP bridge' if _MLRS else 'MSP native') in PRi.debugCore(), ('MSP path picked', PRi.debugCore())
@@ -1883,6 +2056,34 @@ if not NATIVE:
         assert '/WIDGETS/OmniDeck/tones/info.wav' in played, 'repeat beep (%s) %s' % (txt, played)
     m = UIm.T.s.msgs
     assert m[len(m)].text == 'Mission: 1 WP (x3)', 'grouped %s' % m[len(m)].text
+    # the waypoint number after the clip, in the radio's voice; the same text again (the next lap) too
+    if not OTX:
+        for _t, _w in (('Reached waypoint #3 dist 90m', ['3466823.wav', '#3/0']), ('Passed waypoint #12 dist 8m', ['4597275.wav', '#12/0']),
+                       ('Reached waypoint #3 dist 90m', ['3466823.wav', '#3/0'])):
+            step(0.2, 20); del played[:]
+            send_text(_t, 6); step(0.2, 15)
+            assert [p.split('/', 4)[-1].split('/')[-1] if p[0] == '/' else p for p in played if 'tones' not in p] == _w, ('waypoint number', _t, played)
+        step(0.2, 15); del played[:]
+        # "GPS home acquired" on the EKF's origin, on the ground (a plane without a compass gets "is using
+        # GPS" only in flight, user 2026-12-24)
+        def _homes(t):
+            step(0.2, 20); del played[:]
+            send_text(t, 6); step(0.2, 15)
+            return len([p for p in played if p.endswith('/Aria/4170928.wav')])
+        assert _homes('EKF3 IMU0 origin set') == 0, ('origin set in flight: not said', played)
+        st['armed'] = False; step(0.2, 25)
+        assert UIm.T.s.fix >= 3 and not UIm.T.s.armed, ('on the ground with a fix', UIm.T.s.fix, UIm.T.s.armed)
+        for _t, _w in (('EKF3 IMU0 is using GPS', 0), ('AHRS: EKF3 active', 0), ('EKF3 IMU1 origin set', 0),
+                       ('EKF3 IMU0 origin set', 1), ('EKF2 IMU0 origin set', 1),
+                       ('EKF3 IMU0 origin set', 1)):      # the last: the flight controller restarted, its line is in the list
+            assert _homes(_t) == _w, ('GPS home acquired', _t, _w, played)
+        m = UIm.T.s.msgs
+        assert m[len(m)].n > 1, ('the restart was a repeated line', m[len(m)].text)
+        st['fix'] = 1; step(0.2, 25)
+        assert _homes('EKF3 IMU0 origin set') == 0, ('an origin set by hand, no GPS fix: not said', played)
+        st['fix'] = 3; step(0.2, 25)
+        st['armed'] = True; step(0.2, 25)
+        print('voice: waypoint numbers, GPS home acquired on the EKF\'s origin, once per start, not in flight OK')
     # Betaflight 2026.6+ over ELRS MAVLink mode (tester 2026-12-06): "Arming disabled:" says BF
     _m0 = st['mode']
     st['mode'] = 0
@@ -2409,6 +2610,7 @@ if not NATIVE:
 # once armed; the reading at the arm edge was sea level (X18 + BF + TBS: MAX ALT -278 m, 2026-11-08).
 # Newer Betaflight sends sea level all along, which must still be subtracted.
 if NATIVE and not SPORT:
+    BF_TEXT[0] = True
     FIELD = 300.0
     if 'GAlt' not in sensor_list: sensor_list.append('GAlt')
     def gstep(v, n=1):
@@ -2455,13 +2657,209 @@ if NATIVE and not SPORT:
         native['GAlt'] = 400.0 + (st['alt'] - _a0)
         step(0.2)
     assert abs(UIm.T.s.vspd + 2.0) < 0.6, ('derived vario sinking 2 m/s', UIm.T.s.vspd)
+    # how fast it follows (MomoBrut, 2026-12-23: 1.1.1 was "really slow", 3 s): 90 % of a 3 m/s climb
+    # within 1.6 s of its start, and back near 0 within 2 s of levelling off
+    step(0.2, 25)
+    _t90 = None
+    for _i in range(25):
+        st['alt'] += 0.6
+        step(0.2)
+        if _t90 is None and UIm.T.s.vspd >= 2.7: _t90 = (_i + 1) * 0.2
+    assert _t90 is not None and _t90 <= 1.6, ('derived vario: 90 % of the climb after', _t90)
+    step(0.2, 10)
+    assert abs(UIm.T.s.vspd) < 0.4, ('derived vario 2 s after levelling off', UIm.T.s.vspd)
+    # a jump (Betaflight 4.5: GPS altitude -> height at the arm) is not a climb
+    st['alt'] += 300; step(0.2, 3)
+    assert abs(UIm.T.s.vspd) < 0.1, ('altitude jump', UIm.T.s.vspd)
+    st['alt'] -= 300; step(0.2, 3)
+    print('derived vario: 90 %% of a climb after %.1f s OK' % _t90)
     NO_VSPD[0] = False
     step(0.2, 10)
     assert abs(UIm.T.s.vspd - st['vs']) < 0.2, ('a vario sensor is used when there is one', UIm.T.s.vspd, st['vs'])
     st['alt'] = _a0
     native.pop('GAlt', None); sensor_list.remove('GAlt')
     step(0.2, 30)
+    BF_TEXT[0] = False; step(0.2, 5)   # (its last text must have left the link: it says which Betaflight this is)
     print('Betaflight without a vario sensor: vario from the altitude, MSL from the GPS altitude OK')
+
+if not NATIVE and not SPORT and not OTX and not os.environ.get('OD_NOMSL'): bfmav_msl_test()
+if NATIVE and not SPORT and not OTX and not os.environ.get('OD_NOMSL'): msl_test()   # (OD_NOMSL=1: when it runs on its own beside this)
+
+# Betaflight over mLRS (passthrough made from its MAVLink): climb always 0, the vario comes from the
+# altitude; the first climb that is not 0 (ArduPilot) is used as it is from then on
+if not NATIVE and not SPORT:
+    _keep = {k: st[k] for k in ('alt', 'vs')}
+    _T = UIm.T.s
+    for _sens in (True, False):                     # mLRS 1.5 and later (Alt sensor), older (none)
+        for _k in ('climbSeen', 'climbCalc', 'climbAlt0', 'climbSens0', 'climbOff'): _T[_k] = None
+        st['alt'], st['vs'] = 20, 0
+        native.pop('Alt', None)
+        if _sens:
+            native['Alt'] = st['alt']; units['Alt'] = 9
+            if 'Alt' not in sensor_list: sensor_list.append('Alt')
+        step(0.2, 40)
+        assert _T.vspd == 0, ('level, climb 0', _T.vspd)
+        for _ in range(20):
+            st['alt'] += 0.6
+            if _sens: native['Alt'] = st['alt']
+            step(0.2)
+        assert abs(_T.vspd - 3) < 0.6, ('climb 0 over MAVLink: vario from the altitude', _sens, _T.vspd)
+        step(0.2, 20)
+        assert abs(_T.vspd) < 0.4, ('... level again', _sens, _T.vspd)
+        if _sens:   # (1.1.1q) as on a radio: 2 altitudes a second, about 7 screen updates a second
+            _h0, _tt, _nx, _up, _dn, _cl = st['alt'], 0.0, 0.0, None, None, []
+            while _tt < 14:
+                step(0.14); _tt += 0.14
+                if _tt >= _nx:
+                    # the altitude of the moment the flight controller sent it, not of this screen update
+                    st['alt'] = round(_h0 + 3 * min(max(_nx - 3, 0), 6), 1); native['Alt'] = st['alt']; _nx += 0.52
+                if _up is None and _tt > 3 and _T.vspd >= 2.7: _up = _tt - 3
+                if 5.5 < _tt < 9: _cl.append(_T.vspd)
+                if _dn is None and _tt > 9 and abs(_T.vspd) <= 0.3: _dn = _tt - 9
+            assert _up and _up <= 1.4 and _dn and _dn <= 1.9, ('Betaflight vario: climb shown / back to 0 after', _up, _dn)
+            assert min(_cl) > 2.3 and max(_cl) < 3.7, ('Betaflight vario steady in a climb', min(_cl), max(_cl))
+            print('Betaflight over mLRS: climb after %.1f s, back to 0 after %.1f s, %.1f - %.1f in a 3 m/s climb' % (_up, _dn, min(_cl), max(_cl)))
+        st['vs'] = 1.5
+        step(0.2, 6)
+        assert abs(_T.vspd - 1.5) < 0.1 and not _T.climbCalc, ('a real climb is used', _T.vspd)
+        st['vs'] = 0; st['alt'] += 5
+        step(0.2, 6)
+        assert _T.vspd == 0, ('ArduPilot: climb 0 stays 0', _T.vspd)
+    native.pop('Alt', None)
+    if 'Alt' in sensor_list: sensor_list.remove('Alt')
+    st.update(_keep)
+    step(0.2, 30)
+    print('climb always 0 over MAVLink (Betaflight, mLRS): vario from the altitude OK')
+
+# (1.1.1r) the arming box on the horizon and the voice, per flight controller and link: only where the
+# flight controller tells it (ArduPilot: from its PreArm messages)
+if not OTX:
+    _S, _keep, _pg0 = UIm.T.s, dict(st), wd.page
+    def _chips():
+        wd.page = 1
+        del TEXTBOX[:]; frame()
+        return [b[0] for b in TEXTBOX if b[0].startswith(('READY', 'NOT READY', 'CHECKING ARM', 'WAITING FOR'))
+                and b[0] not in ('READY', 'NOT READY')]
+    def _voice(): return [p.split('/')[-1] for p in played if 'readytoarm' in p or 'notready' in p]
+    st['armed'] = False
+    if NATIVE and not SPORT:
+        def _fm(txt, ready, box):
+            st['fm'] = txt; step(0.2, 3)
+            assert _S.armReady is ready and _chips() == ([box] if box else []), ('arming box', txt, _S.armReady, _chips())
+        for _new in ('AIR!', 'ACRO?', 'ANGL*'):                 # Betaflight 2025.12 and newer
+            _S.bfNew = None
+            _fm('AIR*', None, None)                             # not known yet which one it is
+            _fm(_new, _new != 'AIR!', {'AIR!': 'NOT READY TO ARM', 'ACRO?': 'READY, NO GPS RESCUE', 'ANGL*': 'READY TO ARM'}[_new])
+            _fm('AIR*', True, 'READY TO ARM')
+            _fm('ACRO!', False, 'NOT READY TO ARM')
+            _fm('!FS!', None, None)
+            _fm('HOR*', True, 'READY TO ARM')
+        LINK_OVR['RQly'] = 0; step(0.2, 32); LINK_OVR.pop('RQly')   # battery out, another aircraft: Betaflight 4.5
+        st['fm'] = 'AIR*'; step(0.2, 3); played.clear()
+        for _old in ('AIR*', 'ACRO*', 'HOR*', 'WAIT*', 'STAB*', '!ERR*', 'AIR*'): _fm(_old, None, None)
+        step(0.2, 20)
+        assert _S.armed is False and not _voice(), ('Betaflight 4.5: disarmed, nothing said', _S.armed, _voice())
+        _fm('ANGL*', True, 'READY TO ARM'); _fm('STAB*', None, None); _fm('AIR*', None, None)   # an old name ends it
+        _fm('OK', True, 'READY TO ARM'); _fm('!ERR', False, 'NOT READY TO ARM'); _fm('WAIT', False, 'WAITING FOR GPS')   # INAV
+        print('arming box over CRSF: INAV and Betaflight 2025.12+ shown, Betaflight 4.5 and older hidden OK')
+        def _homes(*fms):                     # how often "GPS home acquired" is said over these mode texts
+            played.clear()
+            for f in fms: st['fm'] = f; step(0.2, 15)
+            return len([p for p in played if p.endswith('/4170928.wav')])
+        def _battery(): LINK_OVR['RQly'] = 0; step(0.2, 32); LINK_OVR.pop('RQly')
+        st['fm'] = 'WAIT'; step(0.2, 25); _battery()
+        assert _homes('WAIT') == 0 and _homes('!ERR') == 1, ('INAV home over CRSF: WAIT -> !ERR', played)
+        assert _homes('OK', 'WAIT', 'OK') == 0, ('said once per battery', played)
+        _battery(); assert _homes('WAIT', 'OK') == 1, ('the next battery: said again', played)
+        _battery(); assert _homes('WAIT', 'ACRO', 'ACRO*') == 0, ('armed without home (bypass): nothing said', played)
+        st['fm'] = 'OK'; step(0.2, 20)
+        print('voice: INAV GPS home acquired over CRSF (WAIT, then OK / !ERR), once per battery OK')
+    elif NATIVE:
+        for _d, _r, _b in ((1, True, 'READY TO ARM'), (2, False, 'NOT READY TO ARM'), (12, False, 'NOT READY TO ARM')):
+            st['tmp1'] = _d; step(0.2, 5)
+            assert _S.armReady is _r and _chips() == [_b], ('arming box, S.Port', _d, _S.armReady, _chips())
+        print('arming box over S.Port (INAV / Betaflight): shown OK')
+        def _home(sats, tmp1=1):              # INAV frskyGetGPSState: 1000 = fix, 2000 = home set
+            played.clear(); st['sats'], st['tmp1'] = sats, tmp1; step(0.2, 20)
+            return len([p for p in played if p.endswith('/4170928.wav')])
+        _sats0 = st['sats']
+        assert _home(1914) == 0 and _S.sats == 14, ('fix, no home yet', played, _S.sats)
+        assert _home(3914) == 1 and _S.sats == 14, ('INAV home over S.Port', played, _S.sats)
+        assert _home(3915) == 0 and _home(1914) == 0 and _home(3914) == 0, ('said once', played)
+        st['sats'] = _sats0
+        print('voice: INAV GPS home acquired over S.Port / F.Port (home flag), once OK')
+    else:
+        def _late(): _S.prearmSince = (_S.prearmSince or G.getTime() / 100) - 41; step(0.2, 3)   # 41 s later
+        def _again(): _S.prearmSince = _S.prearmAt = None; step(0.2, 3)
+        st['mode'] = 5; step(0.2, 5); _again()
+        assert not _S.mavFc and not _S.px4 and _chips() == ['CHECKING ARMING'], ('ArduPilot, first 40 s', _S.mavFc, _S.px4, _chips())
+        _late(); assert _S.armReady is True and _chips() == ['READY TO ARM'], ('ArduPilot, no PreArm for 40 s', _chips())
+        # (over CRSF as ArduPilot's own status frame: after one, the 4-letter pieces are ignored on purpose)
+        if SPORT: send_text('PreArm: Gyros inconsistent', 2)
+        else: crsf_q.append((0x80, [0xF1, 2] + list(b'PreArm: Gyros inconsistent') + [0]))
+        step(0.2, 12)
+        assert _S.armReady is False and _chips() == ['NOT READY TO ARM'], ('ArduPilot, PreArm', _chips())
+        for _who in ('Betaflight', 'INAV'):
+            _again(); _S.mavFc = _who; step(0.2, 3); played.clear()
+            assert _S.armReady is None and _chips() == [], ('MAVLink: no box', _who, _chips())
+            _late(); step(0.2, 20)
+            assert _S.mavFc == _who and _S.armReady is None and _chips() == [] and not _voice(), ('MAVLink: no box later', _who, _chips(), _voice())
+        _S.mavFc = None
+        if not SPORT:                                           # PX4 is known only over mLRS
+            _again(); st['mode'] = 0; native['FM'] = 'POSI*'
+            if 'FM' not in sensor_list: sensor_list.append('FM')
+            for _ in range(50):                                 # the new sensor is seen within 5 s, then 2 s of PX4 modes
+                step(0.2)
+                if _S.px4: break
+            played.clear()
+            assert _S.px4 and _S.armed is False and _chips() == [], ('PX4: no box', _S.px4, _S.armed, _chips())
+            _late(); step(0.2, 20)
+            assert _S.px4 and _S.armReady is None and _chips() == [] and not _voice(), ('PX4: no box later', _S.armReady, _chips(), _voice())
+            st['mode'] = 5; native.pop('FM', None); step(0.2, 5)
+        _again(); _late()
+        assert not _S.px4 and _chips() == ['READY TO ARM'], ('ArduPilot again', _S.px4, _chips())
+        print('arming box over passthrough / MAVLink: ArduPilot shown, INAV, Betaflight and PX4 hidden OK')
+    # the sensor check: the Alt sensor has its own row
+    _had = 'Alt' in native
+    if not _had: native['Alt'] = 12.3; units['Alt'] = 9; sensor_list.append('Alt')
+    for _ in range(12):
+        step(0.2, 2)
+        _rows = {r.key: r for r in UIm.T.sensorCheck().values() if not isinstance(r, str)}
+        if _rows['baro'].name in ('Alt', 'Altitude'): break         # (found by its CRSF name or by its S.Port ID)
+    assert _rows['baro'].name in ('Alt', 'Altitude') and _rows['baro'].value == '%.6g' % native['Alt'], ('sensor check: baro', _rows['baro'].name, _rows['baro'].value)
+    if not _had: native.pop('Alt'); sensor_list.remove('Alt')
+    st.clear(); st.update(_keep); step(0.2, 20); wd.page = _pg0
+    print('sensor check: baro row (Alt sensor) OK')
+
+# An ArduCopter starting (TX15, 1.1.1: "CPU limit" while it starts, MomoBrut 2026-12-23): about 20 texts
+# with no sound of their own within seconds, on the main page. Every update under the limit, and the
+# screen drawn at least every third update
+if not NATIVE and not SPORT:
+    _drawn = [0]
+    G._PAINTED = lambda: _drawn.__setitem__(0, _drawn[0] + 1)
+    L.execute("function _COUNTPAINT(ui) local p = ui.paint ui.paint = function(w) _PAINTED() return p(w) end return p end")
+    _p0 = G._COUNTPAINT(UIm)
+    _pg, _fr, _peak, _gap, _most = wd.page, st.get('frame'), 0, 0, 0
+    st['frame'] = 2; wd.page = 1
+    _boot = ['ArduCopter V4.7.3 (1a2b3c4d)', 'ChibiOS: 88b84600', 'FlywooH743Pro 003A0021 3233510A', 'RCOut: DS600:1-4 PWM:5-13',
+             'IMU0: fast sampling enabled 8.0kHz/1.0kHz', 'Frame: QUAD/X', 'Barometer 1 calibration complete',
+             'GPS 1: probing for u-blox at 230400 baud', 'EKF3 IMU0 initialised', 'EKF3 IMU1 initialised', 'AHRS: EKF3 active',
+             'EKF3 IMU0 tilt alignment complete', 'EKF3 IMU1 tilt alignment complete', 'PreArm: Compass not calibrated',
+             'PreArm: GPS 1: Bad fix', 'PreArm: Battery 1 below minimum arming voltage', 'GPS 1: detected u-blox']
+    for _i in range(120):
+        if _i < len(_boot): crsf_q.append((0x80, [0xF1, 6] + list(_boot[_i].encode()) + [0]))
+        _n0 = _drawn[0]
+        step(0.05)
+        _peak = max(_peak, G._LASTN)
+        _gap = 0 if _drawn[0] > _n0 else _gap + 1
+        _most = max(_most, _gap)
+    assert _peak <= 97, ('ArduCopter starting: %d %% of the limit' % _peak)
+    assert _most <= 2, ('ArduCopter starting: %d updates in a row not drawn' % _most)
+    UIm.paint = _p0
+    st['frame'] = _fr if _fr is not None else 1
+    wd.page = _pg
+    step(0.2, 10)
+    print('ArduCopter starting, %d texts: at most %d %% of the limit, %d updates in a row not drawn OK' % (len(_boot), _peak, _most))
 
 # ---- message grouping (1.0.1h): a repeating cycle of PreArm messages stays one line each, with a count
 def _grp_check(T, where):
@@ -2646,7 +3044,12 @@ if not OTX:
         assert 'Stratos' in _pt.TL.res, _pt.TL.res
         _ttap('Baro + airspeed'); _twait(lambda: _ap.cmds[-1][1][2] == 1 and _pt.TL.resCol == 'ok', 'baro works on stock')
         _ttap('Reboot'); _ttap('Reboot'); _twait(lambda: _ap.reboots == 1, 'reboot (no ack)')
-        _twait(lambda: wd.page == 1, 'reboot sent -> main page')
+        # the restart: no telemetry, the receiver stays connected (tools/test_tools_reboot.py has the other links)
+        crsf_q.clear(); sport_q.clear(); _ap.down.clear()
+        _t0 = sim_time[0]
+        while wd.page != 1 and sim_time[0] - _t0 < 10: sim_time[0] += 0.05; frame()   # (no step(): no telemetry)
+        print('reboot -> main page after %.1f s without telemetry' % (sim_time[0] - _t0))
+        assert wd.page == 1 and sim_time[0] - _t0 < 2, ('main page soon after the reboot', wd.page, _pt.TL.res, sim_time[0] - _t0)
         assert not _pt.TL.res, ('reboot result cleared on the way to main', _pt.TL.res)
         wd.page = 7
         _ap.tools = True
@@ -2735,6 +3138,7 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Check.lua')):
     saved = L.eval('lcd.drawText'); L.execute('lcd.drawText = function(x, y, t, ...) _CAP(x, y, t) end')
     t.run(0)
     L.globals().lcd.drawText = saved
+    G._NOLIMIT = _NOLIM0
     print('check tool:', out)
     assert any('OK: create' in x for x in out), 'check tool reports create OK %s' % out
 else:
@@ -2777,6 +3181,18 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     txt = open(cfgp).read()
     assert ('linkMode=%d' % _lm) in txt and 'spdUnit=2' in txt, 'setup values saved: %s' % txt
     assert 'voice=Aria' in txt, 'a first save keeps the voice on: %s' % txt
+    # battery capacity: 50 mAh a tick, up and down, never below 0 (1.1.1s)
+    st_b = setup(); st_b.init(); st_b.run(0)
+    _cap = lambda: int(_re.search(r'^batCap=(\d+)', open(cfgp).read(), _re.M).group(1))
+    for e in ['EVT_VIRTUAL_NEXT'] * _keys.index('batCap') + ['EVT_VIRTUAL_ENTER', 'EVT_VIRTUAL_NEXT']: st_b.run(G_[e])
+    _c1 = _cap()
+    for _ in range(26): st_b.run(G_['EVT_VIRTUAL_NEXT'])
+    _c2 = _cap()
+    del TEXTS[:]; st_b.run(0); assert '1350 mAh' in TEXTS, ('capacity shown', [t for t in TEXTS if 'mAh' in t])
+    for _ in range(30): st_b.run(G_['EVT_VIRTUAL_PREV'])
+    assert (_c1, _c2, _cap()) == (50, 1350, 0), ('capacity in steps of 50 mAh', _c1, _c2, _cap())
+    print('OmniDeck Setup: battery capacity in steps of 50 mAh (50, 1350, back to 0) OK')
+    open(cfgp, 'w').write(txt)
     # README screen: the Params rows (User, Gains and trim), from a fresh run of the tool
     open(cfgp, 'a').write('paramsPage=2\nflightEdit=1\n')
     st_d = setup(); st_d.init(); st_d.run(0)
@@ -2785,6 +3201,9 @@ if os.path.isfile(sd_path('/SCRIPTS/TOOLS/OmniDeck Setup.lua')):
     for e in ['EVT_VIRTUAL_NEXT'] * (len(_keys) - 1 - _keys.index('flightEdit')): st_d.run(G_[e])
     cv.img.save(os.path.join(OUT, 'etx_setup_end_%s.png' % tag))
     open(cfgp, 'w').write(txt)
+    # the widget again from here on, and with it the limit (1.1.1o: until then it stayed off, for the tools'
+    # sake, in every check after them)
+    G._NOLIMIT = _NOLIM0
     # page switch outside full screen: SH pressed (momentary) -> next page; position mode on SC
     G_._GFI_OLD = G_.getFieldInfo
     G_.getFieldInfo = L.eval('function(n) if n == "sh" or n == "sc" or n == "s1" then return { name = n } end return _GFI_OLD and _GFI_OLD(n) end')
@@ -3366,7 +3785,9 @@ if not OTX:
     # THR: ArduPilot's throttle output; INAV / Betaflight the radio's throttle stick
     wd.page = 1
     STICK[0] = 410
-    step(0.2, 6)
+    # (the model switch above is noticed up to 2 s later and clears every value: until 2026-12-23 this waited
+    # 1.2 s and, with Betaflight over S.Port, looked in the very update of the clearing)
+    step(0.2, 20)
     frame()
     S2 = UIm.T.s
     if NATIVE:
@@ -3397,6 +3818,7 @@ if not (L2SIM or L4SIM or L5SIM or NATIVE or OTX):
     print('RPM block OK')
 # MSL on Betaflight 4.5 (MomoBrut, 2026-12-20): disarmed MSL is the sea level reading; armed the sensor is the height above the arming point and MSL = reading at the arm + it
 if NATIVE and not SPORT:
+    BF_TEXT[0] = True
     FIELD = 300.0
     if 'GAlt' not in sensor_list: sensor_list.append('GAlt')
     def gstep2(v, n=1):
@@ -3415,8 +3837,10 @@ if NATIVE and not SPORT:
     assert abs(UIm.T.s.altMSL - FIELD) < 1 and abs(UIm.T.s.alt) < 1, ('disarmed: height 0, MSL', UIm.T.s.alt, UIm.T.s.altMSL)
     native.pop('GAlt', None); sensor_list.remove('GAlt')
     step(0.2, 30)
+    BF_TEXT[0] = False; step(0.2, 5)   # (its last text must have left the link: it says which Betaflight this is)
     print('Betaflight MSL: sea level disarmed, arm reading + height armed OK')
 
+if (SPORT or not NATIVE) and not OTX and not os.environ.get('OD_NOMSL'): msl_test()   # (the firmware version on the Sensor check page)
 print('EdgeTX checks OK', tag)
 
 # OD_BENCH=1: Lua instructions to decode ArduPilot CRSF passthrough frames (the EdgeTX limit is
@@ -3474,7 +3898,8 @@ if os.environ.get('OD_BENCH') and not NATIVE and not SPORT:
         print(prof(UIm.T))
 
 # 0x5001 mode filter: one odd packet changes nothing, two in a row change the mode, failsafe at once
-if not (NATIVE or OTX):
+# (plane mode numbers: not after a PX4 run, whose copter has LOITER as mode 5)
+if not (NATIVE or OTX or _PX4):
     _T = UIm.T
     def _p(mode, armed=1): _T.decodePassthrough(0x5001, (mode + 1) | (armed << 8))
     _p(5); _p(5); assert _T.s.mode == 'FBWA', _T.s.mode
@@ -3482,6 +3907,68 @@ if not (NATIVE or OTX):
     _p(5); _p(4); assert _T.s.mode == 'FBWA', ('ACRO then FBWA then ACRO', _T.s.mode)
     _p(5); _p(10); _p(10); assert _T.s.mode == 'AUTO', ('two packets change it', _T.s.mode)
     print('mode filter OK')
+
+# An ArduCopter starting over mLRS with Tx Ser Port = cbridge, on the LRS main page (MomoBrut, TX15,
+# 2026-12-23: "CPU limit" while it starts, up to 1.1.1): its whole MAVLink stream comes as bridge frames
+# next to the passthrough and the texts, and the PARAMS code is loaded for the mission download. Run as if
+# every update cost 1.2 and 1.5 times as much, as a radio may: never "CPU limit", drawn at least every third
+if not NATIVE and not SPORT and not OTX and not os.environ.get('OD_PX4'):
+    from pymavlink.dialects.v20 import ardupilotmega as _mv
+    import random as _rn
+    _r, _m = _rn.Random(5), _mv.MAVLink(None, srcSystem=1, srcComponent=1)
+    def _env(msg):   # one message as mLRS sends it: frames of up to 57 bytes
+        b = msg.pack(_m); _m.seq = (_m.seq + 1) % 256
+        return [(0x82, [0x66, 0, len(b[i:i + 57])] + list(b[i:i + 57])) for i in range(0, len(b), 57)]
+    _stream = [lambda: _m.attitude_encode(1000, .01, .02, .3, .001, .002, .003), lambda: _m.vfr_hud_encode(.1, .1, 90, 0, 584., .2),
+               lambda: _m.battery_status_encode(0, 0, 0, 32767, [3950] * 4 + [65535] * 6, 40, 12, 7, 98),
+               lambda: _m.gps_raw_int_encode(10 ** 9, 3, -353600000, 1491600000, 584000, 80, 120, 3, 9000, 14, 584000, 900, 1200, 300, 0),
+               lambda: _m.global_position_int_encode(1000, -353600000, 1491600000, 584000, 120, 3, 2, 1, 9000),
+               lambda: _m.sys_status_encode(0x5361ffff, 0x5361ffff, 0x5361ffff, 210, 15800, 40, 98, 0, 0, 0, 0, 0, 0),
+               lambda: _m.rc_channels_encode(1000, 16, *([1500] * 16 + [0, 0]), 200), lambda: _m.ahrs2_encode(.01, .02, .3, 584.2, -353600000, 1491600000),
+               lambda: _m.scaled_imu2_encode(1000, 10, 20, -1000, 1, 2, 3, 100, 200, 300), lambda: _m.heartbeat_encode(2, 3, 81, 0, 3)]
+    _keep = (wd.page, wd.layout, wd.apMission, st.get('frame'))
+    wd.page, wd.layout, wd.apMission, st['frame'] = 1, 5, 0, 2
+    step(0.5, 24)                                    # 12 s: the PARAMS code has left memory
+    _drawn = [0]
+    G._PAINTED = lambda: _drawn.__setitem__(0, _drawn[0] + 1)
+    L.execute("function _COUNTPAINT(ui) local p = ui.paint ui.paint = function(w) _PAINTED() return p(w) end return p end")
+    _p0 = G._COUNTPAINT(UIm)
+    L.execute("function _CUT(f) for i = 1, 60 do local n, v = debug.getupvalue(f, i) if n == nil then return end if n == 'E' then return v.lcd.starved() end end end")
+    _boot = ['ArduCopter V4.7.3 (1a2b3c4d)', 'ChibiOS: 88b84600', 'FlywooH743Pro 003A0021 3233510A', 'RCOut: DS600:1-4 PWM:5-13',
+             'IMU0: fast sampling enabled 8.0kHz/1.0kHz', 'Frame: QUAD/X', 'Barometer 1 calibration complete',
+             'GPS 1: probing for u-blox at 230400 baud', 'EKF3 IMU0 initialised', 'EKF3 IMU1 initialised', 'AHRS: EKF3 active',
+             'EKF3 IMU0 tilt alignment complete', 'EKF3 IMU1 tilt alignment complete', 'PreArm: Compass not calibrated',
+             'PreArm: GPS 1: Bad fix', 'PreArm: Battery 1 below minimum arming voltage', 'GPS 1: detected u-blox']
+    wd.apMission, _said = 1, []
+    for _cost in (1.2, 1.5):
+        COST[0], G._LIM, _FIFO256 = _cost, int(100 / _cost), True
+        assert not G._NOLIMIT, 'the limit is off'
+        _peak, _gap, _most, _cut = 0, 0, 0, 0
+        for _i in range(200):
+            # (what the radio holds for one update is 256 bytes: 4 to 6 frames)
+            if _i % 6 == 0 and _i // 6 < len(_boot): crsf_q.append((0x80, [0xF1, 6] + list(_boot[_i // 6].encode()) + [0]))
+            for _ in range(_r.randrange(2, 5)):
+                for _f in _env(_r.choice(_stream)()): crsf_q.append(_f)
+            _n0 = _drawn[0]
+            step(0.05)                               # ("CPU limit" ends the run here)
+            _peak = max(_peak, G._LASTN * _cost)
+            _cut += bool(G._CUT(widget_def['refresh']))
+            _gap = 0 if _drawn[0] > _n0 else _gap + 1
+            _most = max(_most, _gap)
+        COST[0], G._LIM, _FIFO256 = 1, None, False
+        assert _most <= 2, ('ArduCopter starting over mLRS: %d updates in a row not drawn' % _most)
+        # the page ends at 90 % for that update (etx.lua STARVE_PCT) where a radio is slower still
+        assert _cost > 1.2 or _peak <= 97, ('ArduCopter starting over mLRS: %d %% of the limit, %d updates cut short' % (_peak, _cut))
+        _said.append('%.1f x the cost: at most %d %% of the limit, %d of 200 updates cut short' % (_cost, round(_peak), _cut))
+    # and with that over, whole pages again, and no error text left from the pages that were cut short
+    del TEXTS[:]
+    step(0.05, 6)
+    assert not G._CUT(widget_def['refresh']) and len(TEXTS) > 60 and not any(' ERR ' in str(t) for t in TEXTS), ('after the overload', len(TEXTS), TEXTS[-3:])
+    UIm.paint = _p0
+    wd.page, wd.layout, wd.apMission = _keep[:3]
+    st['frame'] = _keep[3] if _keep[3] is not None else 1
+    step(0.5, 24)
+    print('ArduCopter starting over the mLRS bridge, LRS page: %s OK' % '; '.join(_said))
 
 # 1.1.1n: old compiled files (.luac) are deleted at the first start of a new build (main.lua's
 # selfClean: the package's build.txt against compiled.txt), never on later starts; an older
