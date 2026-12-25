@@ -14,7 +14,7 @@
 
 ![Main page in flight (Neo layout)](docs/screens/main_neo.png)
 
-**Status:** 1.1.1, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.1.0: **smooth map tiles on EdgeTX** again, no more **"CPU limit"** stops on EdgeTX, and **no more deleting `.luac` files** after an EdgeTX update; see [What's new in 1.1.1](#whats-new-in-111).
+**Status:** 1.1.1, from the [releases page](https://github.com/erwinquilloy/OmniDeck/releases). New since 1.1.0: on EdgeTX **smooth map tiles** again, no more **"CPU limit"** stops and **no more deleting `.luac` files** after an update; on every radio **PARAMS and TOOLS with INAV 7, 8 and 9.0 over mLRS**, the real **MSL altitude** on INAV and Betaflight, and new call-outs; see [What's new in 1.1.1](#whats-new-in-111).
 
 **Chat:** questions, ideas and flight reports on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp).
 
@@ -52,14 +52,24 @@
 
 Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md).
 
-- **Map tiles slide smoothly again on EdgeTX** ([Map tiles](#map-tiles)): the whole map no longer empties when the aircraft crosses a tile edge, or sits on one with the GPS drifting. The tiles around the screen are loaded ahead, the side you are flying towards first, and after a zoom change the new zoom fills in faster.
-- **No more "CPU limit" on EdgeTX** ([EdgeTX versions and the CPU limit](#edgetx-versions-and-the-cpu-limit)) at start-up, after leaving a menu, on a model change or when the mission download starts. The map tiles also take much less Lua time to draw.
-- **Updating EdgeTX without deleting `.luac` files** ([Updating](#updating)): OmniDeck now removes the radio's old compiled files itself at the first start of a new version.
-- **Home-centred map** ([Map](#map)): with map tiles it zooms back in only 12 s after the last zoom step and once the aircraft is well inside the closer zoom, so it no longer zooms in and out near the edge of the map. Ethos and EdgeTX.
-- **Fixed map view:** home stays in place on the map.
+**EdgeTX**
+
+- **Map tiles slide smoothly again** ([Map tiles](#map-tiles)): the whole map no longer empties when the aircraft crosses a tile edge, or sits on one with the GPS drifting. The tiles around the screen are loaded ahead, the side you are flying towards first, and after a zoom change the new zoom fills in faster.
+- **No more "CPU limit"** ([EdgeTX versions and the CPU limit](#edgetx-versions-and-the-cpu-limit)) at start-up, after leaving a menu, on a model change, when the mission download starts, or while the aircraft connects over mLRS with Tx Ser Port = cbridge.
+- **Updating without deleting `.luac` files** ([Updating](#updating)): OmniDeck now removes the radio's old compiled files itself at the first start of a new version.
+- **Telemetry link = Auto:** PARAMS and TOOLS no longer stop now and then with "The flight controller doesn't answer". Auto goes by the RF module that is switched on in the model.
+
+**Ethos and EdgeTX**
+
+- **PARAMS and TOOLS with INAV 7, 8 and 9.0 over mLRS** (Rx Ser Link Mode = mspX, Tx Ser Port = cbridge, mLRS 1.5.01 or later on the Tx; [what you need](#parameters-and-missions-what-you-need)). Over the other links they still need INAV 9.1, and both pages now say so.
+- **TOOLS, Reboot on ArduPilot:** the page goes to the main page about 1 s after the flight controller has restarted. Over ExpressLRS / Crossfire it stayed at "Reboot: sending...".
+- **M (MSL) on the LRS layout** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)) is now the real altitude above sea level on INAV and Betaflight, over ExpressLRS, Crossfire and mLRS.
+- **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent. Over mLRS, Betaflight's always read 0.
+- **Voice:** ArduPilot's waypoint call-outs say the number too, and "GPS home acquired" on ArduPilot and INAV ([Voice and alarms](#voice-and-alarms)).
+- **Arming box and "ready to arm" voice** only where the flight controller tells it ([Arming states](#arming-states)).
+- **Sensor check** ([Sensor check](#sensor-check)): the flight controller's firmware version, a row for each antenna (RSSI1, RSSI2) and a **baro** row.
+- **Home-centred map** ([Map](#map)): no longer zooms in and out near the edge of the map. **Fixed map view:** home stays in place.
 - **Betaflight or INAV over mLRS MAVLink, and ExpressLRS MAVLink mode:** no mission **EDIT** button and no mission download, as no mission can be sent there (as with PARAMS and TOOLS).
-- **Betaflight and INAV over CRSF:** an MSL altitude from the GPS altitude, and a vertical speed worked out from the altitude when the receiver sends none. On Betaflight 4.5, MSL keeps the sea level reading after arming.
-- **Sensor check:** a row for each antenna (RSSI1, RSSI2) on a diversity receiver.
 
 ## What's new in 1.1.0
 
@@ -96,7 +106,7 @@ Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md)
 - **Status messages** from ArduPilot and PX4 with severity colours and a beep. A repeated message shows once with a count.
 - **Ready to arm** while disarmed, and voice call-outs for flight modes, arming, battery, failsafes and GPS.
 - **Flight summary** on disarm, an optional live **Flight stats** page, and a **flight log** file per flight on the SD card.
-- **PARAMS page:** read and change flight controller settings from the radio, in groups: 77 ArduPlane, 51 ArduCopter or 35 Rover parameters, PX4 (40 copter, 46 plane, both on a VTOL), 72 INAV settings with EZ Tune (INAV 9.1 or later) or 71 Betaflight settings with the tuning sliders (4.5, 2025.12, 2026.6). Or only the rows you choose, from your own list. Every save is read back to check it.
+- **PARAMS page:** read and change flight controller settings from the radio, in groups: 77 ArduPlane, 51 ArduCopter or 35 Rover parameters, PX4 (40 copter, 46 plane, both on a VTOL), 72 INAV settings with EZ Tune (INAV 9.1 or later; 7.0 or later over mLRS) or 71 Betaflight settings with the tuning sliders (4.5, 2025.12, 2026.6). Or only the rows you choose, from your own list. Every save is read back to check it.
 - **TOOLS page:** calibrations, profiles, trims, save and reboot on buttons, for INAV, Betaflight and ArduPilot.
 - **Missions:** the ArduPilot mission downloaded from the aircraft onto the map, a mission editor that makes or changes one and sends it to the aircraft, ArduPilot `.waypoints` files (Ethos) or waypoints learned from telemetry; INAV missions downloaded over the telemetry link.
 
@@ -133,8 +143,8 @@ ArduPilot sends FrSky passthrough telemetry (the same data Yaapu uses) over ever
 "Not tested" means the combination has not been checked on a radio yet, not that it is known not to work.
 
 - **ArduPilot** (Plane, QuadPlane, Copter and Rover, with each one's own mode names): attitude, GPS, home, battery and capacity, flight mode, armed and flying flags, failsafes, waypoint, wind and status messages. Flight time counts only while ArduPilot reports it is flying.
-- **INAV** (tested with 7 and 9): attitude, GPS, altitude, speeds, battery, flight mode and ready to arm. Airspeed only with a pitot, real or virtual. No status messages. Flight time counts from arming.
-- **Betaflight:** attitude, GPS, speed, battery, flight mode, and ready to arm from the CRSF flight mode text. No airspeed and no status messages. Over **mLRS**, Betaflight 2025.12 or later runs its receiver link as MAVLink (`serialrx_provider` MAVLINK) and mLRS turns that into the same telemetry; its modes show Betaflight's names (with Tx Ser Port = cbridge at once; otherwise from Betaflight 2026.6's first "Arming disabled" message). The same goes for ExpressLRS in MAVLink mode, and for INAV over either link (recognised by its OSD message). TOOLS and PARAMS need MSP, which those links don't carry: both pages leave the cycle.
+- **INAV** (tested with 7, 8 and 9): attitude, GPS, altitude, speeds, battery, flight mode and ready to arm. Airspeed only with a pitot, real or virtual. No status messages. Flight time counts from arming.
+- **Betaflight:** attitude, GPS, speed, battery, flight mode, and ready to arm from the CRSF flight mode text. No airspeed and no status messages. Over **mLRS**, Betaflight 2025.12 or later runs its receiver link as MAVLink (`serialrx_provider` MAVLINK) and mLRS turns that into the same telemetry; its modes show Betaflight's names (with Tx Ser Port = cbridge at once; otherwise from Betaflight 2026.6's first "Arming disabled" message). Set Tx Ser Port = cbridge for Betaflight: without it OmniDeck can't always tell that it is Betaflight, which the MSL altitude and the firmware version need. Air Mode shows as ACRO there, as Betaflight's MAVLink doesn't report it (over ExpressLRS / Crossfire it shows AIR). The same telemetry comes from ExpressLRS in MAVLink mode, and from INAV over either link (recognised by its OSD message). TOOLS and PARAMS need MSP, which those links don't carry: both pages leave the cycle.
 - **PX4** over mLRS: mLRS turns PX4's MAVLink into the same passthrough telemetry as ArduPilot's (attitude, GPS, home, battery, armed, status messages), and the flight mode comes from mLRS's mode text, shown with QGroundControl's names. Over ExpressLRS or Crossfire only PX4's own CRSF telemetry arrives: no arming state, no messages, and one name ("Auto") for several modes. Details in [PX4](#px4).
 - **Throttle:** ArduPilot sends its real throttle output. INAV and Betaflight send none, so THR shows your radio's throttle stick (0 to 100 %), which can differ from the motor in INAV's automatic modes.
 
@@ -217,10 +227,11 @@ The PARAMS page talks MSP to INAV and Betaflight, over the same telemetry link:
 
 | Flight controller | Versions | Links |
 |---|---|---|
-| INAV | 9.1.0 or later | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz, S.Port / F.Port. mLRS (Tx Ser Port = cbridge, Rx Ser Link Mode = mspX) needs **mLRS 1.5.01 or later on the Tx** (MSP over the CRSF bridge, [mLRS#560](https://github.com/olliw42/mLRS/pull/560)); on 1.5.00 the Tx turns MSP off on the bridge and the radio gets no telemetry at all. The receiver can stay on 1.5.00 |
+| INAV | 9.1.0 or later | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz, S.Port / F.Port |
+| INAV | 7.0 or later | mLRS (Tx Ser Port = cbridge, Rx Ser Link Mode = mspX). Needs **mLRS 1.5.01 or later on the Tx** (MSP over the CRSF bridge, [mLRS#560](https://github.com/olliw42/mLRS/pull/560)); on 1.5.00 the Tx turns MSP off on the bridge and the radio gets no telemetry at all. The receiver can stay on 1.5.00 |
 | Betaflight | 4.5, 2025.12 and 2026.6 | ExpressLRS (Link Mode Normal), TBS Crossfire at 150 Hz, S.Port / F.Port. 2026.6 checked on a quad over ExpressLRS |
 
-- **INAV 7 and 8** can't carry the setting commands over the radio link, and **INAV 9.0.x** answers them without the values (fixed in 9.1.0): the page says "Parameters need INAV 9.1 or later".
+- **INAV 7, 8 and 9.0** work over mLRS only. Over the other links INAV 7 and 8 can't carry the setting commands, and INAV 9.0.x answers them without the values (fixed in 9.1.0): the page says "Parameters need INAV 9.1 or later on this link".
 - **Betaflight** has no settings by name over MSP, only fixed blocks of bytes whose layout can change between versions. OmniDeck knows the layouts of 4.5, 2025.12 and 2026.6; any other version gets "Parameters need Betaflight 4.5, 2025.12 or 2026.6" with the version it found, and nothing is written. For those, use Betaflight Configurator.
 
 When requests go out and no answer comes back, the PARAMS page says **"The flight controller doesn't answer"**, with a hint for the link in use.
@@ -231,7 +242,7 @@ Download from the [releases page](https://github.com/erwinquilloy/OmniDeck/relea
 
 ### Which zip do I need?
 
-| Your radio | New install, or coming from 1.0.x | Updating from 1.1.0 or later |
+| Your radio | New install | Updating (from 1.0.x: also the voice zip) |
 |---|---|---|
 | Ethos, installing with **Ethos Suite** | `OmniDeck_Ethos_Suite_1.1.1.zip` | `OmniDeck_Ethos_Suite_1.1.1.zip` |
 | Ethos, copying the files yourself | `OmniDeck_Ethos_1.1.1_full.zip` | `OmniDeck_Ethos_1.1.1_update.zip` |
@@ -241,8 +252,8 @@ Flying stock ArduPilot 4.7+ over ExpressLRS / Crossfire (no Stratos)? Also get `
 
 | Zip | What's in it |
 |---|---|
-| `_full.zip` (about 24 MB) | OmniDeck with the Aria and Guy voices. Use it for a new install, or when coming from 1.0.x: the new call-outs need the 1.1.0 voices. |
-| `_update.zip` (under 0.5 MB) | OmniDeck only. Your voices, settings, missions, flight logs and `params.txt` stay as they are. |
+| `_full.zip` (about 25 MB) | OmniDeck with the Aria and Guy voices. For a new install. |
+| `_update.zip` (about 0.5 MB) | **For everyone who already has OmniDeck.** OmniDeck only. Your voices, settings, missions, flight logs and `params.txt` stay as they are. |
 | `OmniDeck_Ethos_Suite_1.1.1.zip` | For **Ethos Suite** (Lua Library › Install from local .zip). Aria and Guy built in. Don't unzip it. |
 | `OmniDeck_Voice_*.zip` | Voice packs on their own: Aria and Guy, or one of the other voices below. |
 | `OmniDeck_ArduPilot_script.zip` | Not for the radio: the [flight controller script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script) and a README. |
@@ -337,7 +348,7 @@ If `scripts/omnideck/missions/` isn't there afterwards, make it for your ArduPil
 
 ### Updating
 
-Updating from 1.1.0 or later: the `_update` zip (or the newer Suite zip). From 1.0.x: the `_full` zip, as the call-outs added in 1.1.0 need its voices. The radios keep a compiled copy (`.luac`) of each Lua file. On Ethos, **delete those after every update**, or the radio can go on running the old code, or a mix of old and new. On EdgeTX, OmniDeck 1.1.1 and later deletes them itself.
+Use the `_update` zip, not the `_full` zip (Ethos Suite: the newer Suite zip). Coming from 1.0.x, also extract the voice zip for your radio (`OmniDeck_Voice_Ethos.zip` or `OmniDeck_Voice_EdgeTX.zip`), as the call-outs added in 1.1.0 need its voices. The radios keep a compiled copy (`.luac`) of each Lua file. On Ethos, **delete those after every update**, or the radio can go on running the old code, or a mix of old and new. On EdgeTX, OmniDeck 1.1.1 and later deletes them itself.
 
 **Ethos, by hand**
 
@@ -352,7 +363,7 @@ Updating from 1.1.0 or later: the `_update` zip (or the newer Suite zip). From 1
 
 1. Connect the radio by USB and pick **USB Storage (SD)**, or use a card reader.
 2. Copy the `WIDGETS` and `SCRIPTS` folders from the zip to the **root** of the card, replacing the files already there.
-3. Eject the card and restart the radio. That's all: at the first start of a new version OmniDeck deletes the radio's old compiled copies (`.luac`) itself, and EdgeTX compiles the new files (EdgeTX 2.9 or later). This works when updating from 1.1.0 or older too. If OmniDeck shows **OmniDeck updated: restart the radio**, restart it once more.
+3. Eject the card and restart the radio. That's all: at the first start of a new version OmniDeck deletes the radio's old compiled copies (`.luac`) itself, and EdgeTX compiles the new files (EdgeTX 2.9 or later). This works when updating from 1.1.0 or older too. If OmniDeck shows **OmniDeck updated: restart the radio**, or reacts slowly to taps after the update, restart it once more.
 4. Check the version in **SYS › Tools › OmniDeck Setup**. Only if it still shows the old version: delete every `.luac` file in `WIDGETS/OmniDeck/`, and `OmniDeck Setup.luac` and `OmniDeck Check.luac` in `SCRIPTS/TOOLS/`, once, then restart.
 
 **What stays:** your settings (Ethos: in the model; EdgeTX: `WIDGETS/OmniDeck/<model name>.cfg`), the voice packs in `audio/`, missions, flight logs, your logos and your `params.txt` (the packages carry only `params_starter.txt`, since 1.1.0: don't copy an older zip over it).
@@ -380,7 +391,7 @@ What reaches the radio decides what OmniDeck can show. Six ways in:
 | ArduPilot | S.Port | `SERIALn_PROTOCOL 10` | Passthrough | MAVlite |
 | ArduPilot | F.Port (R9, Archer 2.4) | `SERIALn_PROTOCOL 23` | Passthrough | MAVlite |
 | ArduPilot | mLRS | Tx module sends CRSF passthrough to the radio; **Tx Ser Port = cbridge** for parameters and missions. | Passthrough | MAVLink (cbridge) |
-| INAV, Betaflight | CRSF (ELRS, Crossfire) | Normal CRSF telemetry. | CRSF sensors | MSP (INAV 9.1+, Betaflight 4.5 / 2025.12 / 2026.6) |
+| INAV, Betaflight | CRSF (ELRS, Crossfire) | Normal CRSF telemetry. | CRSF sensors | MSP (INAV 9.1+; 7.0+ over mLRS mspX; Betaflight 4.5 / 2025.12 / 2026.6) |
 | INAV | S.Port, F.Port | Serial RX, provider `FPORT` (F.Port), half-duplex ON, signal on the UART's TX pad. Turn on **Use Pitch & Roll sensors in telemetry** for the horizon. | S.Port sensors | MSP |
 | INAV, Betaflight | mLRS or ELRS MAVLink mode | Receiver link as MAVLink (INAV: `MAVLINK` telemetry; Betaflight 2025.12+: `serialrx_provider` MAVLINK). | Passthrough (from MAVLink) | None: no MSP on these links |
 | PX4 | mLRS | [Setup with mLRS](#setup-with-mlrs). | Passthrough + mode text | MAVLink (cbridge): PARAMS only |
@@ -408,6 +419,7 @@ What reaches the radio decides what OmniDeck can show. Six ways in:
 | PX4: PARAMS (Tx Ser Port = cbridge) | 1.4.04 or later | one the Tx binds to |
 | PX4: flight mode names in the top bar | 1.5.01 or later ([PX4 flight modes](#flight-modes)) | one the Tx binds to |
 | INAV over MSP: Rx Ser Link Mode = **mspX**, Tx Ser Port = **cbridge** | **1.5.01 or later** | 1.5.00 is fine |
+| Betaflight over MAVLink: a vertical speed that follows a climb in about 1 s (discover the sensors again) | 1.5 or later | one the Tx binds to |
 
 - **mLRS 1.5.01** is a pre-release on the [mLRS releases page](https://github.com/olliw42/mLRS/releases) (2026-11-29 or later). It has MSP over the CRSF bridge ([mLRS#560](https://github.com/olliw42/mLRS/pull/560)); 1.5.00, also as re-released, doesn't. Only the Tx module needs it: a 1.5.01 Tx binds a 1.5.00 receiver.
 - **The symptom on 1.5.00:** INAV with Tx Ser Port = cbridge gives **no telemetry at all** on the radio, because the 1.5.00 Tx turns MSP off on the bridge. Update the Tx to 1.5.01; until then a Tx Ser Port other than cbridge brings the telemetry back, without PARAMS.
@@ -527,7 +539,7 @@ Setting **Main page layout**, saved per model: **OG** (the default), **Neo**, **
 - **OG** (the default): the main page of 1.0.x, unchanged. The callouts below are on OG.
 - **Neo** (new in 1.1.0): the HUD a little narrower and shorter, with HOME (and TOT) and FLIGHT TIME in a row under it; a smaller top-right panel and six taller data blocks with bigger figures, for reading outdoors.
 - **Blitz** (new in 1.1.0): no top-right panel. Four columns: **LINK** (LQ and RSSI as bars), the HUD with **AS** and **GS** as bars under it, **FLIGHT** (flight time, ALT with VS, HOME with TOT, efficiency) and **battery** (average cell or pack voltage, capacity LEFT and CURR as bars, mAh used and the pack voltage). A red line on a bar marks the flight's highest current and speeds, and its lowest cell voltage.
-- **LRS** (new in 1.1.0), a big horizon with numbers around it, for reading at a glance. The layout is [MomoBrut](https://github.com/MomoBrut)'s: his design, and his many ideas and rounds of testing shaped it. On the HUD, the OG speed ladder and the altitude tape (**AGL**, the height above home), with the speed and the altitude in their pointers. Under the speed pointer **GS** (ground speed, when the pointer shows airspeed) and **WS** (wind speed with an arrow for the direction, ArduPilot only); WS always sits at the bottom, level with **V**, so it stays put whether or not the GS box shows. Under the altitude pointer **M** (MSL, the GPS altitude); **V** (vertical speed) at the bottom; the top-right panel beside it. Under the HUD three columns: **RSSI**, **LQ** and **PWR** (the power the transmitter sends at); **HOME**, **DIST** (flown this flight) and **REM**; **CURR**, **EFF** and **TIME** (flight time). The position panel (right, under the minimap) starts with a white **house** icon and a blue **home arrow** that points to home against the aircraft's nose (straight up: home is ahead), with **LAT** and **LON** between them and the numbers. The house marks the arrow as the way home; it is drawn as soon as there is room for it (it is left out on a very small screen), the arrow only once there is a home position and a heading. The last panel starts with the **GPS position** (LAT and LON), then two bars: the battery (pack voltage with the average cell under it, or the other way round with **Battery block shows** = Average cell) and the capacity (the mAh left with the percent under it, or with **Capacity shows (LRS)** = % the percent with the mAh under it; without a capacity, the mAh used). Units sit under the labels. There is no throttle or RPM block on LRS. Times past 99 minutes show as `123:45`, a size smaller. The figures are the same size on Ethos and EdgeTX for the same screen size. On EdgeTX the panels are a pre-drawn picture for 480 x 272, 480 x 320 (TX15) and 800 x 480; other sizes draw them live.
+- **LRS** (new in 1.1.0), a big horizon with numbers around it, for reading at a glance. The layout is [MomoBrut](https://github.com/MomoBrut)'s: his design, and his many ideas and rounds of testing shaped it. On the HUD, the OG speed ladder and the altitude tape (**AGL**, the height above home), with the speed and the altitude in their pointers. Under the speed pointer **GS** (ground speed, when the pointer shows airspeed) and **WS** (wind speed with an arrow for the direction, ArduPilot only); WS always sits at the bottom, level with **V**, so it stays put whether or not the GS box shows. Under the altitude pointer **M** (MSL, the altitude above sea level; [on INAV and Betaflight](#altitude-on-inav-and-betaflight)); **V** (vertical speed) at the bottom; the top-right panel beside it. Under the HUD three columns: **RSSI**, **LQ** and **PWR** (the power the transmitter sends at); **HOME**, **DIST** (flown this flight) and **REM**; **CURR**, **EFF** and **TIME** (flight time). The position panel (right, under the minimap) starts with a white **house** icon and a blue **home arrow** that points to home against the aircraft's nose (straight up: home is ahead), with **LAT** and **LON** between them and the numbers. The house marks the arrow as the way home; it is drawn as soon as there is room for it (it is left out on a very small screen), the arrow only once there is a home position and a heading. The last panel starts with the **GPS position** (LAT and LON), then two bars: the battery (pack voltage with the average cell under it, or the other way round with **Battery block shows** = Average cell) and the capacity (the mAh left with the percent under it, or with **Capacity shows (LRS)** = % the percent with the mAh under it; without a capacity, the mAh used). Units sit under the labels. There is no throttle or RPM block on LRS. Times past 99 minutes show as `123:45`, a size smaller. The figures are the same size on Ethos and EdgeTX for the same screen size. On EdgeTX the panels are a pre-drawn picture for 480 x 272, 480 x 320 (TX15) and 800 x 480; other sizes draw them live.
 - **REM** on LRS is the flight time left before you must turn home to land with the reserve still in the pack (**REM reserve (LRS)**, 20 % of the pack by default). OmniDeck takes the mAh used per second since arming and, with a GPS home, takes off the time to fly home at this flight's average ground speed. It reads `--:--` until it has an estimate: armed, 30 s of flight time, a battery capacity (ArduPilot's `BATT_CAPACITY`, or **Battery capacity** in the settings for INAV and Betaflight) and the mAh used. Amber under 2 minutes, red at 0. INAV and Betaflight over S.Port / F.Port read `--:--` (their fuel reading there may be a percent, not mAh). It is an estimate: it assumes the rest of the flight burns as the flight so far did.
 
 | | | |
@@ -621,13 +633,29 @@ Setting **Main page top-right panel** (Ethos) or **Top-right panel** (EdgeTX Set
 | ![Not ready to arm](docs/screens/main_disarmed.png) | ![Ready to arm](docs/screens/main_ready.png) |
 | NOT READY TO ARM, with the PreArm reason in the bottom bar. | READY TO ARM. The dimmed 00:20 is the last flight's time. |
 
-INAV and Betaflight report ready-to-arm themselves. ArduPilot sends no such flag, so OmniDeck works it out: NOT READY holds for 40 s after a PreArm or critical message, and while a fitted GPS has no 3D fix, the EKF reports a problem or a failsafe is active. READY needs 40 s disarmed with none of these. Until then it shows CHECKING ARMING. The flight controller still has the last word.
+The box, and the "ready to arm" voice, show only where the flight controller tells it: INAV over every link except MAVLink, and Betaflight 2025.12 or later over ExpressLRS / Crossfire. They stay off for INAV, Betaflight and PX4 over MAVLink, and for Betaflight 4.5 and older, whose text can say ready while arming is blocked. "Arming disabled" messages still show on the message line.
+
+ArduPilot sends no such flag either, so OmniDeck works it out: NOT READY holds for 40 s after a PreArm or critical message, and while a fitted GPS has no 3D fix, the EKF reports a problem or a failsafe is active. READY needs 40 s disarmed with none of these. Until then it shows CHECKING ARMING. The flight controller still has the last word.
 
 ### INAV and Betaflight
 
 ![INAV in ANGLE mode](docs/screens/main_inav.png)
 
 INAV in ANGL mode with no pitot: the speed box is green because the tape shows ground speed, and the AS / GS block shows GS alone. THR is the radio's throttle stick.
+
+#### Altitude on INAV and Betaflight
+
+The altitude tape and **ALT** show the height above the arming point (Betaflight) or home (INAV). **M** on the LRS layout is the altitude above sea level, once there is a 3D fix:
+
+| | Disarmed | Armed |
+|---|---|---|
+| **Betaflight**, ExpressLRS / Crossfire | ALT 0, M = the GPS altitude | M = the ground's altitude + ALT |
+| **Betaflight**, mLRS MAVLink / mavlinkX (Tx Ser Port = cbridge) | the same | the same |
+| **INAV**, ExpressLRS / Crossfire / mLRS mspX (Tx Ser Port = cbridge) | M = INAV's GPS altitude, asked once it has a 3D fix | M = the ground's altitude + the height |
+
+- The ground's altitude is the last GPS altitude before arming, so M doesn't jump at the arm, and in flight it doesn't follow the GPS altitude's own wander. A GPS altitude can be 5 to 10 m off.
+- **Betaflight over mLRS:** M moves in 1 m steps when the radio has the **GPS alt** sensor (EdgeTX: **GAlt**). Without it, in 10 m steps from 100 m above sea level: discover the sensors again with a GPS fix.
+- For the first second after arming Betaflight over mLRS, ALT stays at 0 on purpose.
 
 ## Changing pages
 
@@ -647,7 +675,7 @@ A **Page switch** turns the pages with a switch on the radio, also when OmniDeck
 | Flight stats | Setting **Flight stats page**, Off by default. On: always in the cycle, live during the flight. |
 | Sensor check | Setting **Sensor check page**, Off by default. Turn it on when you report a problem. |
 | TOOLS | Setting **Tools page**, Off by default. ArduPilot, INAV and Betaflight; right before PARAMS. See [TOOLS page](#tools-page). With a PX4 the page says "No tools for PX4" (calibrate in QGroundControl). |
-| PARAMS | Setting **Params page**, Off by default. ArduPilot, PX4 (over mLRS cbridge), INAV 9.1+ and Betaflight 4.5 / 2025.12 / 2026.6. ENTER and the wheel work inside the page; RTN leaves it (see [keys](#keys-and-touch)). A PX4 over ELRS or Crossfire gets a page saying it needs mLRS cbridge. |
+| PARAMS | Setting **Params page**, Off by default. ArduPilot, PX4 (over mLRS cbridge), INAV 9.1+ (7.0+ over mLRS mspX) and Betaflight 4.5 / 2025.12 / 2026.6. ENTER and the wheel work inside the page; RTN leaves it (see [keys](#keys-and-touch)). A PX4 over ELRS or Crossfire gets a page saying it needs mLRS cbridge. |
 
 **INAV or Betaflight over MAVLink** (mLRS, or ExpressLRS in MAVLink mode): TOOLS and PARAMS leave the cycle, because both need MSP and these links carry only MAVLink. Messages stay (Auto). Until the first message or heartbeat shows which flight controller it is, it looks like ArduPilot for a moment.
 
@@ -695,9 +723,11 @@ Flight time, distance flown, furthest from home, maximum altitude, ground speed 
 
 ![Sensor check](docs/screens/sensor_check.png)
 
-Each value, the radio sensor it comes from, and its reading. "not found" in red means the radio has no such sensor (here INAV with no pitot, so no airspeed, and a receiver with one antenna, so no RSSI2). The header shows the version, the link, whether passthrough is arriving, the flight controller type and the Lua time per update. Turn it on with **Sensor check page** and send a photo of it with any report. On a diversity receiver each antenna has a row (**rssi1**, **rssi2**), and over CRSF the main page shows the stronger of the two.
+Each value, the radio sensor it comes from, and its reading. "not found" in red means the radio has no such sensor (here INAV with no pitot, so no airspeed, and a receiver with one antenna, so no RSSI2). The header shows the version, the link, whether passthrough is arriving, the flight controller with its firmware version (**fc INAV 9.1.0**) and the Lua time per update. Turn it on with **Sensor check page** and send a photo of it with any report. On a diversity receiver each antenna has a row (**rssi1**, **rssi2**), and over CRSF the main page shows the stronger of the two. The **baro** row is the radio's Altitude sensor (EdgeTX: Alt).
 
-When the rows don't all fit (smaller screens such as the TX16S MK2, or the extra S.Port and EdgeTX link lines in the header), the list scrolls under the header: turn the wheel, or drag up and down. A scrollbar at the right edge shows there is more. A tap still turns the page.
+**The firmware version** shows for INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX, for ArduPilot over ExpressLRS, Crossfire and mLRS, and for Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge. Without an answer only the name shows.
+
+When the rows don't all fit (smaller screens such as the TX16S MK2, or the extra S.Port and EdgeTX link lines in the header), the list scrolls under the header (a header line too wide for the screen goes on in the next row): turn the wheel, or drag up and down. A scrollbar at the right edge shows there is more. A tap still turns the page.
 
 With ArduPilot and the PARAMS page or mission download On, the header also has a **Params:** line (messages sent, received and bad) and, once a mission is downloaded, **mission: N items**. Over mLRS (cbridge) two more lines: **mLRS bridge in** (bytes and frames a second, and frames EdgeTX had to drop) and **Param answers** (how many, average / longest / last answer time, asked again, n/a), with **lost %**, the share of the aircraft's MAVLink stream that never reached the radio. If "lost" stays above a few percent, lower the aircraft's stream rates. Include these lines in a report about the PARAMS page or the mission editor.
 
@@ -720,7 +750,7 @@ One tap does what a stick command or a ground station button does, at the field 
 - **ArduPilot links:** stock ArduPilot over S.Port / F.Port: Baro and Reboot. Stock ArduPilot 4.7+ over ExpressLRS / Crossfire with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script): Baro, Compass and Reboot (Level, Accel and Gyro say "not in this firmware"). [ArduPlane Stratos](https://github.com/erwinquilloy/ardupilot) v2.3.1 or later: all of them, over S.Port / F.Port and ExpressLRS / Crossfire. mLRS with Tx Ser Port = cbridge: all of them on any ArduPilot.
 - **INAV and Betaflight links:** the same as their PARAMS page, [listed here](#parameters-and-missions-what-you-need) (MSP). Not over MAVLink.
 - **A tap anywhere but a button** turns to the next page, as on the other pages. With nothing picked, ENTER goes on to PARAMS and RTN back to the page before.
-- **Locked while armed.** Reboot and Compass ask for a second tap. Once a reboot has gone out, the page closes to the main page while the flight controller restarts; a refused one stays, with the reason.
+- **Locked while armed.** Reboot and Compass ask for a second tap. Once the flight controller restarts, the page closes to the main page (ArduPilot: about 1 s after the restart); a refused reboot stays, with the reason, and "no answer" means the flight controller didn't react.
 
 **Calibration progress.** INAV and Betaflight don't say themselves when a calibration is done, so the page follows it:
 
@@ -737,7 +767,7 @@ TOOLS page credit: [Marcin J (jaroszmm)](https://github.com/jaroszmm).
 
 ![PARAMS page on opening: nothing picked, NEXT > in the lower right](docs/screens/params.png)
 
-Read and change flight controller settings from the radio at the field, without a laptop: ArduPilot (ArduPlane, ArduCopter and Rover, each with its own list), [PX4](#px4-parameters) over mLRS, [INAV](#inav-settings) 9.1 or later and [Betaflight](#betaflight-settings) 4.5, 2025.12 or 2026.6. Turn it on with **Params page**: **Auto** shows the built-in list for the flight controller and vehicle, **User** [your own list](#your-own-list-paramstxt-params-page--user) (Off by default); the page then joins the page cycle whenever the flight controller is one of them. It works on every colour radio: Ethos X20 family, X18, and EdgeTX. Check [what you need](#parameters-and-missions-what-you-need) first: over S.Port and F.Port any ArduPilot answers; over ELRS and Crossfire it needs ArduPlane Stratos v2.2.1 or later, or stock ArduPilot 4.7+ with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script); over mLRS, the cbridge setting (and only that for PX4). On black-and-white radios use the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor).
+Read and change flight controller settings from the radio at the field, without a laptop: ArduPilot (ArduPlane, ArduCopter and Rover, each with its own list), [PX4](#px4-parameters) over mLRS, [INAV](#inav-settings) 9.1 or later (7.0 or later over mLRS) and [Betaflight](#betaflight-settings) 4.5, 2025.12 or 2026.6. Turn it on with **Params page**: **Auto** shows the built-in list for the flight controller and vehicle, **User** [your own list](#your-own-list-paramstxt-params-page--user) (Off by default); the page then joins the page cycle whenever the flight controller is one of them. It works on every colour radio: Ethos X20 family, X18, and EdgeTX. Check [what you need](#parameters-and-missions-what-you-need) first: over S.Port and F.Port any ArduPilot answers; over ELRS and Crossfire it needs ArduPlane Stratos v2.2.1 or later, or stock ArduPilot 4.7+ with the [OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script); over mLRS, the cbridge setting (and only that for PX4). On black-and-white radios use the [OmniDeck Param Editor](https://github.com/erwinquilloy/param-editor).
 
 ### Groups
 
@@ -917,7 +947,7 @@ WP_SPD | Mission speed
 | ![INAV EZ TUNE group](docs/screens/params_inav_ez.png) | |
 | EZ TUNE on a VTOL in multirotor mode (profile 2). | |
 
-With INAV 9.1 or later the page reads and changes INAV settings by their CLI names, shown in plain units (degrees, m, m/s) where INAV stores decidegrees, cm and cm/s. Ranges and choice names (for example RTH alt mode AT_LEAST / MAX) come from the flight controller; a setting it doesn't have shows n/a.
+With INAV 9.1 or later (7.0 or later over mLRS mspX) the page reads and changes INAV settings by their CLI names, shown in plain units (degrees, m, m/s) where INAV stores decidegrees, cm and cm/s. Ranges and choice names (for example RTH alt mode AT_LEAST / MAX) come from the flight controller; a setting it doesn't have shows n/a.
 
 | Group | Settings |
 |---|---|
@@ -1061,7 +1091,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | **Voice and alarms** | | |
 | Voice | Off · voice packs on the card | Picking one plays a test clip. |
 | Message beep | Every message · Warnings and errors · Off | Works with the voice off. |
-| Battery mAh (INAV/BF only) | 0 to 50,000 (EdgeTX 30,000) | ArduPilot sends its own capacity. |
+| Battery mAh (INAV/BF only) | 0 to 50,000 (EdgeTX 30,000), in steps of 50 | ArduPilot sends its own capacity. |
 | Battery cells | 0 = auto, up to 14 | Set it for Li-ion or a part-charged pack. |
 | Low / Critical voltage alarm | Volts per cell, 0 = off | "Low voltage" every 30 s, "Critical voltage" every 15 s, after 5 s below. |
 | Low altitude alarm | 0 = off, up to 3,000 | "Terrain, pull up" when armed and below it, after having been above it once. |
@@ -1201,6 +1231,8 @@ Over mLRS, Send uses ArduPilot's standard mission upload, the same as Mission Pl
 ## Voice and alarms
 
 - **Call-outs:** flight modes (ArduPilot, PX4, INAV and Betaflight names), arm and disarm, battery percent (50, 40, 30, 25, 20, 15, 10 and 5 % while armed), failsafes, GPS fix changes, telemetry lost and recovered, ready and not ready to arm, and status messages worth hearing, such as "Takeoff complete".
+- **Waypoints on ArduPilot** (since 1.1.1): "Reached waypoint", "Passed waypoint" and "Reached command" with the number, on every lap.
+- **"GPS home acquired"** (since 1.1.1), only while disarmed: when ArduPilot has taken its position from the GPS (its message "EKF3 IMU0 origin set", about 10 s after a good 3D fix), or when INAV has set its home. It doesn't mean ready to arm. INAV: over S.Port, F.Port, ExpressLRS and Crossfire (on the last two not with `nav_extra_arming_safety` = ON), not over mLRS.
 - **ArduPilot warnings** (since 1.1.0): VTOL thrust loss, crash detected, critical battery, vibration compensation on, landing complete, fence breached and fence breach cleared, and ArduPlane Stratos's VTOL motor check ("VTOL motor failed. Back to fixed wing").
 - **PX4:** its modes ("Position flight mode") and the PX4 messages listed under [PX4](#flight-modes), in every voice pack.
 - **Voice packs:** Aria and Guy, plus Ava (US), Liam (Canada), Ryan (UK) and an Italian voice, each a separate download ([Install](#install)) into `scripts/omnideck/audio/` on Ethos and `WIDGETS/OmniDeck/audio/` on EdgeTX. The 1.1.0 call-outs need the packs from 1.1.0; an older pack stays silent for them. A copy of Yaapu's English sound folder also works, because the file names match.
@@ -1235,9 +1267,10 @@ Post it on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp) with t
 - **No flight summary:** the aircraft has to be armed for at least 10 s.
 - **Tiles not listed:** check the folder path and capitals, then restart the radio.
 - **Display steps every few seconds on TBS Crossfire with ArduPilot:** Crossfire is in its 50 Hz mode; see [ArduPilot over TBS Crossfire at 50 Hz](#ardupilot-over-tbs-crossfire-at-50-hz). Force 150 Hz on the transmitter for a smooth horizon.
+- **M (MSL) doesn't show on INAV or Betaflight:** it needs a 3D fix, and over mLRS Tx Ser Port = cbridge.
 - **EdgeTX "CPU limit" or widget missing:** run OmniDeck Check; update to EdgeTX 2.11 or later.
 - **PARAMS page says "The flight controller doesn't answer":** check [what you need](#parameters-and-missions-what-you-need). Over ELRS or Crossfire it needs ArduPlane Stratos v2.2.1 or later; over mLRS, Tx Ser Port = cbridge; ELRS in MAVLink mode and Crossfire at 50 Hz can't carry it. Over S.Port / F.Port check the passthrough setting on the receiver's port.
-- **PARAMS page says "Parameters need INAV 9.1 or later" or "Parameters need Betaflight 4.5, 2025.12 or 2026.6":** the flight controller's version is one the page can't work with (it names the version it found). Update it, or use INAV or Betaflight Configurator.
+- **PARAMS page says "Parameters need INAV 9.1 or later on this link" or "Parameters need Betaflight 4.5, 2025.12 or 2026.6":** the flight controller's version is one the page can't work with over this link (it names the version when it knows it). Update it, or use INAV or Betaflight Configurator. INAV 7, 8 and 9.0 work over mLRS with mspX.
 - **Rows stay "..." or turn "n/a" over a weak link:** ENTER on an n/a row asks again. "n/a" on a strong link means the flight controller has no such parameter.
 - **No mission on the map with ArduPilot mission download On:** the same requirements as the PARAMS page, but the download needs Stratos v2.2.1 or later on every link except mLRS.
 

@@ -27,11 +27,21 @@ Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 ### No "CPU limit" on EdgeTX
 
+- **While the aircraft connects over mLRS** (Tx Ser Port = cbridge) OmniDeck no longer stops with "CPU limit": the mLRS data takes much less Lua work. Reported by [MomoBrut](https://github.com/MomoBrut).
 - The update after a pause (start-up, coming back from a menu or another screen), the one that finds another model and the one that loads the PARAMS or mission code no longer stop OmniDeck with "CPU limit": they skip their drawing for a tenth of a second, and after a pause the telemetry that queued meanwhile is read after drawing.
 
 ### Updating on EdgeTX
 
 - OmniDeck deletes the radio's old compiled files (`.luac`) itself at the first start of a new version (EdgeTX 2.9 or later), and the zips date every file at the build, so the radio always compiles the new code. No need to delete them by hand any more: see [Updating](README.md#updating).
+
+### Telemetry link = Auto on EdgeTX
+
+- PARAMS and TOOLS no longer stop now and then with "The flight controller doesn't answer" (seen with INAV 8 over mLRS). EdgeTX has one telemetry queue for all links, and Auto read it as CRSF and as S.Port in turn, which broke frames; FrSky links had the same fault the other way round. Auto now goes by the RF module that is switched on in the model.
+
+### PARAMS and TOOLS (Ethos and EdgeTX)
+
+- **INAV 7, 8 and 9.0 over mLRS** (Rx Ser Link Mode = mspX, Tx Ser Port = cbridge, mLRS 1.5.01 or later on the Tx module). Over ExpressLRS, Crossfire, S.Port and F.Port they still need INAV 9.1 or later, and both pages now say so; with INAV 7 or 8 they opened, but no values loaded.
+- **Reboot on ArduPilot:** the page goes to the main page about 1 s after the flight controller has restarted. Over ExpressLRS / Crossfire it stayed at "Reboot: sending..." for good. If the flight controller doesn't react, the page says "no answer".
 
 ### Map (Ethos and EdgeTX)
 
@@ -43,14 +53,33 @@ Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 - **Betaflight or INAV over mLRS MAVLink, and ExpressLRS MAVLink mode:** no **EDIT** button (EdgeTX, Ethos X20 family) and no mission download, as no mission can be sent there (as with PARAMS and TOOLS). An open editor closes once such a flight controller is recognised. Reported by [MomoBrut](https://github.com/MomoBrut).
 
-### Betaflight and INAV over CRSF
+### Altitude (MSL) and vertical speed on INAV and Betaflight
 
-- **MSL** from the GPS altitude, and a **vertical speed** worked out from the altitude when the receiver sends none (Betaflight sends no vario the radio can read).
-- **Betaflight 4.5** sends the GPS altitude as sea level while disarmed and as the height above the arming point once armed. MSL now keeps the sea level reading after arming (the last disarmed reading plus the height), and the height shows 0 while disarmed. Reported by [MomoBrut](https://github.com/MomoBrut).
+- **INAV over ExpressLRS, Crossfire and mLRS mspX** (Tx Ser Port = cbridge): **M** on the LRS layout is the real altitude above sea level. INAV 7, 8 and 9 send only the height above the start there, so OmniDeck asks INAV for its GPS altitude on the ground, after the 3D fix, and adds the height in flight.
+- **Betaflight over ExpressLRS / Crossfire:** MSL from the GPS altitude. Disarmed, the height is 0 and MSL is the GPS altitude; armed, MSL is the ground's altitude plus the height. This also holds on Betaflight 4.5, whose GPS altitude turns into the height above the arming point once armed.
+- **Betaflight over mLRS MAVLink / mavlinkX** (Tx Ser Port = cbridge): height and MSL now work as over ExpressLRS. MSL moves in 1 m steps with the radio's GPS alt sensor (EdgeTX: GAlt); before, it moved in 10 m steps from 100 m above sea level, and so seemed to stand still.
+- **Vertical speed:** worked out from the altitude when the receiver sends none (ExpressLRS, Crossfire). Betaflight over mLRS always sends 0, so it is worked out there too; with mLRS 1.5 or later it follows a climb in about 1 s.
+
+MSL and vertical speed on Betaflight reported and tested by [MomoBrut](https://github.com/MomoBrut).
+
+### Arming box and "ready to arm" voice
+
+- Shown only where the flight controller tells it. Hidden for INAV, Betaflight and PX4 over MAVLink, where CHECKING ARMING stayed for ever or a PX4 got a READY TO ARM that meant nothing, and for Betaflight 4.5 and older over ExpressLRS / Crossfire, which could read READY TO ARM while arming was blocked. "Arming disabled" messages still show.
+
+### Voice
+
+- **Waypoint numbers on ArduPilot:** "Reached waypoint", "Passed waypoint" and "Reached command" now say the number too, in the radio's own voice, on every lap.
+- **"GPS home acquired"**, only while disarmed: when ArduPilot has taken its position from the GPS (its message "EKF3 IMU0 origin set", about 10 s after a good 3D fix), or when INAV has set its home. It doesn't mean ready to arm. INAV: over S.Port, F.Port, ExpressLRS and Crossfire (on the last two not with `nav_extra_arming_safety` = ON), not over mLRS, which doesn't pass it on.
 
 ### Sensor check
 
+- **The flight controller's firmware version** next to its name ("fc INAV 8.0.1"): INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ExpressLRS, Crossfire and mLRS; Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge.
 - A row for each antenna (**rssi1**, **rssi2**) on a diversity receiver; over CRSF the main page shows the stronger of the two. Reported by [MomoBrut](https://github.com/MomoBrut).
+- A **baro** row (the radio's Altitude sensor), the mission on its own line, and header lines too wide for the screen go on in the next row.
+
+### Settings
+
+- **Battery mAh (INAV/BF only)** changes in steps of 50 mAh (it was 100 on EdgeTX).
 
 ## OmniDeck 1.1.0
 
