@@ -1046,7 +1046,7 @@ On Ethos: long-press the widget › **Configure widget**. On EdgeTX: **SYS › T
 | | | |
 |---|---|---|
 | ![OmniDeck Setup, first rows](docs/screens/edgetx_setup_1.png) | ![OmniDeck Setup, missions, pages and the parameter settings](docs/screens/edgetx_setup_2.png) | ![OmniDeck Setup, last rows](docs/screens/edgetx_setup_3.png) |
-| Link, units, main page and map. | Missions, pages (with the page switch) and the parameter settings: here Params page = User, edit in flight = Gains and trim. | Parameters, voice, battery and alarms. |
+| Link, units, main page and map. | Missions, pages (with the page switch) and the parameter settings: here Params page = User, edit in flight = Gains and trim. | Message beep, battery, throttle block, LRS and alarms. |
 
 The list is grouped the same way on both systems: link, units, main page, map, missions, pages, parameters, then voice and alarms. Settings new in 1.0.0 start Off, apart from the page switch action on Ethos (Up previous, down next).
 
