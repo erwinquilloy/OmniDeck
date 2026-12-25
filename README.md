@@ -1054,7 +1054,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 |---|---|---|
 | OmniDeck version | | Ethos: the first line of the settings. EdgeTX: in the OmniDeck Setup title. |
 | **Link** | | |
-| Telemetry link | Auto · CRSF / ELRS / mLRS · S.Port / F.Port / FBUS | Auto picks the link whose sensors are receiving. |
+| Telemetry link | Auto · CRSF / ELRS / mLRS · S.Port / F.Port / FBUS | Auto picks the link whose sensors are receiving. On EdgeTX (since 1.1.1) it goes by the RF module that is switched on in the model, so PARAMS and TOOLS no longer stop now and then with "The flight controller doesn't answer". |
 | **Units** | | |
 | Speed units | km/h · m/s · knots · mph | |
 | Altitude units | metres · feet | |

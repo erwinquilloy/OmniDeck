@@ -32,7 +32,7 @@ Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 ### Updating on EdgeTX
 
-- OmniDeck deletes the radio's old compiled files (`.luac`) itself at the first start of a new version (EdgeTX 2.9 or later), and the zips date every file at the build, so the radio always compiles the new code. No need to delete them by hand any more: see [Updating](README.md#updating).
+- OmniDeck deletes the radio's old compiled files (`.luac`) itself at the first start of a new version (EdgeTX 2.9 or later), and the zips date every file at the build, so the radio always compiles the new code. No need to delete them by hand any more. If OmniDeck reacts slowly to taps after the update, restart the radio once more: see [Updating](README.md#updating).
 
 ### Telemetry link = Auto on EdgeTX
 
