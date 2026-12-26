@@ -43,7 +43,7 @@ end
 
 local function sample(s, now, distBrg)
   smoothEff(s, now)
-  cur.maxAlt = higher(cur.maxAlt, s.alt)
+  if not s.altSea then cur.maxAlt = higher(cur.maxAlt, s.alt) end   -- (MS.land in telem.lua)
   cur.maxGspd = higher(cur.maxGspd, s.gspd)
   cur.maxAspd = higher(cur.maxAspd, s.aspd)
   cur.maxHome = higher(cur.maxHome, s.homeDist)

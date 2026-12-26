@@ -10,7 +10,104 @@ sim: T (telem.lua's table), st (the aircraft), native, dt, now(), step(dt), clea
 value): the radio's GPS altitude ('gps') or height ('alt') sensor, None = there is none"""
 import math
 
+def at_arm(sim, part=None, gap=0.6):
+    """no false sink or climb when Betaflight's altitude switches between sea level and height: at the first fix, the arm and
+    the disarm (up to 4.5 over CRSF, up to 2025.12 over mLRS; found 2026-12-26 on a 27 m field, -17 for 2 s). bf26 ... bf29:
+    the switch 0.6 s (gap) before / after the armed state x fields up to 27 m / above; bf30 ... bf33: 2.5 s, as with slow
+    telemetry or a lost packet; None (the regular run): one flight"""
+    import sys
+    no, T, st, dt = sys.modules['__main__'].NO_VSPD, sim.T, sim.st, sim.dt; pos, was, bad = (st['lat'], st['lon']), no[0], []
+    keep = dict(st)
+    def fly(ground, first, sensor):
+        T.resetModel(); sim.clear(); T.MS.k = None; f = type('F', (), dict(h=0.0, on=False, fix=False))(); st['armed'] = False; seen = []
+        def run(what, secs, climb=0.0):
+            v = []
+            for i in range(round(secs / dt)):
+                f.h += climb * dt; own = f.h if f.on else ground + f.h if f.fix else 0
+                st['sats'], st['fix'] = (14, 3) if f.fix else (0, 1); st['lat'], st['lon'] = pos if f.fix else (0.0, 0.0)
+                if sim.native:
+                    sim.sensor('gps', int(max(own, 0) + 1e-6)); st['fm'] = 'STAB' if st['armed'] else 'WAIT*'; no[0], st['vs'], st['nobaro'], st['alt'] = False, 0, False, 0
+                else:
+                    st['alt'], st['altmsl'], st['vs'], T.s.mavFc = own, ground + f.h if f.fix else 0, 0, 'Betaflight'
+                    sim.sensor('alt', round(own, 1) if sensor else None)
+                sim.step(dt); v.append(T.s.vspd or 0)
+            seen.append((what, round(min(v), 1), round(max(v), 1)))
+            q = v[len(v) // 2:]; m = sum(q) / len(q)
+            if climb and abs(m - climb) > 0.7: bad.append((ground, first, sensor, what, 'climb', climb, 'shown', round(m, 1)))
+            # (landed, the sea level a moment before the disarmed text, fields under 15 m: a climb until it is read, under 1 s)
+            low = ground < 15 and first == 'alt'
+            if low and what == 'disarm, flag': v = v[int(0.3 / dt + 0.5):]
+            if not climb and what != 'stopped' and not (low and what == 'disarm, alt') and max(abs(x) for x in v) > 1: bad.append((ground, first, sensor, what, 'false', seen[-1][1:]))
+        def turn(on):
+            for w in (('flag', 'alt') if first == 'flag' else ('alt', 'flag')):
+                if w == 'flag': st['armed'] = on
+                else: f.on = on
+                run('%s, %s' % ('arm' if on else 'disarm', w), gap)
+        run('no fix', 5); f.fix = True; run('first fix', 5); turn(True); run('armed', 4)
+        run('climb', 6, 3.0); run('stopped', 4); run('sink', 6, -3.0); run('stopped', 4); turn(False); run('disarmed', 4); turn(True); run('armed again', 4)
+        if part is not None: print('  ', ground, 'm,', first, 'first,', 'sensor' if sensor else 'no sensor', seen)
+    for ground in ((27,) if part is None else (3, 8, 27) if part < 2 else (39, 45, 655)):
+        for sensor in ((False, True) if part is not None and not sim.native else (False,)): fly(ground, ('flag', 'alt')[(part or 0) % 2], sensor)
+    st.clear(); st.update(keep); no[0] = was; sim.sensor('gps', None); sim.sensor('alt', None); sim.clear(); T.resetModel()
+    for b in bad: print('   WRONG', *b)
+    assert not bad, ('false vario', len(bad), bad[:4])
+    print('Betaflight: no false sink or climb at the first fix, the arm and the disarm OK')
+
+
+def slow(sim):
+    """bf34, --native: Betaflight 4.5 over ELRS at telemetry ratios from 1:8 to 1:128: a round of the telemetry takes 0.6 to 5.6 s.
+    The receiver sends one frame at a time in turn: GPS (4 packets of 11), battery (3), attitude (2), flight mode (2), each
+    with what was true when its sending began. So the altitude comes 0.36 of a round after the armed text or 0.64 before.
+    Alt, M, V and the summary's MAX ALT stay right through the arm and the disarm (2026-12-26: Alt 655, MAX ALT 655)"""
+    import sys
+    no, T, st, dt = sys.modules['__main__'].NO_VSPD, sim.T, sim.st, sim.dt; pos, was, keep, bad = (st['lat'], st['lon']), no[0], dict(st), []
+    quick = dt < 0.15; late = 0.3 if quick else 0   # (EdgeTX: 20 s a flight; it reads the sensors 5 times a second, so it shows a change later)
+    for C in (1.3, 5.6) if quick else (0.6, 1.3, 2.6, 5.6):
+        back = max(2.4, 1.5 * C + 1.2 if C < 1.4 else 0) + late   # the vario is back at 0: half a change late, then 0.8 s (derivedVspd)
+        for g in (27, 655) if quick else (3, 8, 18, 27, 45, 655):
+            for a, b in ((0.9, 0.9), (0.4, 0.4)) if quick else ((0.9, 0.9), (0.9, 0.4), (0.4, 0.9), (0.4, 0.4)):   # 0.9: the altitude first
+                T.resetModel(); sim.clear(); T.MS.k = None
+                on = lambda t: ARM <= t < OFF
+                ARM = (math.ceil(9 / C) + a) * C; UP = ARM + 3; TOP = UP + 8; DOWN = TOP + 3; LAND = DOWN + 8; OFF = (math.ceil((LAND + 1.2 * C + 2) / C) + b) * C; END = OFF + 2 * C + 5
+                height = lambda t: 0.0 if t < UP else 3 * (t - UP) if t < TOP else 24.0 if t < DOWN else max(24 - 3 * (t - DOWN), 0.0)
+                ev = sorted(((k + e) * C, w, (k + s) * C) for k in range(int(END / C) + 1) for w, s, e in (('gps', 0, 4 / 11), ('fm', 9 / 11, 1)))
+                gps, txt, last, hi, moved, worst, wants = g, 'WAIT*', 0.0, 0.0, 0.0, dict(alt=0, msl=0, v=0), []; sea, shown = True, -9
+                for i in range(int(END / dt)):
+                    t = i * dt
+                    while ev and ev[0][0] <= t:
+                        _, w, at = ev.pop(0)
+                        if w == 'fm': txt = 'ANGL' if on(at) else 'ANGL*' if at > ARM else 'WAIT*'
+                        else:
+                            gps, sea = int((height(at) if on(at) else g + height(at)) + 1e-6), not on(at)
+                            if on(at):
+                                if gps != last: moved = t   # (a height that changed: a climb or sink is right for a moment)
+                                last = gps
+                    if txt == 'WAIT*': last = last if gps != g else 0
+                    armed = txt[-1] != '*'
+                    st['sats'], st['fix'], st['lat'], st['lon'], st['armed'], st['fm'] = 14, 3, pos[0], pos[1], armed, txt
+                    sim.sensor('gps', gps); no[0], st['vs'], st['nobaro'], st['alt'] = False, 0, False, 0
+                    sim.step(dt); s = T.s
+                    if t < 6: continue
+                    if armed and sea and t > LAND: shown = t   # (the sea level shows until the text comes; not in MAX ALT and V)
+                    early = t - shown <= late
+                    wants = wants[-int(0.3 / dt + 0.5):] + [last if armed else 0]
+                    off = lambda v: min(abs(v - w) for w in wants)
+                    if armed and not s.altSea: hi = max(hi, s.alt or 0)   # (as summary.lua)
+                    if not early: worst['alt'] = max(worst['alt'], off(s.alt or 0))
+                    if not early and s.altMSL is not None: worst['msl'] = max(worst['msl'], off(s.altMSL - g))
+                    if not (moved and t < moved + back) and not (g < 15 and t > LAND): worst['v'] = max(worst['v'], abs(s.vspd or 0))
+                why = ('round', C, 's, field', g, 'm, arm', 'altitude first' if a > 0.8 else 'text first', 'disarm', 'altitude first' if b > 0.8 else 'text first', {k: round(v, 1) for k, v in worst.items()}, 'MAX ALT', round(hi, 1))
+                if worst['alt'] > 1.1 or worst['msl'] > (3.1 if g < 5 else 1.1) or worst['v'] > 1 or hi > 25.1: bad.append(why); print('   WRONG', *why)
+    st.clear(); st.update(keep); no[0] = was; sim.sensor('gps', None); sim.clear(); T.resetModel()
+    assert not bad, ('slow telemetry', len(bad))
+    print('Betaflight 4.5 over ELRS, a telemetry round of 0.6 to 5.6 s: Alt, M, V and MAX ALT right at the arm and the disarm OK')
+
+
 def check(sim, part=None):
+    if part == 34: return slow(sim)
+    if part and part >= 30: return at_arm(sim, part - 30, 2.5)
+    if part and part >= 26: return at_arm(sim, part - 26)
+    if part is None: at_arm(sim)
     if part and part >= 21: return no_gps(sim, part - 21)
     if part is None and not sim.native: no_gps(sim)
     if part and part >= 17: return vario(sim, part - 17)
