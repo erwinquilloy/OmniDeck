@@ -814,7 +814,8 @@ def bfmav_msl_test(part=None):
             native[k] = v
             if k not in sensor_list: sensor_list.append(k)
     bf_msl.check(type('Sim', (), dict(T=UIm.T, st=st, native=NATIVE, dt=0.1, now=lambda s: sim_time[0], step=lambda s, dt: step(dt),
-                                      clear=lambda s: crsf_q.clear(), sensor=lambda s, k, v: _sensor(k, v)))(), part)
+                                      clear=lambda s: crsf_q.clear(), sensor=lambda s, k, v: _sensor(k, v),
+                                      bridge=lambda s, d: crsf_q.append((0x82, d))))(), part)
     wd.page, wd.layout, wd.sumAuto, REFRESH_S = _keep
     step(0.2, 40)
 if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf12
@@ -1084,6 +1085,10 @@ if L5SIM:
             assert (y1 + y2) / 2 - _dh / 2 >= _g.ty and (y1 + y2) / 2 + _dh / 2 <= _g.bottom, ('LRS long time rows', _want, y1, y2)
         print('LRS times past 99 min fit (%s)' % W)
 
+    if not NATIVE:   # capacity setting 2: the mAh used, whatever the pack size; then back
+        _cm = wd.capMode; wd.capMode = 2; step(0.2, 3); del TEXTBOX[:]; frame(); _t = [b[0] for b in TEXTBOX]
+        assert 'mAh used' in _t and '%d' % round(st['mah']) in _t and not any('%' in str(t) and 'mAh' in str(t) for t in _t), ('LRS mAh used', _t, st['mah'])
+        wd.capMode = _cm; step(0.2, 3); print('LRS capacity setting mAh used OK')
     if os.environ.get('OD_CAPMODE') == '1':
         if not NATIVE: assert any(t.endswith('%') and t[:-1].isdigit() for t in txt) and any(t.endswith(' mAh') for t in txt), ('LRS CAP %', txt)
     elif not NATIVE: assert any(t.startswith('mAh  ') for t in txt) and '12.0' in txt, ('LRS CAP / CURR', txt)

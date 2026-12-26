@@ -181,9 +181,10 @@ local function configure(w)
   line = form.addLine("Throttle block shows")
   form.addChoiceField(line, nil, { { "Throttle", 0 }, { "RPM", 1 } },
     function() return w.thrBlock end, function(v) w.thrBlock = v end)
-  -- LRS layout: the capacity figure is mAh (the % as its note) or the % (the mAh as its note)
+  -- LRS layout: the capacity figure is mAh (the % as its note) or the % (the mAh as its note),
+  -- or the mAh used
   line = form.addLine("Capacity shows (LRS)")
-  form.addChoiceField(line, nil, { { "mAh (% as note)", 0 }, { "% (mAh as note)", 1 } },
+  form.addChoiceField(line, nil, { { "mAh (% as note)", 0 }, { "% (mAh as note)", 1 }, { "mAh used", 2 } },
     function() return w.capMode end, function(v) w.capMode = v end)
   -- LRS REM: the battery kept back, in % of the pack, when working out the flight time left
   line = form.addLine("REM reserve (LRS)")

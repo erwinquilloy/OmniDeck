@@ -1469,7 +1469,7 @@ local function paint(w)
   u.cells = (w.cells or 0) > 0 and w.cells or alarm.cells   -- battery block: the average cell
   u.battMain = w.battMain
   u.thrBlock = w.thrBlock   -- THR block: throttle (0) or RPM (1)
-  u.capMode = w.capMode     -- LRS capacity: mAh (0) or % (1) as the figure
+  u.capMode = w.capMode     -- LRS capacity: mAh left (0), % (1) or mAh used (2) as the figure
   u.remRes = w.remRes       -- LRS REM: reserve, % of the pack
   lcd.color(COL.panel)
   lcd.drawFilledRectangle(0, 0, W, H)
