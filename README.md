@@ -65,6 +65,7 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **TOOLS, Reboot on ArduPilot:** the page goes to the main page about 1 s after the flight controller has restarted. Over ExpressLRS / Crossfire it stayed at "Reboot: sending...".
 - **M (MSL) on the LRS layout** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)) is now the real altitude above sea level on INAV and Betaflight, over ExpressLRS, Crossfire and mLRS.
 - **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent, as with Betaflight 4.5 and older over ExpressLRS / Crossfire, also when the model still has the sensors of a newer version. Over mLRS, Betaflight's always read 0.
+- **MAX ALT in the flight summary** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)): no longer the field's own altitude instead of the highest height, on Betaflight up to 2025.12 over ExpressLRS / Crossfire.
 - **Voice:** ArduPilot's waypoint call-outs say the number too, and "GPS home acquired" on ArduPilot and INAV ([Voice and alarms](#voice-and-alarms)).
 - **Arming box and "ready to arm" voice** only where the flight controller tells it ([Arming states](#arming-states)).
 - **mAh used on LRS:** a third choice for **Capacity shows (LRS)**, next to mAh left and percent ([Settings](#settings)).
@@ -659,7 +660,8 @@ The altitude tape and **ALT** show the height above the arming point (Betaflight
 - **Betaflight over ExpressLRS / Crossfire, armed without a 3D fix:** ALT comes from the barometer and M stays off until there is a fix (up to Betaflight 2025.12: until the next arming with a fix). On a board without a barometer, ALT starts at the first fix (up to Betaflight 2025.12 it stays at 0 until the next arming with a fix). If the fix is lost in flight, ALT goes on with the barometer.
 - **Betaflight over mLRS:** M moves in 1 m steps when the radio has the **GPS alt** sensor (EdgeTX: **GAlt**). Without it, in 10 m steps from 100 m above sea level: discover the sensors again with a GPS fix.
 - **Betaflight over mLRS without a GPS module:** ALT and the vertical speed come through Tx Ser Port = cbridge. Without cbridge there is no ALT, as mLRS takes it from a message Betaflight sends only with a GPS module.
-- For the first second after arming Betaflight over mLRS, ALT stays at 0 on purpose.
+- For about the first second after arming Betaflight, the vertical speed stays at 0 on purpose where OmniDeck works it out from the altitude. Over mLRS, ALT does too.
+- **Betaflight up to 2025.12 over ExpressLRS / Crossfire, at the disarm:** ALT can show the altitude above sea level for a moment. **MAX ALT** in the flight summary leaves that reading out on fields 15 m or more above the sea.
 
 ## Changing pages
 
