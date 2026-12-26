@@ -691,7 +691,36 @@ function MS.tick()
   MS.at, MS.tries, MS.asked = t, n + 1, MS.asked + 1
   MS.wait = (n == 0 or n % 2 == 1) and 3 or math.min(57, 3 * 2 ^ (n / 2))   -- 3, 3, 6, 3, 12, 3, 24 ... s without an answer
 end
+-- Betaflight over CRSF, armed without a fix (noGnd) or the fix lost in flight. The height: the barometer's (its
+-- sensor + off; Betaflight 2025.12 and later send it). Without that sensor: 4.5 sends the height as its GPS altitude
+-- (h: it starts near 0 and never jumps); else it is known only from the first fix on.
+-- M: the ground + the height; without a ground altitude the GPS's own, once there is a fix. Up to 2025.12 that sensor
+-- is the height, so it stays close to the barometer's: no sea level then.
+function MS.noFix(alt, baro, good, rel, home)
+  if baro then
+    MS.off = MS.off or (s.alt or 0) - baro
+    s.alt = baro + MS.off
+  elseif not MS.noGnd then
+    if rel then s.alt = alt elseif home and math.abs(alt + 17) >= 0.6 then s.alt = alt - home end   -- (else the last one stays)
+  else
+    if MS.h == nil then MS.h = alt >= 0 and alt < 3 end
+    if MS.h and MS.last and math.abs(alt - MS.last) > 10 then MS.h, MS.base = false, alt - (s.alt or 0) end
+    MS.last = alt
+    if MS.h then s.alt = alt
+    elseif good then MS.base = MS.base or alt s.alt = alt - MS.base
+    else s.alt = nil end
+  end
+  if not MS.noGnd then s.altMSL = home and s.alt and home + s.alt or nil return end
+  if not baro then MS.sea = MS.h == false
+  elseif not good or math.abs(alt - s.alt) < 10 then MS.seaAt = nil
+  else
+    MS.seaAt = MS.seaAt or now()
+    if now() - MS.seaAt >= 3 then MS.sea = true end
+  end
+  s.altMSL = (MS.sea and good) and alt or nil
+end
 function MS.reset()
+  MS.off, MS.noGnd, MS.sea, MS.seaAt, MS.base, MS.h, MS.last, MS.zeroAt = nil, nil, nil, nil, nil, nil, nil, nil
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
   MS.d, MS.k, MS.on, MS.armAt = nil, 0, nil, nil
@@ -1599,7 +1628,9 @@ local function readNative(kind)
   if v and kind == "sport" then s.homeSet = math.floor(v / 1000) % 4 >= 2 end
   -- under 5 satellites is taken as no fix (INAV / Betaflight send no fix type): no position then,
   -- as on ArduPilot (0x0800). Without a satellite sensor the position is taken as it comes.
-  if s.sats ~= nil and s.sats < 5 then s.lat, s.lon = nil, nil
+  -- (1.1.1) so is a position of 0, 0 for 2 s: a restarted GPS can count more before it has a fix
+  if lat ~= 0 or lon ~= 0 then MS.zeroAt = nil else MS.zeroAt = MS.zeroAt or t end
+  if (s.sats ~= nil and s.sats < 5) or (MS.zeroAt and t - MS.zeroAt > 2) then s.lat, s.lon = nil, nil
   elseif posIn then s.lat, s.lon = lat, lon end
   s.fix = (s.lat and (s.sats or 0) >= 5) and 3 or 0
   v, u = srcVal("alt", kind);   local alt = toM(v, u)
@@ -1661,11 +1692,17 @@ local function readNative(kind)
     if isGpsAlt and nativeHomeAlt and not altRelative and homeAltAt and now() - homeAltAt < 5
        and math.abs(alt) < math.abs(nativeHomeAlt) - 10 then altRelative = true end
     if armed == false then altRelative = false end   -- disarmed, the sensor is sea level again
+    -- Betaflight without a fix (MomoBrut, 2026-12-26): 2026.6 and later send the GPS's altitude all the same (a
+    -- u-blox: -17 m), so it is no height and no sea level then. See MS.noFix
+    local bf = isGpsAlt and MS.inav == false and not s.px4crsf
+    local good = s.fix == 3 and not (bf and math.abs(alt + 17) < 0.6)
+    local baro = nil
+    if bf then v, u = srcVal("balt", kind) baro = toM(v, u) end
     if isGpsAlt and armed == false then
       -- disarmed: the height is 0 and MSL is the sensor, once there is a 3D fix
       -- the arm reaches the mode text a moment after the altitude frame has switched to the height
       -- above the arming point: a drop of over 10 m is not taken as the ground unless it lasts 10 s
-      if s.fix == 3 then
+      if good then
         if groundAlt == nil or alt >= groundAlt - 10 then groundAlt, groundLowAt = alt, nil
         else
           groundLowAt = groundLowAt or now()
@@ -1673,13 +1710,18 @@ local function readNative(kind)
         end
       end
       s.alt = 0
-      s.altMSL = (s.fix == 3 and groundAlt) or nil
+      s.altMSL = (good and groundAlt) or nil
+      MS.off, MS.noGnd = baro and -baro, not (good and groundAlt)
+      MS.sea, MS.seaAt, MS.base, MS.h, MS.last = nil, nil, nil, nil, nil
+    elseif bf and (MS.noGnd or not good) then MS.noFix(alt, baro, good, altRelative, nativeHomeAlt)
     else
     s.alt = (isGpsAlt and nativeHomeAlt and not altRelative) and (alt - nativeHomeAlt) or alt
     if isGpsAlt then
       -- Betaflight 4.5 turns the sensor into the height above the arming point at the arm (MomoBrut,
       -- 2026-12-20): the sea level is the reading taken at the arm plus that height
       s.altMSL = (altRelative and nativeHomeAlt) and (nativeHomeAlt + alt) or alt
+      if bf then MS.off = baro and s.alt - baro
+      elseif not MS.inav and s.fix ~= 3 and not nativeHomeAlt then s.altMSL = nil end   -- (armed since the radio was switched on, no fix yet)
     end
     end
     if isGpsAlt then

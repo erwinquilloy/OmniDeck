@@ -53,7 +53,7 @@ def check(sim, part=None):
             for ground in (27, 655, 1234, -4) if mav else (27, 655, 1234):
                 for galt in ((1.0, 0) if mav and ground in (655, 1234) else (1.0,)):
                     nth += 1
-                    if not mav: skip = part and nth % 3 + 1 != part
+                    if not mav: skip = part and nth % 3 + 1 != part   # (8 on: only no_fix)
                     else: skip = nth % 6 + 1 != part if part else (ground != 655 or not galt)
                     if skip: continue
                     why = ('2025.12' if old else '2026.6', first, ground, 'GPS alt sensor' if galt else 'no sensor')
@@ -69,6 +69,7 @@ def check(sim, part=None):
                     assert a4 == 0 and (not galt or m4 == m1), ('landed, disarmed', why, m1, m4, a4)
                     if part: print('  ', *why, 'M: %g, lifted %g, armed %g, at 40 m %g, disarmed %g; Alt: 0, 0, %g, %g, 0' % (m0, m1, m2, m3, m4, a2, a3))
     if part != 7: print('Betaflight over %s: Alt 0 and M = GPS altitude disarmed, M = ground + Alt armed OK' % ('MAVLink' if mav else 'CRSF'))
+    if not mav and (part is None or part >= 8): no_fix(sim, part)
     if not mav or part and part < 7: return done()
     # GPS altitude wandering 3 m: in flight M follows the height alone, not the wander
     new(655, noise=3.0); run(20, tol=3); arm(True, 'flag', None)
@@ -85,6 +86,10 @@ def check(sim, part=None):
     st['fix'] = 3; run(1); f.h = 0.0; arm(False, 'flag', None)
     st['fix'] = 1; assert run(2) == (None, 0), ('no fix on the ground: no M', T.s.altMSL, T.s.alt)
     st['fix'] = 3; run(1); run(2, tol=0.1)
+    # armed without a fix: no M, the height still counts; the fix comes in the air
+    new(655); st['fix'] = 1; assert run(5) == (None, 0), ('no fix, disarmed', T.s.altMSL, T.s.alt)
+    arm(True, 'flag', None); run(5, 30.0); m0, a0 = run(1); assert m0 is None and abs(a0 - 30) < 0.6, ('armed without a fix', m0, a0)
+    st['fix'] = 3; run(4); run(2, tol=0.6); run(4, 50.0, 4); run(1); run(2, tol=0.6)
     # the sensor set to feet; a height sensor only (no GPS altitude) must not be taken for the sea level
     new(655, galt=3.28084); run(3, tol=0.1); m0, _ = run(1); run(2, 3.0, 1); m1, _ = run(0.6); assert 2.9 <= m1 - m0 <= 3.1, ('sensor in feet', m0, m1)
     new(655, galt=0); sim.sensor('alt', 0.0); run(4, tol=0.1); sim.sensor('alt', None)
@@ -95,3 +100,57 @@ def check(sim, part=None):
         assert (m0, m1, a1) == (660, 660, 3) or (m0, m1, a1) == (650, 660, 3), ('as sent', who, m0, m1, a1)
     print('M and Alt on ArduPilot / INAV over MAVLink unchanged OK')
     done()
+
+def no_fix(sim, part=None):
+    """Betaflight over CRSF, armed without a 3D fix (MomoBrut, 2026-12-26: M a wrong negative number, Alt stuck at 0).
+    2026.6 and later send the GPS's altitude as it is: a u-blox without a fix says -17 m, at 0, 0. Up to 2025.12 it is the
+    height once armed. 4.5 sends no barometer sensor. 'none': a board without a barometer.
+    (Not told apart: up to 2025.12, 5 or more satellites and a position but no fix: M is 0 or the height then)"""
+    T, st, dt = sim.T, sim.st, sim.dt
+    pos = st['lat'], st['lon']
+    raw = lambda v: math.floor(v) if v >= 0 else math.ceil(v)
+    def fly(kind, ground, sats0, zero, field=4.0):
+        new, sensor = kind.startswith('2026.6'), 'none' not in kind and kind != '4.5'
+        height = 'none' not in kind                                    # (4.5: its GPS altitude is the height, with a barometer on board)
+        v = type('V', (), dict(h=0.0, fix=False))()
+        def run(secs, h=None, alt=True, m='-', tol=1.6):
+            n = round(secs / dt); h0 = v.h; tol = max(tol, 1.7 + 0.6 * abs(h - h0) / secs if h is not None else 0)   # (the sensors come 0.5 s late)
+            for i in range(n):
+                if h is not None: v.h = h0 + (h - h0) * (i + 1) / n
+                gps = ground + v.h if v.fix else -17
+                own = (v.h if height else 0) if st['armed'] else (gps if v.fix else 0)   # up to 2025.12
+                sim.sensor('gps', raw(gps if new else max(own, 0)))
+                st['alt'], st['nobaro'], st['fm'] = v.h + field, not sensor, ('STAB' if st['armed'] else 'WAIT*') if kind == '4.5' else 'ANGL' if st['armed'] else 'ANGL!' if not v.fix else 'ANGL*'
+                st['sats'] = 14 if v.fix else sats0
+                st['lat'], st['lon'] = (0.0, 0.0) if zero and not v.fix else pos
+                sim.step(dt)
+                if i * dt < (1 if v.fix or not zero else 2.6): continue        # (0, 0 counts after 2 s)
+                at = (kind, 'ground', ground, 'sats', sats0, '0, 0' if zero else '', 'h', round(v.h, 1), 'fix', v.fix, 'armed', st['armed'], 'Alt', T.s.alt, 'M', T.s.altMSL)
+                if alt is True: assert T.s.alt is not None and abs(T.s.alt - (v.h if st['armed'] else 0)) <= tol, ('height', at)
+                if m is None: assert T.s.altMSL is None, ('no M without a fix', at)
+                elif m == 'sea': assert T.s.altMSL is not None and abs(T.s.altMSL - ground - v.h) <= tol + 1, ('M', at)
+        T.resetModel(); sim.clear(); st['armed'] = False
+        run(5, m=None)
+        st['armed'] = True; run(3, alt=height, m=None); run(6, 30.0, alt=height, m=None); run(2, alt=height, m=None)
+        v.fix = True                                                   # the first fix, in the air
+        run(5, alt=height); run(3, alt=height, m='sea' if new else None); run(5, 50.0, alt=height, m='sea' if new else None)
+        if not height and new: assert abs(T.s.alt - 20) <= 1.6, ('no barometer: the height above the first fix', T.s.alt)
+        v.fix = False; run(4, 60.0, alt=height, m=None); v.fix = True  # lost and back
+        run(5, 0.0, alt=height); run(2, alt=height, m='sea' if new else None)
+        st['armed'] = False; run(3); run(2, m='sea')
+        # the next flight, with a fix; lost in flight: the height goes on, M = the ground + the height
+        st['armed'] = True; run(3, m='sea'); run(6, 40.0, m='sea' if height or new else '-', alt=height or new, tol=2.2)
+        if sensor:
+            v.fix = False; run(4, 55.0, m='sea', tol=2.2); run(2, m='sea'); v.fix = True
+        run(8, 0.0, m='sea' if height or new else '-', alt=height or new, tol=3.2); run(2)
+        st['armed'] = False; run(4)
+        # and one more without
+        v.fix = False; run(5, m=None); st['armed'] = True; run(3, alt=height, m=None); run(4, 20.0, alt=height, m=None)
+    keep = {k: st.get(k) for k in ('nobaro', 'fm')}
+    kinds = ('2026.6', '2026.6 none', '2025.12', '4.5', '2025.12 none')
+    cases = [(k, g, n, z) for k in (kinds[part - 8:part - 7] if part else kinds) for g, n, z in ((27, 3, True), (655, 8, True), (27, 8, k[:4] != '2026'))]
+    for i, c in enumerate(cases):
+        if part or i in (1, 10): fly(*c)
+        if part: print('  ', *c, 'OK')
+    st['lat'], st['lon'] = pos; st.update(keep); st['nobaro'] = None
+    print('Betaflight over CRSF, armed without a fix: height from the barometer, no M until the fix; fix lost in flight OK')
