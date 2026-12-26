@@ -720,6 +720,10 @@ local function crsfMode(raw)
   if raw == "!FS!" then return "FAILSAFE", s.armed end
   if raw == "OK" or raw == "WAIT" or raw == "!ERR" then return raw, false end
   local name, mark = string.match(raw, "^(.-)([%*!%?]?)$")
+  -- Betaflight 4.5 and older call Angle "STAB" (2025.12 renamed it ANGL; ELRS + BF 4.5.3, 2026-12-26):
+  -- shown and spoken as ANGL, as on newer Betaflight. Only native CRSF runs this, and there STAB is
+  -- only Betaflight: INAV has no STAB, PX4 sends "Stabilized", ArduPilot is read from passthrough.
+  if name == "STAB" then name = "ANGL" end
   -- "AIR" (acro with airmode active, as INAV 6.x-8.0.x and Betaflight send it, also with airmode
   -- on permanently) is shown and spoken as AIR ("airmode"): showing ACRO hid that airmode was on
   -- (Betaflight, X20S and TX16S 2026-11-09). Over S.Port Betaflight has no airmode flag: ACRO.
@@ -730,16 +734,29 @@ end
 -- Betaflight's "?" only means GPS rescue is off; arming is still allowed.
 -- Betaflight's mode names (telemetry/crsf.c). ArduPilot also ends its CRSF mode text with "*"
 -- when disarmed ("RTL*"), where it only means disarmed, so a mark counts only after these.
-local BF_MODES = { ACRO = true, AIR = true, ANGL = true, HOR = true, PASS = true, POSH = true,
-                   PHFL = true, ALTH = true, CHIR = true, RTH = true }
+-- (1.1.1r) Betaflight 4.5 and older end the text with "*" whenever disarmed, arming blocked or not:
+-- ACRO* / AIR* / HOR* read READY TO ARM while it could not arm. "*" = ready, "!" and "?" came with
+-- 2025.12, which also renamed STAB and MANU. So "*" counts only once a mark or a name that only the
+-- newer ones send was seen (they send "!" while starting); forgotten after 5 s without telemetry
+-- (another aircraft may come next) and at an old name. 2 = a new name, 1 = both have it.
+local BF_MODES = { ACRO = 1, AIR = 1, HOR = 1, RTH = 1, ANGL = 2, PASS = 2, POSH = 2,
+                   PHFL = 2, ALTH = 2, CHIR = 2 }
 local function crsfReady(raw)
+  local t = now()
+  if t - (s.bfNewAt or t) > 5 then s.bfNew = nil end
+  s.bfNewAt = t
   if raw == "" or raw == "!FS!" then return nil end
   if raw == "OK" then return true end
   if raw == "WAIT" then return false, "WAITING FOR GPS" end
   if raw == "!ERR" then return false end
   local name, mark = string.sub(raw, 1, -2), string.sub(raw, -1)
-  if not BF_MODES[name] then return nil end
-  if mark == "*" then return true end
+  local known = BF_MODES[name]
+  if not known then
+    if mark == "*" then s.bfNew = nil end   -- STAB*, MANU*, WAIT*, !ERR*: 4.5 or older
+    return nil
+  end
+  if mark == "!" or mark == "?" or (mark == "*" and known == 2) then s.bfNew = true end
+  if mark == "*" then return s.bfNew end    -- true, or nil: not known
   if mark == "!" then return false end
   if mark == "?" then return true, "NO GPS RESCUE" end
   return nil

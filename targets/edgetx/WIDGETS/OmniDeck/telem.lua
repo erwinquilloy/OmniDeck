@@ -1444,6 +1444,10 @@ local function crsfMode(raw)
   if s.px4crsf then s.px4, s.px4crsf = nil, nil end   -- another flight controller's text now
   if raw == "OK" or raw == "WAIT" or raw == "!ERR" then return raw, false end
   local name, mark = string.match(raw, "^(.-)([%*!%?]?)$")
+  -- Betaflight 4.5 and older call Angle "STAB" (2025.12 renamed it ANGL; ELRS + BF 4.5.3, 2026-12-26):
+  -- shown and spoken as ANGL, as on newer Betaflight. Only native CRSF runs this, and there STAB is
+  -- only Betaflight: INAV has no STAB, PX4 sends "Stabilized", ArduPilot is read from passthrough.
+  if name == "STAB" then name = "ANGL" end
   -- "AIR" (acro with airmode active, as INAV 6.x-8.0.x and Betaflight send it, also with airmode
   -- on permanently) is shown and spoken as AIR ("airmode"): showing ACRO hid that airmode was on
   -- (Betaflight, X20S and TX16S 2026-11-09). Over S.Port Betaflight has no airmode flag: ACRO.

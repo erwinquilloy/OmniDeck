@@ -2760,6 +2760,8 @@ if not OTX:
         step(0.2, 20)
         assert _S.armed is False and not _voice(), ('Betaflight 4.5: disarmed, nothing said', _S.armed, _voice())
         _fm('ANGL*', True, 'READY TO ARM'); _fm('STAB*', None, None); _fm('AIR*', None, None)   # an old name ends it
+        _fm('STAB*', None, None)
+        assert _S.mode == 'ANGL', ('Betaflight 4.5 Angle "STAB" shown as ANGL', _S.mode)
         _fm('OK', True, 'READY TO ARM'); _fm('!ERR', False, 'NOT READY TO ARM'); _fm('WAIT', False, 'WAITING FOR GPS')   # INAV
         print('arming box over CRSF: INAV and Betaflight 2025.12+ shown, Betaflight 4.5 and older hidden OK')
         def _homes(*fms):                     # how often "GPS home acquired" is said over these mode texts

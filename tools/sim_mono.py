@@ -280,7 +280,7 @@ def feed():
     if NATIVE or FEED[0] == 'inav':
         native.update({'GPS': {'lat': st['lat'] + 0.004, 'lon': st['lon'] + 0.003}, 'Alt': st['alt'], 'VSpd': st['vs'],
                        'GSpd': st['gs'] * 3.6, 'Hdg': st['yaw'], 'Sats': st['sats'], 'Roll': st['roll'], 'Ptch': -st['pitch'],
-                       'RxBt': st['volt'], 'Curr': st['curr'], 'Capa': st['mah'], 'FM': 'ANGL', 'RQly': 96, '1RSS': -72})
+                       'RxBt': st['volt'], 'Curr': st['curr'], 'Capa': st['mah'], 'FM': st.get('fm', 'ANGL'), 'RQly': 96, '1RSS': -72})
         return
     native.update({'RQly': 96, '1RSS': -72} if not SPORT else {'RSSI': 88})
     pk = packets(st)
@@ -516,6 +516,24 @@ if not NATIVE:
     assert any(x in w for x in ('TIM 00:00', 'TIM 00:01', 'TIM 00:02')), w   # restarted (the sim craft is armed)
     print('model switch OK:', w[:90])
     MODEL[0] = 'Sim Plane'
+
+if NATIVE:
+    # Betaflight 4.5 and older call Angle "STAB" (2025.12: ANGL) and end the text with "*" whenever
+    # disarmed, arming blocked or not (ELRS + BF 4.5.3, 2026-12-26): Angle shows as ANGL, and no
+    # "ready to arm" / "not ready" is said for a 4.5 "*"
+    while not any(t.startswith('ALT') for t, x, y in texts): run(G.EVT_VIRTUAL_ENTER, frames=2)
+    st['fm'] = 'STAB'; run(frames=40)
+    w = ' '.join(t for t, x, y in texts)
+    assert 'ANGL' in w and 'STAB' not in w, w
+    n0 = len(PLAYED)
+    for fm in ('STAB*', 'HOR*', 'ACRO*', 'AIR*'):
+        st['fm'] = fm; run(frames=80)
+    said = [p for _, p in PLAYED[n0:]]
+    assert not any(p.endswith(('/readytoarm.wav', '/notready.wav')) for p in said), said
+    st['fm'] = 'ANGL*'; run(frames=80)              # a 2025.12+ name: "*" is ready again
+    assert any(p.endswith('/readytoarm.wav') for _, p in PLAYED[n0:]), [p for _, p in PLAYED[n0:]]
+    st.pop('fm')
+    print('Betaflight 4.5 over CRSF: STAB shown as ANGL, no ready to arm for its "*" OK')
 
 print('Mono checks OK', tag)
 

@@ -2433,6 +2433,15 @@ if NATIVE and not SPORT:
         assert S.armed is True, m + ' reads as armed'
         if m == 'AIR': assert S.mode == 'AIR', 'AIR shown as AIR, not %s' % S.mode
         if m == 'ACRO': assert S.mode == 'ACRO', 'ACRO shown as ACRO, not %s' % S.mode
+    # Betaflight 4.5 and older call Angle "STAB" (2025.12: ANGL): shown and spoken as Angle
+    st['fm'] = 'STAB'
+    h = hear()
+    assert h == ['angle'] and S.mode == 'ANGL' and S.armed is True, ('BF 4.5 STAB', S.mode, h)
+    st['fm'] = 'STAB*'
+    hear()
+    assert S.mode == 'ANGL' and S.armed is False, ('BF 4.5 STAB*', S.mode, S.armed)
+    st['fm'] = 'AIR'
+    hear()
     # Betaflight disarmed: airmode on (permanent or by switch) "AIR*", airmode off "ACRO*"
     for raw, want in (('AIR*', 'AIR'), ('ACRO*', 'ACRO')):
         st['fm'] = raw
