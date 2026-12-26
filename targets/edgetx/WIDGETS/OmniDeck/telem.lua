@@ -722,11 +722,16 @@ function MS.noFix(alt, baro, good, rel, home)
   s.altMSL = (MS.sea and good) and alt or nil
 end
 -- Betaflight armed: does the GPS altitude sensor hold the height (up to 2025.12) or still the sea level (2026.6 on)?
--- Up to 4.5 (MS.old): the height. Later: whichever is nearer to the barometer's height, summed up over the readings, so
+-- Up to 4.5 (MS.old): the height, from the first reading after the arm on: nearer to 0 than to the ground's sea level,
+-- or not the last one before the arm (with slow telemetry it comes seconds after the text).
+-- Later: whichever is nearer to the barometer's height, summed up over the readings, so
 -- a GPS altitude that jumps or a fix lost at the arm can't decide it; on a field below 30 m, where the two are close,
 -- only in the first 10 s. No barometer: a drop towards 0 in the first 5 s
 function MS.rel(alt, baro, good, rel, home, t)
-  if MS.old then return rel or t > 1.5 or math.abs(alt) < math.abs(alt - home) end
+  if MS.old then
+    local d = MS.a0 and math.abs(alt - MS.a0) or 9
+    return rel or math.abs(alt) < math.abs(alt - home) or d > (t > 1.5 and 0.5 or 2.5)
+  end
   if not good then return rel end
   if baro and MS.b0 then
     MS.voteAt = MS.voteAt or now()
@@ -738,6 +743,16 @@ function MS.rel(alt, baro, good, rel, home, t)
   end
   return rel or (t < 5 and math.abs(alt) < math.min(math.abs(home) - 10, math.abs(home) / 2))
 end
+-- The altitude goes up at once by about the field's own (g), from under 10 m: the sea level again, before the disarmed
+-- text. Fields under 15 m: not told from a climb
+function MS.up(d, was, g) return d >= 15 and was < 10 and math.abs(d - g) <= 10 end
+-- It shows for a moment, but it stayed in the flight summary as MAX ALT (655 m field, flown to 24 m: 655). There it counts
+-- only when it lasts 4 s (s.altSea)
+function MS.land(alt, home)
+  local was, t = MS.hv or alt, now()
+  if MS.up(alt - was, was, home) and t - (MS.hvAt or t) < 4 then MS.hvAt = MS.hvAt or t return true end
+  MS.hv, MS.hvAt = alt, nil
+end
 function MS.reset()
   s.hgtAt, s.mslAt = nil, nil
   MS.old, MS.b0, MS.vote, MS.voteAt = nil, nil, nil, nil
@@ -746,6 +761,8 @@ function MS.reset()
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
   MS.d, MS.k, MS.on, MS.armAt = nil, 0, nil, nil
+  MS.swOn, MS.swA, MS.swB, MS.swAt, MS.swT = nil, nil, nil, nil, nil
+  MS.a0, MS.hv, MS.hvAt, s.altSea = nil, nil, nil, nil
 end
 if OD_ENV and crsf then crsf.onMsp = MS.chunk end   -- (etx.lua: before the queue of mspclient / params)
 -- (1.1.1o) a 0x82 frame is read where it is, one byte further in (off), not copied first: with the
@@ -1255,6 +1272,25 @@ function MS.dead(key, v, a, rate)
   return k.dead
 end
 
+-- Betaflight up to 2025.12 sends the sea level while disarmed and the height above the arming point armed: the altitude
+-- jumps by the field's own at the arm, the disarm and the first fix, and a vario worked out from it read a false sink for
+-- 2 s (27 m field: -17, 2026-12-26; over 40 m the jump was seen as one). True for 1.2 s after each and after the armed
+-- state changes: start again. The two come apart, by seconds with slow telemetry: armed, a drop to under half the field's
+-- altitude g in the first 4 s is the height come late, MS.up the sea level come early. k: where a is kept, one for each
+-- source (over mLRS the radio's Altitude sensor and 0x5004 jump apart)
+function MS.sw(a, k, g)
+  local t, on, was = now(), s.armed, MS[k] or a
+  local d = a - was
+  if on ~= MS.swOn then MS.swOn, MS.swAt, MS.swT = on, t, t
+  elseif on == false then
+    if math.abs(d) >= 2.5 then MS.swAt = t end
+  elseif d <= -2.5 and a < math.max(2.5, (g or 0) / 2) and t - (MS.swT or -10) < 4 or g and MS.up(d, was, g) then
+    MS.swAt = t
+  end
+  MS[k] = a
+  return t - (MS.swAt or -10) < 1.2
+end
+
 -- ---------------------------------------------------------------- native sensors
 -- Used when no passthrough has been heard for 3 s (INAV, Betaflight, ArduPilot without
 -- passthrough). Each list starts with the INAV ETHOS dashboard's own queries, in its order
@@ -1743,7 +1779,7 @@ local function readNative(kind)
       local okN, nm = pcall(function() return src:name() end)
       isGpsAlt = okN and nm == "GPS alt"
     end
-    if armed == false then altRelative = false end   -- disarmed, the sensor is sea level again
+    if armed == false then altRelative = false elseif armed then groundLowAt = nil end   -- disarmed, the sensor is sea level again
     -- Betaflight without a fix (MomoBrut, 2026-12-26): 2026.6 and later send the GPS's altitude all the same (a
     -- u-blox: -17 m), so it is no height and no sea level then. See MS.noFix
     local bf = isGpsAlt and MS.inav == false and not s.px4crsf
@@ -1755,6 +1791,7 @@ local function readNative(kind)
       if bf then altRelative = MS.rel(alt, baro, good, altRelative, nativeHomeAlt, now() - homeAltAt)
       elseif not altRelative and now() - homeAltAt < 5 and math.abs(alt) < math.abs(nativeHomeAlt) - 10 then altRelative = true end
     end
+    s.altSea = bf and altRelative and nativeHomeAlt and MS.land(alt, nativeHomeAlt) or nil
     if isGpsAlt and armed == false then
       -- disarmed: the height is 0 and MSL is the sensor, once there is a 3D fix
       -- the arm reaches the mode text a moment after the altitude frame has switched to the height
@@ -1771,6 +1808,7 @@ local function readNative(kind)
       s.altMSL = (good and groundAlt) or nil
       MS.off, MS.noGnd = baro and -baro, not (good and groundAlt)
       MS.b0, MS.vote, MS.voteAt = baro, nil, nil
+      MS.a0, MS.hv, MS.hvAt = alt, nil, nil
       MS.sea, MS.seaAt, MS.base, MS.h, MS.last = nil, nil, nil, nil, nil
     elseif bf and (MS.noGnd or not good) then MS.noFix(alt, baro, good, altRelative, nativeHomeAlt)
     else
@@ -1800,7 +1838,11 @@ local function readNative(kind)
       if MS.old or MS.dead("balt", bv, alt) then bv = nil end
       if MS.old or MS.dead("vspd", s.vspd, bv or alt, true) then s.vspd = nil end
     end
-    if s.vspd == nil then s.vspd = derivedVspd(bv or alt) end
+    if s.vspd == nil then
+      local sw = bfc and not bv and MS.sw(alt, "swA", nativeHomeAlt)
+      if sw then derivedVspd(nil) end
+      s.vspd = derivedVspd(bv or alt) or sw and 0 or nil
+    end
   end
   if s.lat and s.homeLat then s.homeDist, s.homeBrg = T.distBrg(s.lat, s.lon, s.homeLat, s.homeLon) end
 end
@@ -2058,14 +2100,18 @@ local function climbFromAlt(kind)
     if s.mavFc ~= "Betaflight" and math.abs(a - s.climbAlt0) < 1 then return end
     s.climbCalc, s.climbTry = true, 0
   end
-  if MS.noPos() then s.vspd = AV.vspd(a, s.climbAlt0) return end   -- (the radio's Altitude sensor stands still then)
+  local bf = s.mavFc == "Betaflight"
+  local sw = bf and MS.sw(a, "swA", MS.d)
+  if sw then AV.at = -100 derivedVspd(nil) end
+  if MS.noPos() then s.vspd = AV.vspd(a, not sw and s.climbAlt0) return end   -- (the radio's Altitude sensor stands still then)
   if kind == "crsf" and s.climbTry < 10 then
     local v, u = srcVal("balt", kind)
     if type(v) == "number" then
       v = toM(v, u)
       if s.climbSens0 == nil then s.climbSens0 = v
       elseif s.climbOff == nil and v ~= s.climbSens0 then s.climbOff = a - v end
-      if s.climbOff then s.vspd = AV.vspd(v, s.climbSens0) return end
+      if bf and MS.sw(v, "swB", MS.d) and not sw then sw, AV.at = true, -100 end
+      if s.climbOff then s.vspd = AV.vspd(v, not sw and s.climbSens0) return end
     else s.climbTry = s.climbTry + 1 end
   end
   s.vspd = derivedVspd(a) or 0
@@ -2178,6 +2224,7 @@ function T.wakeup(linkMode)
     end
   else
     local kind = s.link == "S.Port" and "sport" or "crsf"
+    s.altSea = nil
     if s.altNew and s.mavFc == "Betaflight" then MS.bf(kind) end
     -- EdgeTX / OpenTX: the link sensors 5 times a second, as the native read above
     -- (1.1.1q) the vario from the Alt sensor: up to 10 times a second, one sensor read
