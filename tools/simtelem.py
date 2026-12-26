@@ -95,6 +95,8 @@ def packets(st):
     out.append((0x500C, wind))
     wp = st['wpn'] | (prep_number(st['wpd'], 3, 2) << 11) | ((round(st['wpb'] * 0.333) & 0xFF) << 23)
     out.append((0x500D, wp & 0xFFFFFFFF))
+    if st.get('nogps'):   # Betaflight over mLRS without a GPS module: neither GPS_RAW_INT nor GLOBAL_POSITION_INT
+        out = [x for x in out if x[0] not in (0x0800, 0x5002, 0x5004)]
     return out
 
 def text_chunks(text, sev):

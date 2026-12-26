@@ -442,6 +442,7 @@ local function pt(appId, lo, hi)
     s.hdop = ext(lo, hi, 7, 7) * (10 ^ ext(lo, hi, 6, 1)) / 10
     local a = ext(lo, hi, 24, 7) * (10 ^ ext(lo, hi, 22, 2)) / 10
     if ext(lo, hi, 31, 1) == 1 then a = -a end
+    s.mslAt = t
     if s.mavFc == "Betaflight" then s.mslPt = a else s.altMSL = a end   -- (Betaflight: see MS.bf)
   elseif appId == 0x5003 then
     s.volt = ext(lo, hi, 0, 9) / 10
@@ -451,6 +452,7 @@ local function pt(appId, lo, hi)
     s.homeDist = ext(lo, hi, 2, 10) * (10 ^ ext(lo, hi, 0, 2))
     local a = ext(lo, hi, 14, 10) * (10 ^ ext(lo, hi, 12, 2)) / 10
     if ext(lo, hi, 24, 1) == 1 then a = -a end
+    s.hgtAt = t
     if s.mavFc == "Betaflight" then s.altFc, s.altNew = a, true else s.alt = a end
     s.homeBrg = ext(lo, hi, 25, 7) * 3
     if s.homeDist == 0 and s.homeBrg == 0 then s.homeBrg = nil end   -- no home yet
@@ -737,6 +739,7 @@ function MS.rel(alt, baro, good, rel, home, t)
   return rel or (t < 5 and math.abs(alt) < math.min(math.abs(home) - 10, math.abs(home) / 2))
 end
 function MS.reset()
+  s.hgtAt, s.mslAt = nil, nil
   MS.old, MS.b0, MS.vote, MS.voteAt = nil, nil, nil, nil
   MS.still = {}
   MS.off, MS.noGnd, MS.sea, MS.seaAt, MS.base, MS.h, MS.last, MS.zeroAt = nil, nil, nil, nil, nil, nil, nil, nil
@@ -865,8 +868,20 @@ function RT.hbGot(b, h)   -- the HEARTBEAT packet, its header length
   s.bfMode = (math.floor(base / 16) % 2 == 0) and "ACRO" or (RT.BF[cm] or ("MODE " .. cm))
   s.mode = s.bfMode
 end
--- one bridge frame: MAVLink 1 or 2 packets; only a 9-byte message 0 from component 1 is read,
--- the rest jumped over. Read until the autopilot is known, then only for Betaflight (its mode)
+-- Betaflight without a GPS module sends no GLOBAL_POSITION_INT, the only message mLRS takes the height from:
+-- no 0x5004, so no height at all (MomoBrut, 2026-12-26). Its VFR_HUD (74) has the same height with any
+-- setup, and the bridge brings it. The same when the GPS module drops out in flight
+function MS.noPos() return s.mavFc == "Betaflight" and now() - (s.hgtAt or -10) > 3 end
+function MS.hud(b, h)   -- the VFR_HUD packet, its header length. Altitude: a float in bytes 9 to 12, zeros at the end not sent
+  local function at(k) return k <= b[2] and b[h + k] or 0 end
+  local c, d = at(11), at(12)
+  local e = d % 128 * 2 + math.floor(c / 128)
+  if e > 143 then return end   -- (over 65 km: no height)
+  local a = e == 0 and 0 or (1 + (at(9) + at(10) * 256 + c % 128 * 65536) / 8388608) * 2 ^ (e - 127)
+  s.altFc, s.altNew = math.floor((d > 127 and -a or a) * 10 + 0.5) / 10, true
+end
+-- one bridge frame: MAVLink 1 or 2 packets; only a 9-byte message 0 from component 1 is read (and message 74 for
+-- MS.hud), the rest jumped over. Read until the autopilot is known, then only for Betaflight (its mode)
 function RT.hb(data, off)
   if not s.mavFc and now() - (RT.hbAt or -10) < 5 then RT.hn, RT.hskip = 0, 0 return end
   local last = off + 2 + (data[off + 2] or 0)
@@ -893,16 +908,19 @@ function RT.hb(data, off)
           local len = b[2]
           local total = v2 and (12 + len + (b[3] % 2 == 1 and 13 or 0)) or (8 + len)
           local id = v2 and (b[8] + b[9] * 256 + c * 65536) or c
-          if id ~= 0 or (v2 and b[7] or b[5]) ~= 1 or len ~= 9 then RT.hskip, RT.hn = total - h, 0
-          else RT.htot = total end
-        elseif n == h + 11 then
+          if (v2 and b[7] or b[5]) ~= 1 or not (id == 0 and len == 9 or id == 74 and len <= 20 and MS.noPos()) then
+            RT.hskip, RT.hn = total - h, 0
+          else RT.htot, RT.hid = total, id end
+        elseif n == h + b[2] + 2 then
           -- the autopilot is believed only when the packet's CRC (HEARTBEAT: extra byte 50) is right:
           -- bytes that only looked like a HEARTBEAT (a dropped byte puts a 0xFD / 0xFE in the wrong
           -- place) made an ArduPilot FC read as Betaflight / INAV for a second or two
           local crc = 0xFFFF
-          for k = 2, h + 9 do crc = RT.crc(b[k], crc) end
-          crc = RT.crc(50, crc)
-          if crc % 256 == b[h + 10] and math.floor(crc / 256) == b[h + 11] then RT.hbGot(b, h) end
+          for k = 2, n - 2 do crc = RT.crc(b[k], crc) end
+          crc = RT.crc(RT.hid == 0 and 50 or 20, crc)
+          if crc % 256 == b[n - 1] and math.floor(crc / 256) == b[n] then
+            if RT.hid == 0 then RT.hbGot(b, h) else MS.hud(b, h) end
+          end
           RT.hskip, RT.hn = RT.htot - n, 0
         end
       end
@@ -1932,7 +1950,7 @@ function T.sensorCheck(kind)
   for i = 0, 1 do mod[#mod + 1] = moduleOn(i) and "on" or "off" end
   local ta = telemActive()
   rows.header = string.format("link %s  int %s ext %s  pt %s  fc %s  tlm %s", tostring(kind), mod[1], mod[2],
-    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.fw or s.mavFc and (s.mavFc .. " (MAVLink)") or (s.elrsMav and "AP/PX4 (ELRS MAVLink mode)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
+    (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.fw or s.mavFc and (s.mavFc .. ((s.link ~= "CRSF" or s.elrsMav or now() - (T.bridgeAt or -100) < 10) and " (MAVLink)" or " (MAVLink, no cbridge)")) or (s.elrsMav and "AP/PX4 (ELRS MAVLink mode)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
   if not kind then return rows end
   for _, key in ipairs(CHECK_KEYS) do
     local src = findSource(key, kind)
@@ -2094,6 +2112,7 @@ local function climbFromAlt(kind)
     if s.mavFc ~= "Betaflight" and math.abs(a - s.climbAlt0) < 1 then return end
     s.climbCalc = true
   end
+  if MS.noPos() then s.vspd = AV.vspd(a, s.climbAlt0) return end   -- (the radio's Altitude sensor stands still then)
   if kind == "crsf" then
     local v, u = srcVal("balt", kind)
     if type(v) == "number" then
@@ -2105,7 +2124,7 @@ local function climbFromAlt(kind)
   end
   s.vspd = derivedVspd(a) or 0
 end
--- Betaflight over MAVLink (mLRS mavlinkX), once per 0x5004: height and MSL as over ELRS (readNative; user
+-- Betaflight over MAVLink (mLRS mavlinkX), once per 0x5004 (without a GPS module: MS.hud): height and MSL as over ELRS (readNative; user
 -- 2026-12-25). Disarmed: height 0, MSL = the GPS altitude, with a 3D fix. Armed: Betaflight's height, MSL = the
 -- last GPS altitude before the arm (MS.d) + the height. 0x5002 has the GPS altitude in 10 m steps from 100 m on,
 -- 100 m from 1000 m; mLRS also sends it in 1 m steps in the CRSF GPS frame ("GPS alt" / GAlt sensor, metres or
@@ -2115,7 +2134,7 @@ end
 function MS.bf(kind)
   s.altNew = false
   local alt, a, on, step = s.altFc, s.mslPt, s.armed, 1
-  if a and s.fix >= 3 then
+  if a and s.fix >= 3 and not (MS.noPos() and now() - (s.mslAt or -10) > 3) then   -- (GPS module gone: an old one)
     step = math.abs(a)
     step = step < 100 and 1 or (step < 1000 and 10 or 100)
     local v = kind == "crsf" and srcVal("alt", kind)

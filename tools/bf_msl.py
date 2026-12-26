@@ -11,6 +11,8 @@ value): the radio's GPS altitude ('gps') or height ('alt') sensor, None = there 
 import math
 
 def check(sim, part=None):
+    if part and part >= 21: return no_gps(sim, part - 21)
+    if part is None and not sim.native: no_gps(sim)
     if part and part >= 17: return vario(sim, part - 17)
     if part and part >= 13: return which(sim, part - 12)
     if part is None and sim.native: vario(sim)
@@ -245,3 +247,75 @@ def vario(sim, part=None):
     st.update(keep); st['nobaro'], no[0] = None, was; sim.sensor('gps', None); sim.clear(); T.resetModel()
     assert not bad, ('vario', bad)
     print('Betaflight over CRSF: vario from the altitude when none is sent, sensors left over from another version not used OK')
+
+
+def no_gps(sim, part=None):
+    """Betaflight over mavlinkX without a GPS module (MomoBrut, 2026-12-26: all 0 but the heading): mLRS gets no height, only
+    the bridge (Tx Ser Port = cbridge) has it, in VFR_HUD. bf21, bf24: no GPS module, bf22, bf25: the module lost in
+    flight, bf23: not used where it must not be; None (the regular run): one flight of bf21"""
+    import struct
+    from fake_rawgps import mav, x25
+    T, st, dt = sim.T, sim.st, sim.dt
+    keep = {k: st.get(k, d) for k, d in (('armed', None), ('sats', 14), ('alt', 0), ('altmsl', 0), ('fix', 3), ('vs', 0), ('nogps', None))}
+    f = type('FC', (), {})()
+    def cut(p): return p if f.v == 1 else (p.rstrip(b'\0') or b'\0')   # MAVLink 2 leaves the zeros at the end out
+    def msg(i, extra, p):
+        if f.v == 2: return mav(i, extra, cut(p), f.seq)
+        b = [0xFE, len(p), f.seq & 255, 1, 1, i] + list(p); c = x25([extra], x25(b[1:])); return b + [c & 255, c >> 8]
+    def new(v=2, who=0, bridge=True, ground=0, nogps=True, alt=None, broken=False, lie=0):
+        T.resetModel(); sim.clear(); T.MS.k = None; T.bridgeAt = None
+        f.v, f.who, f.bridge, f.ground, f.h, f.zero, f.seq, f.n, f.broken, f.lie = v, who, bridge, ground, 0.0, 0.0, 0, 0.0, broken, lie
+        st['armed'], st['fix'], st['vs'], st['nogps'], st['sats'] = False, 3, 0, nogps, 14
+        sim.sensor('gps', None if nogps else ground); sim.sensor('alt', alt)
+    def run(secs, climb=0, check=True, vario=None):
+        got = []
+        for i in range(round(secs / dt)):
+            f.h += climb * dt; own = f.h - f.zero
+            if not st['nogps']: st['alt'], st['altmsl'] = own, f.ground + f.h; sim.sensor('gps', int(f.ground + f.h)); sim.sensor('alt', round(own, 1))
+            f.n += dt
+            if f.bridge and f.n >= 0.499:   # Betaflight sends both twice a second
+                f.n, f.seq = 0.0, f.seq + 1; a = bool(st['armed'])
+                hb = struct.pack('<IBBBBB', 1, 2, f.who, 80 + 128 * a, 4 if a else 3, 3)
+                hud = struct.pack('<ffffhH', 0, 0, own + f.lie, 0, 123 if f.seq % 2 else 0, 30 if a else 0)
+                h = msg(74, 20, hud)
+                if f.broken: h[-1] ^= 64
+                b = msg(0, 50, hb) + msg(30, 39, struct.pack('<Iffffff', 1, .1, .2, .3, 0, 0, 0)) + h
+                for k in range(0, len(b), 57): sim.bridge([0x66, f.seq & 255, len(b[k:k + 57])] + b[k:k + 57])
+            sim.step(dt)
+            got.append((T.s.alt, T.s.altMSL, T.s.vspd))
+            if check and i * dt >= 1.2:
+                want = own if st['armed'] else 0
+                assert T.s.alt is not None and abs(T.s.alt - want) <= 0.15 + abs(climb) * 0.95, ('height', T.s.alt, 'true', want, 'armed', st['armed'], vars(f))
+        v = [x[2] or 0 for x in got[len(got) // 2:]]; m = sum(v) / len(v)
+        if vario is not None: assert abs(m - vario) <= 0.4, ('vario', m, 'true', vario, v)
+        return T.s.alt, T.s.altMSL, round(m, 1)
+    def arm(on): st['armed'], f.zero = on, f.h; run(1.2, check=False)
+    if part in (None, 0, 3):
+        for v, alt in {None: ((2, None),), 0: ((2, None), (2, 0.0)), 3: ((2, 12.3), (1, None))}[part]:   # alt: a height sensor left over
+            new(v, alt=alt); run(6, check=False); r = [run(2)]
+            r.append(run(3, 1.0, vario=1.0)); r.append(run(3, -1.0, vario=-1.0)); assert T.s.alt == 0 and T.s.altMSL is None, ('disarmed: 0, no M', r)
+            r.append(run(3, 1.0)); arm(True); r.append(run(2, vario=0)); r.append(run(8, 4.0, vario=4.0)); r.append(run(3, vario=0))
+            assert abs(r[-1][0] - 32) < 0.15 and r[-1][1] is None, ('armed, climbed 32 m, no M', r)
+            r.append(run(12, -3.0, vario=-3.0)); r.append(run(3)); assert abs(r[-1][0] + 4) < 0.15, ('4 m below the arming point', r)
+            arm(False); r.append(run(3)); assert r[-1][:2] == (0, None), ('disarmed', r)
+            assert '(MAVLink)' in T.sensorCheck().header, T.sensorCheck().header
+            if part is not None: print('   no GPS module, MAVLink %d, sensor left over: %s' % (v, alt), r)
+    if part in (1, 4):
+        for ground in (655,) if part == 1 else (20,):   # (20 m: a height near the last sea level is a height all the same)
+            new(ground=ground, nogps=False); run(6, check=False); assert T.s.altMSL == ground and T.s.alt == 0, (T.s.altMSL, T.s.alt)
+            arm(True); run(5, 2.0, check=False); r = [run(3)]; st['nogps'] = True; run(4, check=False)
+            r.append(run(3)); r.append(run(10, 2.0, vario=2.0)); r.append(run(3, vario=0)); r.append(run(5, 2.0)); r.append(run(3))
+            assert all(abs(a - h) < 0.15 and abs(m - ground - h) < 0.15 for (a, m, _), h in zip((r[0], r[1], r[3], r[5]), (10, 10, 30, 40))), ('GPS module lost in flight', ground, r)
+            st['nogps'] = None; run(2, check=False); r.append(run(3)); assert abs(r[-1][0] - 40) < 0.15 and abs(r[-1][1] - ground - 40) < 0.15, ('it is back', r)
+            st['nogps'] = True; run(4, check=False); run(20, -2.0); arm(False); r.append(run(4)); assert r[-1][:2] == (0, None), ('landed without it', r)
+            print('   GPS module lost in flight, field at %d m' % ground, r)
+    if part == 2:
+        new(nogps=False, ground=655, lie=500); run(6, check=False); arm(True); r = run(4, 2.0); run(2); assert abs(T.s.alt - 8) < 0.15 and abs(T.s.altMSL - 663) < 0.15, ('with a GPS module: as before', T.s.alt, T.s.altMSL)
+        new(broken=True); run(8, check=False); assert T.s.alt is None and T.s.altMSL is None, ('damaged packets', T.s.alt)
+        for who in (3, 12):   # ArduPilot, PX4: their VFR_HUD altitude is the sea level
+            new(who=who); run(8, check=False); assert T.s.alt is None and T.s.mavFc is None, ('not Betaflight', who, T.s.alt)
+        new(bridge=False); T.s.mavFc = 'Betaflight'; run(3, check=False); T.s.mavFc = 'Betaflight'; h = T.sensorCheck().header
+        assert T.s.alt is None and 'Betaflight (MAVLink, no cbridge)' in h, (T.s.alt, h)
+        print('   with a GPS module as before, damaged packets, ArduPilot / PX4, no cbridge OK:', h)
+    st.update(keep); sim.sensor('gps', None); sim.sensor('alt', None); sim.clear(); T.resetModel(); T.bridgeAt = None
+    print('Betaflight over MAVLink without a GPS module: height and vario from the mLRS bridge OK')

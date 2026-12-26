@@ -997,8 +997,11 @@ def bfmav_msl_test(part=None):
         k = {'gps': 'GPS alt', 'alt': 'Altitude'}[which]
         if v is None: native_vals.pop(k, None)
         else: native_vals[k] = v
+    bq, popb = [], G._POPBRIDGE   # (frames of the mLRS bridge)
+    G._POPBRIDGE = lambda: (0x82, L.table_from(bq.pop(0))) if bq else None
     bf_msl.check(type('Sim', (), dict(T=T, st=st, native=NATIVE, dt=0.2, now=lambda s: sim_time[0], step=lambda s, dt: step(dt),
-                                      clear=lambda s: None, sensor=lambda s, k, v: sensor(k, v)))(), part)
+                                      clear=lambda s: bq.clear(), sensor=lambda s, k, v: sensor(k, v), bridge=lambda s, d: bq.append(d)))(), part)
+    G._POPBRIDGE = popb
     for k, v in old.items(): sensor({'GPS alt': 'gps', 'Altitude': 'alt'}[k], v)
     widget.page, widget.layout, widget.sumAuto, AP_EXTRA[0], PAINT[0] = keep
     for _ in range(40): step()
@@ -1672,7 +1675,10 @@ if LR2 and not NATIVE:   # LRS has no throttle / RPM block, whatever the setting
     assert 'THR' not in _t and not any('RPM' in t for t in _t), ('LRS shows no THR / RPM', _t)
     widget.thrBlock = 0
     del st['rpm1'], st['rpm2']
-    # capacity setting: 0 mAh big (the % in the note), 1 the % big (the mAh in the note)
+    # capacity setting: 0 mAh big (the % in the note), 1 the % big (the mAh in the note), 2 the mAh used
+    widget.capMode = 2
+    _t = [t for t, c, x in main_drawn()]
+    assert 'mAh used' in _t and '%d' % round(S.mah) in _t and not any('%' in t and 'mAh' in t for t in _t), ('LRS capMode 2', _t, S.mah)
     widget.capMode = 1
     _t = [t for t, c, x in main_drawn()]
     assert any(t.endswith('%') and t[:-1].isdigit() for t in _t) and any(t.endswith(' mAh') for t in _t), ('LRS capMode 1', _t)

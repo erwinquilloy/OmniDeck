@@ -67,8 +67,8 @@ C.ITEMS = {
   -- Neo / OG THR block: throttle (with efficiency), or RPM (ArduPilot RPM1 / RPM2, averaged) with
   -- the throttle as its note; the throttle bar stays either way
   { "thrBlock", "Throttle block shows", { { 0, "Throttle" }, { 1, "RPM" } } },
-  -- LRS: the capacity figure: mAh left with the percent as its note, or the percent with the mAh
-  { "capMode", "Capacity shows (LRS)", { { 0, "mAh (% as note)" }, { 1, "% (mAh as note)" } } },
+  -- LRS: the capacity figure: mAh left with the percent as its note, or the percent with the mAh, or the mAh used
+  { "capMode", "Capacity shows (LRS)", { { 0, "mAh (% as note)" }, { 1, "% (mAh as note)" }, { 2, "mAh used" } } },
   -- LRS REM: the battery kept back, in % of the pack, when working out the flight time left
   { "remRes", "REM reserve (LRS)", { 0, 50, 5, "%", 1 } },
   { "lowVolt", "Low voltage alarm (per cell)", { 0, 450, 5, "V", 100 } },

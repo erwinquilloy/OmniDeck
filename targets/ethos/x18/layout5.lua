@@ -549,15 +549,15 @@ local function live(g, s, u)
   end
   local col = (u.alarmV == 2 and FILL_BAD) or (u.alarmV == 1 and FILL_WARN) or (b.f and fillCol(b.f))
   barRow(g, 1, (u.alarmV and u.alarmV > 0 and not b.f) and 1 or b.f, b.val, b.sub, col)
-  -- capacity left: mAh with the percent under it, or (Setup "Capacity shows") the percent with
+  -- capacity left: mAh with the percent under it, or (Setup "Capacity shows") mAh used, or the percent with
   -- the mAh under it; without a pack size, mAh used
   b, v = barC[2], s.mah
   local left = X.battLeft(s)
-  local pct = u.capMode == 1
+  local pct = u.capMode
   if v ~= b.raw or s.cap ~= b.cap or left ~= b.left or pct ~= b.pct then
     b.raw, b.cap, b.left, b.pct = v, s.cap, left, pct
-    if left and s.cap then
-      if pct then b.val, b.sub = string.format("%d%%", R(left * 100)), string.format("%d mAh", R(s.cap - v))
+    if left and s.cap and pct ~= 2 then
+      if pct == 1 then b.val, b.sub = string.format("%d%%", R(left * 100)), string.format("%d mAh", R(s.cap - v))
       else b.val, b.sub = string.format("%d", R(s.cap - v)), string.format("mAh  %d%%", R(left * 100)) end
     else
       b.val, b.sub = v and string.format("%d", R(v)) or "--", "mAh used"
