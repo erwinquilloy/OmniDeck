@@ -64,7 +64,7 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **PARAMS and TOOLS with INAV 7, 8 and 9.0 over mLRS** (Rx Ser Link Mode = mspX, Tx Ser Port = cbridge, mLRS 1.5.01 or later on the Tx; [what you need](#parameters-and-missions-what-you-need)). Over the other links they still need INAV 9.1, and both pages now say so.
 - **TOOLS, Reboot on ArduPilot:** the page goes to the main page about 1 s after the flight controller has restarted. Over ExpressLRS / Crossfire it stayed at "Reboot: sending...".
 - **M (MSL) on the LRS layout** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)) is now the real altitude above sea level on INAV and Betaflight, over ExpressLRS, Crossfire and mLRS.
-- **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent. Over mLRS, Betaflight's always read 0.
+- **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent, as with Betaflight 4.5 and older over ExpressLRS / Crossfire, also when the model still has the sensors of a newer version. Over mLRS, Betaflight's always read 0.
 - **Voice:** ArduPilot's waypoint call-outs say the number too, and "GPS home acquired" on ArduPilot and INAV ([Voice and alarms](#voice-and-alarms)).
 - **Arming box and "ready to arm" voice** only where the flight controller tells it ([Arming states](#arming-states)).
 - **mAh used on LRS:** a third choice for **Capacity shows (LRS)**, next to mAh left and percent ([Settings](#settings)).
@@ -729,7 +729,7 @@ Flight time, distance flown, furthest from home, maximum altitude, ground speed 
 
 Each value, the radio sensor it comes from, and its reading. "not found" in red means the radio has no such sensor (here INAV with no pitot, so no airspeed, and a receiver with one antenna, so no RSSI2). The header shows the version, the link, whether passthrough is arriving, the flight controller with its firmware version (**fc INAV 9.1.0**) and the Lua time per update. Turn it on with **Sensor check page** and send a photo of it with any report. On a diversity receiver each antenna has a row (**rssi1**, **rssi2**), and over CRSF the main page shows the stronger of the two. The **baro** row is the radio's Altitude sensor (EdgeTX: Alt).
 
-**The firmware version** shows for INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX, for ArduPilot over ExpressLRS, Crossfire and mLRS, and for Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge. Without an answer only the name shows; **(MAVLink, no cbridge)** behind it means that setting is missing.
+**The firmware version** shows for INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX, for ArduPilot over ExpressLRS, Crossfire and mLRS, and for Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge. Without an answer only the name shows; **(MAVLink, no cbridge)** behind it means that setting is missing. Until Betaflight's first "Arming disabled" message, a missing cbridge can also show it as ArduPilot or INAV: switch the radio on before the quad, or check the setting.
 
 When the rows don't all fit (smaller screens such as the TX16S MK2, or the extra S.Port and EdgeTX link lines in the header), the list scrolls under the header (a header line too wide for the screen goes on in the next row): turn the wheel, or drag up and down. A scrollbar at the right edge shows there is more. A tap still turns the page.
 
@@ -1272,6 +1272,7 @@ Post it on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp) with t
 - **Tiles not listed:** check the folder path and capitals, then restart the radio.
 - **Display steps every few seconds on TBS Crossfire with ArduPilot:** Crossfire is in its 50 Hz mode; see [ArduPilot over TBS Crossfire at 50 Hz](#ardupilot-over-tbs-crossfire-at-50-hz). Force 150 Hz on the transmitter for a smooth horizon.
 - **M (MSL) doesn't show on INAV or Betaflight:** it needs a 3D fix, on Betaflight best before arming, and over mLRS Tx Ser Port = cbridge.
+- **Betaflight over mLRS shows no firmware version, or no ALT without a GPS module:** set **Tx Ser Port = cbridge** in the mLRS Lua script (Tx section), then store and restart the module. The version also needs Betaflight 2026.6 or later.
 - **EdgeTX "CPU limit" or widget missing:** run OmniDeck Check; update to EdgeTX 2.11 or later.
 - **PARAMS page says "The flight controller doesn't answer":** check [what you need](#parameters-and-missions-what-you-need). Over ELRS or Crossfire it needs ArduPlane Stratos v2.2.1 or later; over mLRS, Tx Ser Port = cbridge; ELRS in MAVLink mode and Crossfire at 50 Hz can't carry it. Over S.Port / F.Port check the passthrough setting on the receiver's port.
 - **PARAMS page says "Parameters need INAV 9.1 or later on this link" or "Parameters need Betaflight 4.5, 2025.12 or 2026.6":** the flight controller's version is one the page can't work with over this link (it names the version when it knows it). Update it, or use INAV or Betaflight Configurator. INAV 7, 8 and 9.0 work over mLRS with mspX.
