@@ -165,10 +165,10 @@ def which(sim, part=None):
     of several versions on one radio model. part: 1 = 4.5, 2 = 2025.12, 3 = 2026.6, 4 = one model; None: two flights"""
     T, st, dt = sim.T, sim.st, sim.dt; pos = st['lat'], st['lon']; bad = []
     names = {45: '4.5', 25: '2025.12', 26: '2026.6'}
-    def fly(name, ver, home, steps, keep=False, stale=False, late=0.0):
+    def fly(name, ver, home, steps, keep=False, stale=False, late=0.0, skip=None):
         if not keep: T.resetModel(); sim.clear(); T.MS.k = None
         h = h0 = 0.0; t, was, text, turned, worst = 0.0, False, False, -9.0, (0, '')
-        for secs, h1, armed, fix, *drift in steps:
+        for k, (secs, h1, armed, fix, *drift) in enumerate(steps):
             d = drift[0] if drift else 0
             for i in range(round(secs / dt)):
                 h = h0 + (h1 - h0) * min(1, (i + 1) * dt / 3); t += dt       # (reached in 3 s)
@@ -181,7 +181,7 @@ def which(sim, part=None):
                 st['armed'], st['sats'] = text, 14 if fix else 3; st['lat'], st['lon'] = pos if fix else (0.0, 0.0)
                 st['fm'] = ('STAB' if text else 'WAIT*') if ver == 45 else 'ANGL' if text else 'ANGL*' if fix else 'ANGL!'
                 sim.step(dt)
-                if i * dt < 3.8: continue
+                if i * dt < 3.8 or k == skip: continue                       # (skip: below the arming point, sent as 0 up to 2025.12)
                 a, m = T.s.alt, T.s.altMSL
                 e = max(abs(a - (0 if not armed else h + d if ver == 26 else h)) if a is not None else 99 if armed else 0, abs(m - home - h - d) if m is not None else 99 if fix and armed else 0)
                 if e > worst[0]: worst = e, 'Alt %s for %s, M %s for %s, step %s' % (a, h, m, home + h, (secs, h1, armed, fix))
@@ -195,6 +195,7 @@ def which(sim, part=None):
         for home in (3, 8, 15, 27, 655): fly('flight', ver, home, N)
         for home in (8, 655): fly('armed text late', ver, home, N, late=0.6)
         for home in (8, 27, 655): fly('fix lost 2 s after the arm', ver, home, [G, (2, 0, True, True), (4.5, 20, True, False), (4.5, 30, True, True)])
+        for home in (8, 15, 27, 655): fly('down a slope at the arm, back up', ver, home, [G, (1, 0, True, True), (11, -40, True, True), (6, 20, True, True), (4.5, 0, True, True)], skip=2)
         if ver == 26:
             for home in (27, 655): fly('GPS altitude 12 m lower at the arm', ver, home, [G, (1.5, 0, True, True), (4.5, 0, True, True, -12), (4.5, 30, True, True)])
             fly('down a slope at the arm', ver, 655, [G, (1, 0, True, True), (4.5, -30, True, True), (4.5, -60, True, True), (4.5, 20, True, True)])

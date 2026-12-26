@@ -729,8 +729,8 @@ function MS.rel(alt, baro, good, rel, home, t)
   if baro and MS.b0 then
     MS.voteAt = MS.voteAt or now()
     if math.abs(home) >= 30 or now() - MS.voteAt < 10 then
-      local h = baro - MS.b0
-      MS.vote = math.max(-30, math.min(30, (MS.vote or 0) + math.abs(alt - home - h) - math.abs(alt - h)))
+      local h = baro - MS.b0   -- (below the arming point Betaflight up to 2025.12 sends 0, not less)
+      MS.vote = math.max(-30, math.min(30, (MS.vote or 0) + math.abs(alt - home - h) - math.abs(alt - math.max(h, 0))))
     end
     return MS.vote > 0
   end
