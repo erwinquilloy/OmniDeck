@@ -1607,6 +1607,7 @@ local PX4_CRSF = { Manual = true, Altitude = true, ["Altitude Cruise"] = true, [
   Position = true, Cruise = true, Return = true, Mission = true, Auto = true, Acro = true,
   Terminate = true, Offboard = true, Stabilized = true, Unknown = true, ["(unknown)"] = true }
 local function crsfMode(raw)
+  T.fwWant = nil
   if raw == "" then return s.mode, s.armed end
   if raw == "!FS!" then return "FAILSAFE", s.armed end
   if PX4_CRSF[raw] then
@@ -1619,6 +1620,10 @@ local function crsfMode(raw)
   -- "AIR" (acro with airmode active, as INAV 6.x-8.0.x and Betaflight send it, also with airmode
   -- on permanently) is shown and spoken as AIR ("airmode"): showing ACRO hid that airmode was on
   -- (Betaflight, X20S and TX16S 2026-11-09). Over S.Port Betaflight has no airmode flag: ACRO.
+  -- Betaflight 4.5 and older call angle mode STAB, which is also ArduPilot's Stabilize. ANGL only if the flight controller
+  -- itself says "Betaflight 4.x" or older (user, 2026-12-27). It is asked at STAB, and at WAIT* (sent by these versions only)
+  T.fwWant = (name == "STAB" or raw == "WAIT*") and s.fw == nil
+  if name == "STAB" and s.fw and string.find(s.fw, "^Betaflight [1-4]%.") then name = "ANGL" end
   return name, mark == ""
 end
 

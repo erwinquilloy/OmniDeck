@@ -3,7 +3,8 @@
 local _ENV = OD_ENV or _ENV
 --[[
   The flight controller's firmware version for the Sensor check page ("fc INAV 8.0.1"). Loaded when that page
-  is first opened; asks only while it is open and only until it is answered (user, 2026-12-23).
+  is first opened; asks only while it is open and only until it is answered (user, 2026-12-23). Also asked, 4 times and
+  then every 30 s, when a flight mode text STAB needs it (telem.lua crsfMode; user, 2026-12-27).
 
   INAV, Betaflight   MSP_FC_VARIANT (2), then MSP_FC_VERSION (3): over ELRS / Crossfire in CRSF frames, over
                      S.Port / F.Port in S.Port frames, over mLRS through its bridge (Tx Ser Port = cbridge)
@@ -113,7 +114,7 @@ local function send(way)
     return ok and sent ~= false
   end
   local br = T.MS.path == "bridge"
-  if not T.MS.path or V.tries >= 4 then br = V.tries % 2 == 1 end
+  if not V.quiet and (not T.MS.path or V.tries >= 4) then br = V.tries % 2 == 1 end
   if br then return push(0x81, { 0x66, 0, 9, 36, 88, 60, 0, V.cmd, 0, 0, 0, V.crc[V.cmd] }) end
   return push(0x7A, { 0xC8, 0xEA, 0x30 + V.seq, 0, V.cmd, V.cmd })   -- (the checksum last: INAV 7 / 8 want it)
 end
@@ -129,9 +130,9 @@ local function readSport()
   end
 end
 
--- each update while the page is open
-function V.tick(tel)
-  T = tel
+-- each update while the page is open; quiet: another page, for the flight mode
+function V.tick(tel, quiet)
+  T, V.quiet = tel, quiet
   local s, t = T.s, os.clock()
   if T.fwRx ~= V.rx then T.fwRx, V.way = V.rx, nil end   -- just opened
   if s.fw or not T.alive() then V.way = nil return end
@@ -147,7 +148,7 @@ function V.tick(tel)
     if V.cmd then readSport() end
     if s.fw then return end
   end
-  if t - V.at < (V.tries < 4 and 1.5 or 5) or t - T.MS.at < 0.6 then return end   -- (MS.at: the MSL request, one at a time)
+  if t - V.at < (V.tries < 4 and 1.5 or quiet and 30 or 5) or t - T.MS.at < 0.6 then return end   -- (MS.at: the MSL request, one at a time)
   if way == "msp" or way == "sport" then V.cmd = V.cmd or 2 end
   if send(way) then V.at, V.tries = t, V.tries + 1 end
 end

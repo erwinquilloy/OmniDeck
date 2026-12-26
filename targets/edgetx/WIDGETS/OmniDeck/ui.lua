@@ -1671,14 +1671,16 @@ local function wakeup(w)
   -- the LRS layout's MSL: INAV is asked for it (telem.lua MS), not while PARAMS / TOOLS talk to it
   T.mslOn = not OTX and (w.layout == 5 or w.layout == 4) and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS
             and not (PR and PR.inav and PR.inav.dirty)
-  -- the Sensor check page: the flight controller's firmware version is asked for while it is open
-  if w.page == PAGE_CHECK and not OTX then
+  -- the Sensor check page: the flight controller's firmware version is asked for while it is open. Elsewhere only to tell a
+  -- Betaflight's STAB from ArduPilot's (telem.lua crsfMode), not while PARAMS / TOOLS talk to it
+  local quiet = w.page ~= PAGE_CHECK
+  if not OTX and (not quiet or T.fwWant and T.s.fc == "INAV/BF" and T.s.link == "CRSF" and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS) then
     if T.fwMod == nil then
       local ok, m = pcall(need, "fcver.lua")
       T.fwMod = ok and m or false
       justLoaded = true
     end
-    if T.fwMod then T.fwMod.tick(T) end
+    if T.fwMod then T.fwMod.tick(T, quiet) end
   else T.fwRx = nil end
   T.wakeup(w.linkMode)
   local s = T.s
