@@ -11,7 +11,9 @@ value): the radio's GPS altitude ('gps') or height ('alt') sensor, None = there 
 import math
 
 def check(sim, part=None):
+    if part and part >= 17: return vario(sim, part - 17)
     if part and part >= 13: return which(sim, part - 12)
+    if part is None and sim.native: vario(sim)
     # part: 1 - 6 of the full list, 7 = the rest (over CRSF 1 - 3: 27, 655, 1234 m); None (the regular run): the 655 m
     # cases with the sensor, and the rest
     T, st, dt, mav = sim.T, sim.st, sim.dt, not sim.native
@@ -207,3 +209,39 @@ def which(sim, part=None):
     st['lat'], st['lon'] = pos; st['nobaro'] = None
     assert not bad, ('height or sea level at the arm', bad)
     print('Betaflight over CRSF: height or sea level told apart at the arm OK')
+
+
+def vario(sim, part=None):
+    """Betaflight over CRSF: up to 4.5 it sends no climb rate, so the vario comes from the altitude, also when the model still
+    has the VSpd / Alt sensors of a later version (MomoBrut, 2026-12-26: 4.5.2 after 2026.6.2, AGL right, no vario). EdgeTX
+    reads 0 from a sensor that gets nothing, or its last value until the radio is restarted. bf17 ... bf20 (a quarter
+    each); None (the regular run): one flight"""
+    import sys
+    no, T, st, dt = sys.modules['__main__'].NO_VSPD, sim.T, sim.st, sim.dt
+    keep = {k: st.get(k) for k in ('lat', 'lon', 'nobaro', 'fm', 'vs', 'alt', 'armed', 'sats')}; pos, was, bad = (st['lat'], st['lon']), no[0], []
+    def fly(name, new, fix, vs, alt, idle='WAIT*', ground=350):
+        # vs, alt: None = no such sensor, a number = left over and stuck there, 'live' = sent
+        T.resetModel(); sim.clear(); T.MS.k = None; h = 0.0; got = []
+        for secs, climb, armed in ((6, 0, False), (5, 0, True), (6, 3, True), (5, 0, True), (6, -2, True), (4, 0, True)):
+            v = []
+            for i in range(round(secs / dt)):
+                h += climb * dt; own = h if armed else ground + h if fix else h
+                sim.sensor('gps', int((ground + h if fix else -17) if new else max(own, 0)))
+                st['armed'], st['sats'] = armed, 14 if fix else 0; st['lat'], st['lon'] = pos if fix else (0.0, 0.0)
+                st['fm'] = 'ANGL' if armed and new else 'STAB' if armed else idle
+                no[0], st['vs'] = vs is None, climb if vs == 'live' else vs or 0
+                st['nobaro'], st['alt'] = alt is None, round(h, 1) if alt == 'live' else alt or 0
+                sim.step(dt)
+                if i * dt >= secs - 2.5: v.append(T.s.vspd if T.s.vspd is not None else 99)
+            m = sum(v) / len(v); got.append(round(m, 1))
+            if abs(m - climb) > 0.6 or max(abs(x - climb) for x in v) > 1.1: bad.append((name, 'fix' if fix else 'no fix', 'climb', climb, 'shown', round(m, 1)))
+        if part is not None: print('  ', name, 'fix' if fix else 'no fix', got)
+    cases = [('4.5' + n, False, f, v, a, i) for f in (False, True) for n, v, a, i in (
+        (', left over VSpd + Alt', 0, 0, 'WAIT*'), (', no such sensors', None, None, 'WAIT*'), (', VSpd only', 0, None, 'WAIT*'), (', Alt only', None, 0, 'WAIT*'),
+        (', radio not restarted', 0.4, 12.3, 'WAIT*'), (', radio on after the first flight', 0, 0, 'STAB*'), (', the same, VSpd only', 0, None, 'STAB*'),
+        (', the same, radio not restarted', 0.4, 12.3, 'STAB*'))]
+    cases += [(n, True, f, v, 'live', 'ANGL*' if f else 'ANGL!') for f in (False, True) for n, v in (('2025.12 on, both sent', 'live'), ('2025.12 on, no climb rate', None))]
+    for c in cases[:1] if part is None else cases[part::4]: fly(*c)
+    st.update(keep); st['nobaro'], no[0] = None, was; sim.sensor('gps', None); sim.clear(); T.resetModel()
+    assert not bad, ('vario', bad)
+    print('Betaflight over CRSF: vario from the altitude when none is sent, sensors left over from another version not used OK')

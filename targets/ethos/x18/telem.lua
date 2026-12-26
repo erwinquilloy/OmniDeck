@@ -738,6 +738,7 @@ function MS.rel(alt, baro, good, rel, home, t)
 end
 function MS.reset()
   MS.old, MS.b0, MS.vote, MS.voteAt = nil, nil, nil, nil
+  MS.still = {}
   MS.off, MS.noGnd, MS.sea, MS.seaAt, MS.base, MS.h, MS.last, MS.zeroAt = nil, nil, nil, nil, nil, nil, nil, nil
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
@@ -1244,6 +1245,19 @@ function AV.vspd(a, a0)
   end
   if gap > 5 * g + 0.1 then AV.v = 0 end
   return AV.v * math.min(1, math.max(0, 1 - (gap - 1.3 * g - 0.05) / 0.3))
+end
+
+-- A sensor the radio kept from another firmware reads 0 for ever on EdgeTX (its last value until the radio is
+-- restarted): after 2026.6 on the same model Betaflight 4.5, which sends no climb rate, had no vario (MomoBrut,
+-- 2026-12-26). True while v stands still although the altitude a is 2 m from where v would have it (rate: v is a
+-- climb rate); the first change of v clears it
+function MS.dead(key, v, a, rate)
+  if v == nil then return true end
+  MS.still = MS.still or {}
+  local k = MS.still[key]
+  if k == nil or k.v ~= v then MS.still[key] = { v = v, a = a, t = now() } return false end
+  k.dead = k.dead or math.abs(a - k.a - (rate and v * (now() - k.t) or 0)) >= 2
+  return k.dead
 end
 
 -- ---------------------------------------------------------------- native sensors
@@ -1772,6 +1786,7 @@ local function readNative(kind)
     end
   end
   lastArmed = armed
+  local bfc = false
   if alt then
     -- CRSF "Altitude" is already relative to arming on INAV/BF; GPS alt is MSL
     local src = findSource("alt", kind)
@@ -1784,6 +1799,7 @@ local function readNative(kind)
     -- Betaflight without a fix (MomoBrut, 2026-12-26): 2026.6 and later send the GPS's altitude all the same (a
     -- u-blox: -17 m), so it is no height and no sea level then. See MS.noFix
     local bf = isGpsAlt and MS.inav == false and not s.px4crsf
+    bfc = bf
     local good = s.fix == 3 and not (bf and math.abs(alt + 17) < 0.6)
     local baro = nil
     if bf and not MS.old then v, u = srcVal("balt", kind) baro = toM(v, u) end
@@ -1829,9 +1845,14 @@ local function readNative(kind)
       end
     end
   end
-  if s.vspd == nil then
+  if s.vspd == nil or bfc then
     local bv, bu = srcVal("balt", kind)
-    s.vspd = derivedVspd(bv and toM(bv, bu) or alt)
+    bv = bv and toM(bv, bu)
+    if bfc then   -- sensors left over from another version: not used (4.5 and older send neither)
+      if MS.old or MS.dead("balt", bv, alt) then bv = nil end
+      if MS.old or MS.dead("vspd", s.vspd, bv or alt, true) then s.vspd = nil end
+    end
+    if s.vspd == nil then s.vspd = derivedVspd(bv or alt) end
   end
   if s.lat and s.homeLat then s.homeDist, s.homeBrg = T.distBrg(s.lat, s.lon, s.homeLat, s.homeLon) end
 end
