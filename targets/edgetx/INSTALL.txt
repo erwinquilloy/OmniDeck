@@ -59,6 +59,8 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
   origin set", about 10 s after a good 3D fix, with or without a compass) or when INAV has set its home;
   only while disarmed. It doesn't mean ready to arm. INAV over F.Port, S.Port, ELRS and Crossfire (on
   the last two not with nav_extra_arming_safety = ON), not over mLRS, which doesn't pass it on.
+- Betaflight 4.5 and older over CRSF: angle mode is spoken now, and shows as ANGL, as on newer versions.
+  It showed STAB, without a sound. OmniDeck asks for the firmware version first; ArduPilot keeps its STAB.
 - Arming box on the horizon (and the "ready to arm" voice): shown only where the flight controller
   tells it. Hidden for INAV, Betaflight and PX4 over MAVLink, where "CHECKING ARMING" stayed for ever
   or a PX4 got a READY TO ARM that meant nothing, and for Betaflight 4.5 and older over ELRS /

@@ -303,13 +303,118 @@ def versions(new, go, S, T, page, link, shot=lambda name: []):
     def ap_sport():
         f, n = ask(9, 'sport', '', (4, 6, 3), 'OK', 'ArduPilot'); assert not f.log, ('ArduPilot over S.Port was asked', f.log)
         print('Sensor check: ArduPilot over S.Port: the name, nothing sent OK')
-    return {'crsf': [msp_crsf, msp_bf], 'sport': [msp_sport], 'ap': [ap, ap_bf], 'apsport': [ap_sport]}[link] + [longest]
+
+    # --- flight mode text STAB (user, 2026-12-27): Betaflight 4.5 and older call angle mode so, ArduPilot its Stabilize.
+    # ANGL (and its sound) only after the flight controller has said "Betaflight 4.x"
+    import os, sys
+    main = sys.modules['__main__']
+    words = ('acro', 'angle', 'horizon', 'stabilize', 'stab', 'airmode')
+
+    def show(text, secs, pg=1):
+        """the names shown one after the other, what the voice says (or asks for: there is no stab.wav), the frames sent"""
+        f, seen = show.f, []; n = len(f.log); page(pg, 3); del main.played[:]
+        for i in range(round(secs / 0.2)):
+            go(text, 0.0, 0.2); m = S().mode
+            if i > 1 and (not seen or m != seen[-1]): seen.append(m)      # (EdgeTX reads the text 5 times a second)
+        said = [w for w in (os.path.basename(str(x)).replace('.wav', '') for x in main.played) if w in words]
+        return seen, said, [c for _, c in f.log[n:]]
+
+    def fc(variant, vers, lk='crsf', delay=0.3):
+        f = show.f = new(9, lk, 655); f.variant, f.vers, f.delay = variant, vers, delay
+        push, f.asks = f.push, []                                          # asks: the mode OmniDeck had at each version question
+        def rec(cmd, data, t):
+            if cmd == 0x7A: f.asks.append(S().mode)
+            return push(cmd, data, t)
+        f.push = rec
+        return f
+
+    def late(f, n):
+        """the questions since the n-th: one at most, and only while the text read last was still STAB (it is read 5 times a second)"""
+        return len(f.asks) - n <= 1 and set(f.asks[n:]) <= {'STAB'}
+
+    def stab_bf():
+        for v in ((4, 3, 2), (4, 4, 3), (4, 5, 0), (4, 5, 3)):
+            fc('BTFL', v); a = show('STAB*', 6)                            # no GPS, angle mode from the start
+            assert a[0] == ['STAB', 'ANGL'] and a[1].count('angle') == 1 and a[2] == [0x7A] * 2, ('asked once, then ANGL', v, a)
+            b, c, d = show('STAB', 4), show('ACRO', 3), show('STAB', 3)
+            assert b == (['ANGL'], [], []) and c == (['ACRO'], ['acro'], []) and d == (['ANGL'], ['angle'], []), ('armed', v, b, c, d)
+        fc('BTFL', (4, 5, 3)); a = show('WAIT*', 5); b = show('STAB', 3)   # GPS on: known before the arm
+        assert a[0] == ['WAIT'] and a[2] == [0x7A] * 2 and b == (['ANGL'], ['angle'], []), ('GPS on', a, b)
+        fc('BTFL', (4, 5, 3), delay=2.5); a = show('STAB*', 12); assert a[0] == ['STAB', 'ANGL'], ('slow telemetry', a)
+        for pg in (6, 7):                                                  # PARAMS / TOOLS use MSP themselves: not asked there
+            fc('BTFL', (4, 5, 3)); show('ACRO*', 1); show('STAB*', 3, pg)
+            assert S().mode == 'STAB' and T.fwRx is None, ('page', pg, S().mode)
+        a = show('STAB*', 4); assert a[0][-1] == 'ANGL', ('page left', a)
+        print('STAB: Betaflight 4.3.2 / 4.4.3 / 4.5.0 / 4.5.3 say their version, then ANGL and "angle" OK')
+
+    def stab_others():
+        # whatever an ArduCopter or ArduPlane without passthrough sends, it keeps its STAB: it answers no such question
+        for text in ('STAB', 'STAB*'):
+            fc('', (4, 6, 3), 'none'); a = show(text, 45)
+            assert a[0] == ['STAB'] and 'angle' not in a[1] and 4 <= len(a[2]) <= 6, ('ArduPilot without passthrough', text, a)
+        f = fc('', (4, 6, 3), 'none'); k = 0
+        for m in ('ACRO ALTH AROT ARTL ATRM ATUN AUTO AVOI BRAK CIRC CRSH CRUS DETE DOCK DRIF FBWA FBWB FHLD FLIP FOLL GNGP GUID HOLD INIT L2QL LAND LOIT MANU '
+                  'PHLD POSH QACO QATN QHOV QLND QLOT QRTL QSTB RTL. SMPL SPRT SRTL STER STRK SURF SYSI THML THRW TKOF TRAN TRTL VELO ZIGZ').split():
+            for mark in ('*', ''):
+                n = len(f.asks); go(m.replace('.', ' ') + mark, 0.0, 0.6); assert S().mode == m.replace('.', ' '), ('ArduPilot', m, S().mode)
+                assert late(f, n), ('asked at', m, f.asks[n:]); go('STAB' + mark, 0.0, 0.6); assert S().mode == 'STAB', ('after', m, S().mode); k += 1
+        # a Betaflight, then an ArduCopter on the same model: the version is forgotten with the lost telemetry
+        f = fc('BTFL', (4, 5, 3)); assert show('STAB*', 5)[0][-1] == 'ANGL'
+        S().lastRx = S().lastRx - 10; f.link = 'none'; a = show('STAB*', 10); assert a[0] == ['STAB'], ('Betaflight, then ArduCopter', a)
+        # ArduPilot's MSP says "ARDU" (AP_MSP, on its own serial port only): even if that came through, STAB stays
+        fc('ARDU', (4, 6, 3)); a = show('STAB*', 6); assert a[0] == ['STAB'] and S().fw == 'ARD 4.6.3', ('an answer from ArduPilot', a, S().fw)
+        # the last text of the flight before is read once more, then an INAV is there: the question is off again
+        for x in ('OK', 'WAIT', 'ACRO', 'Position'):
+            f = fc('INAV', (8, 0, 1), 'none'); go('STAB', 0.0, 0.6); a = show(x, 8)
+            assert a[0][-1] == x and len(a[2]) <= 1 and T.fwRx is None, ('STAB of the flight before, then', x, a)
+        # Betaflight 2025.12 and later have ANGL; INAV, PX4: never asked
+        fc('BTFL', (25, 12, 5)); a = show('STAB*', 6); assert a[0] == ['STAB'], ('only 4.5 and older', a)
+        for who, texts in (('BTFL', ('ACRO!', 'ACRO*', 'ANGL*', 'ANGL', 'HOR', 'AIR', 'RTH', '!FS!')), ('INAV', ('WAIT', 'OK', '!ERR', 'ANGL', 'ACRO', 'AIR', 'HOR', 'MANU', 'RTH')),
+                           ('PX4 ', ('Stabilized', 'Position', 'Acro'))):
+            f = fc(who, (9, 1, 0))
+            for x in texts:
+                n = len(f.asks); a = show(x, 1.6); want = 'FAILSAFE' if x == '!FS!' else x if x == '!ERR' else x.rstrip('*!?')
+                assert a[0] == [want] and late(f, n), (who, x, a, f.asks[n:])
+        print('STAB: ArduPilot keeps it after each of %d mode texts and is not asked at any other mode; INAV, PX4, Betaflight 2025.12+ as before OK' % k)
+
+    def stab_ap():
+        """an ArduPilot's text comes alone until its passthrough starts, over mLRS with the "*": STAB, then STABILIZE. A PX4 over
+        mLRS sends STAB too, always as mode 0: STABILIZE until its text names a PX4 mode, then Stabilized (px4FromText)"""
+        st, etx, feed = main.st, hasattr(main, 'sensor_list'), main.feed
+        keep, stat = dict(st), getattr(main, 'CRSF_STAT', [0]); stat0, stat[0] = stat[0], True
+        def alone(txt):
+            if not etx: st['cfm'] = txt; return lambda pkts: feed([])
+            if 'FM' not in main.sensor_list: main.sensor_list.append('FM')
+            return lambda: main.native.update({'FM': txt, 'RQly': 96, '1RSS': -72})
+        for who, frame, mode in (('copter', 2, 0), ('plane', 1, 2)):
+            for txt in ('STAB*', 'STAB'):
+                for wait in (0.6, 2, 9):
+                    main.feed = alone(txt); fc('', (4, 6, 3), 'none'); st['frame'], st['mode'] = frame, mode
+                    go(txt, 0.0, 1); T.resetModel()                        # (what the flight before left is read first)
+                    if etx: main.feed()
+                    a = show(txt, wait); main.feed = feed; b = show(txt, 4)
+                    seen, said = a[0] + [m for m in b[0] if m not in a[0]], a[1] + b[1]
+                    assert set(seen) <= {'STAB', 'STABILIZE'} and seen[-1] == 'STABILIZE' and 'angle' not in said and said.count('stabilize') <= 1, (who, txt, wait, a, b)
+        def text(txt):                                                     # the text beside the passthrough
+            if etx: main.native['FM'] = txt
+            else: st['cfm'] = txt
+        main.feed = alone('STAB*'); fc('', (4, 6, 3), 'none'); st['frame'], st['mode'] = 2, 0
+        go('STAB*', 0.0, 1); T.resetModel()
+        if etx: main.feed()
+        a = show('STAB*', 2); main.feed = feed; text('POSI*'); b = show('POSI*', 5); text('STAB*'); c = show('STAB*', 3); text('STAB'); d = show('STAB', 3)
+        assert a[0] == ['STAB'] and b[0][-1] == 'Position' and c[0] == d[0] == ['Stabilized'] and S().px4 and 0x7A not in c[2] + d[2], ('PX4 over mLRS', a, b, c, d)
+        assert 'angle' not in a[1] + b[1] + c[1] + d[1], ('PX4 over mLRS, voice', a, b, c, d)
+        stat[0] = stat0; st.clear(); st.update(keep)
+        if etx: main.native.pop('FM', None); main.sensor_list.remove('FM')
+        print('STAB: ArduCopter / ArduPlane until the passthrough starts: STAB, then STABILIZE, said once; PX4 over mLRS: Stabilized OK')
+    return {'crsf': [msp_crsf, msp_bf, stab_bf, stab_others], 'sport': [msp_sport], 'ap': [ap, ap_bf, stab_ap], 'apsport': [ap_sport]}[link] + [longest]
 
 
 def run(new, go, S, T, more=(), msl=True):
     """All of them, or with OD_MSLTEST=2/4 the second of four parts (parts run side by side)."""
     import os
     c = (cases(new, go, S, T) if msl else []) + list(more)
+    if os.environ.get('OD_MSLTEST', '')[:4] == 'stab': c = [f for f in c if f.__name__.startswith(os.environ['OD_MSLTEST'])]   # (only the texts STAB)
     k, n = (int(x) for x in (os.environ.get('OD_MSLTEST', '1') + '/1').split('/')[:2]) if '/' in os.environ.get('OD_MSLTEST', '') else (1, 1)
     for f in c[k - 1::n]: f()
     print('MSL tests, part %d of %d: %d of %d checks OK' % (k, n, len(c[k - 1::n]), len(c)))
