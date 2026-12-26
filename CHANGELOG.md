@@ -61,6 +61,8 @@ Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **Betaflight over ExpressLRS / Crossfire, height or sea level:** older versions switch their GPS altitude to the height at the arm, 2026.6 and later don't. OmniDeck now tells them apart with the barometer. Before, up to 2025.12 the height read low by the field's own altitude on fields about 4 to 10 m above the sea, and on 2026.6 and later a fix lost or an altitude jump in the first 5 s after arming could show the sea level as the height for the whole flight.
 - **Betaflight over mLRS MAVLink / mavlinkX** (Tx Ser Port = cbridge): height and MSL now work as over ExpressLRS. MSL moves in 1 m steps with the radio's GPS alt sensor (EdgeTX: GAlt); before, it moved in 10 m steps from 100 m above sea level, and so seemed to stand still.
 - **Vertical speed:** worked out from the altitude when the receiver sends none (ExpressLRS, Crossfire). Betaflight over mLRS always sends 0, so it is worked out there too; with mLRS 1.5 or later it follows a climb in about 1 s.
+- **Betaflight over mLRS MAVLink / mavlinkX without a GPS module** (Tx Ser Port = cbridge): the height and the vertical speed work now. mLRS takes the height from a message Betaflight sends only with a GPS module, so nothing but the heading showed. The same when the GPS module drops out in flight.
+- **Vertical speed bar on the HUD:** red with a white edge while sinking. The orange was hard to see on the brown ground. Suggested by MomoBrut.
 
 MSL and vertical speed on Betaflight reported and tested by [MomoBrut](https://github.com/MomoBrut).
 
@@ -75,12 +77,13 @@ MSL and vertical speed on Betaflight reported and tested by [MomoBrut](https://g
 
 ### Sensor check
 
-- **The flight controller's firmware version** next to its name ("fc INAV 8.0.1"): INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ExpressLRS, Crossfire and mLRS; Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge.
+- **The flight controller's firmware version** next to its name ("fc INAV 8.0.1"): INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ExpressLRS, Crossfire and mLRS; Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge; when it is missing the page says "no cbridge".
 - A row for each antenna (**rssi1**, **rssi2**) on a diversity receiver; over CRSF the main page shows the stronger of the two. Reported by [MomoBrut](https://github.com/MomoBrut).
 - A **baro** row (the radio's Altitude sensor), the mission on its own line, and header lines too wide for the screen go on in the next row.
 
 ### Settings
 
+- **Capacity shows (LRS):** a third choice, **mAh used**. The bar still shows what is left.
 - **Battery mAh (INAV/BF only)** changes in steps of 50 mAh (it was 100 on EdgeTX).
 
 ## OmniDeck 1.1.0

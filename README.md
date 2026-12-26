@@ -67,6 +67,7 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent. Over mLRS, Betaflight's always read 0.
 - **Voice:** ArduPilot's waypoint call-outs say the number too, and "GPS home acquired" on ArduPilot and INAV ([Voice and alarms](#voice-and-alarms)).
 - **Arming box and "ready to arm" voice** only where the flight controller tells it ([Arming states](#arming-states)).
+- **mAh used on LRS:** a third choice for **Capacity shows (LRS)**, next to mAh left and percent ([Settings](#settings)).
 - **Sensor check** ([Sensor check](#sensor-check)): the flight controller's firmware version, a row for each antenna (RSSI1, RSSI2) and a **baro** row.
 - **Home-centred map** ([Map](#map)): no longer zooms in and out near the edge of the map. **Fixed map view:** home stays in place.
 - **Betaflight or INAV over mLRS MAVLink, and ExpressLRS MAVLink mode:** no mission **EDIT** button and no mission download, as no mission can be sent there (as with PARAMS and TOOLS).
@@ -590,7 +591,7 @@ Yellow pins mark the top bar and the HUD, blue pins the top-right panel and the 
 | 14 | **Altitude tape and value box:** altitude above home. |
 | 15 | **Pitch ladder:** a line every 10°, short marks at 5°. |
 | 16 | **Aircraft symbol:** the yellow wings and dot; the horizon moves around it. |
-| 17 | **Vertical speed bar** on the HUD's right edge: green climbing, orange sinking, full at ±5 m/s. |
+| 17 | **Vertical speed bar** on the HUD's right edge: green climbing, red with a white edge sinking, full at ±5 m/s. |
 | 18 | **Sky and ground.** While disarmed the arming state shows here, under the aircraft symbol. |
 | 19 | **Latest status message** in the bottom bar, coloured by severity. |
 
@@ -657,6 +658,7 @@ The altitude tape and **ALT** show the height above the arming point (Betaflight
 - Betaflight 4.3 never sends the altitude above sea level: M isn't right there, ALT is. In flight ALT is the flight controller's own height. Betaflight 2026.6 or later over ExpressLRS / Crossfire sends only the GPS altitude: there ALT and M also follow the GPS altitude's wander.
 - **Betaflight over ExpressLRS / Crossfire, armed without a 3D fix:** ALT comes from the barometer and M stays off until there is a fix (up to Betaflight 2025.12: until the next arming with a fix). On a board without a barometer, ALT starts at the first fix (up to Betaflight 2025.12 it stays at 0 until the next arming with a fix). If the fix is lost in flight, ALT goes on with the barometer.
 - **Betaflight over mLRS:** M moves in 1 m steps when the radio has the **GPS alt** sensor (EdgeTX: **GAlt**). Without it, in 10 m steps from 100 m above sea level: discover the sensors again with a GPS fix.
+- **Betaflight over mLRS without a GPS module:** ALT and the vertical speed come through Tx Ser Port = cbridge. Without cbridge there is no ALT, as mLRS takes it from a message Betaflight sends only with a GPS module.
 - For the first second after arming Betaflight over mLRS, ALT stays at 0 on purpose.
 
 ## Changing pages
@@ -727,7 +729,7 @@ Flight time, distance flown, furthest from home, maximum altitude, ground speed 
 
 Each value, the radio sensor it comes from, and its reading. "not found" in red means the radio has no such sensor (here INAV with no pitot, so no airspeed, and a receiver with one antenna, so no RSSI2). The header shows the version, the link, whether passthrough is arriving, the flight controller with its firmware version (**fc INAV 9.1.0**) and the Lua time per update. Turn it on with **Sensor check page** and send a photo of it with any report. On a diversity receiver each antenna has a row (**rssi1**, **rssi2**), and over CRSF the main page shows the stronger of the two. The **baro** row is the radio's Altitude sensor (EdgeTX: Alt).
 
-**The firmware version** shows for INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX, for ArduPilot over ExpressLRS, Crossfire and mLRS, and for Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge. Without an answer only the name shows.
+**The firmware version** shows for INAV and Betaflight over ExpressLRS, Crossfire, S.Port, F.Port and mLRS mspX, for ArduPilot over ExpressLRS, Crossfire and mLRS, and for Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX. mLRS needs Tx Ser Port = cbridge. Without an answer only the name shows; **(MAVLink, no cbridge)** behind it means that setting is missing.
 
 When the rows don't all fit (smaller screens such as the TX16S MK2, or the extra S.Port and EdgeTX link lines in the header), the list scrolls under the header (a header line too wide for the screen goes on in the next row): turn the wheel, or drag up and down. A scrollbar at the right edge shows there is more. A tap still turns the page.
 
@@ -1018,8 +1020,8 @@ On 800 x 480 (TX16S MK3): OG, Neo, Blitz and LRS.
 | ![EdgeTX OG on 800 x 480](docs/screens/edgetx_main_800x480.png) | ![EdgeTX Neo on 800 x 480](docs/screens/edgetx_main_neo_800x480.png) |
 | **Blitz** | **LRS** |
 | ![EdgeTX Blitz on 800 x 480](docs/screens/edgetx_main_blitz_800x480.png) | ![EdgeTX LRS on 800 x 480](docs/screens/edgetx_main_lrs_800x480.png) |
-| **LRS with Average cell and %** | |
-| ![EdgeTX LRS, average cell and percent](docs/screens/edgetx_main_lrs_cell_pct.png) | |
+| **LRS with Average cell and %** | **LRS with mAh used** |
+| ![EdgeTX LRS, average cell and percent](docs/screens/edgetx_main_lrs_cell_pct.png) | ![EdgeTX LRS, mAh used](docs/screens/edgetx_main_lrs_used.png) |
 
 The PARAMS page and the mission editor work the same on EdgeTX, in full screen. The editor's buttons fit the 480 x 272 screen of the TX16S MK2.
 
@@ -1068,7 +1070,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | Logo file (Ethos) | None · PNGs in `logos/` | For the Logo file panel. It fills the panel, proportions kept. |
 | Battery block shows | Battery voltage · Average cell | On OG, Neo, Blitz and LRS. Average cell: the gauge shows the cell voltage and a small line the pack (BATT 15.8V); otherwise the other way round (AVE CELL 3.95V). The cell count comes from **Battery cells**, or from the voltage. |
 | Throttle block shows | Throttle · RPM | Neo and OG. RPM: ArduPilot's RPM1 / RPM2 (averaged), the throttle as the small line. See [RPM in the throttle block](#rpm-in-the-throttle-block). |
-| Capacity shows (LRS) | mAh (% as note) · % (mAh as note) | LRS only: the capacity bar's figure is the mAh left with the percent under it (the default), or the percent with the mAh under it. Without a battery capacity it shows the mAh used. |
+| Capacity shows (LRS) | mAh (% as note) · % (mAh as note) · mAh used | LRS only: the capacity bar's figure is the mAh left with the percent under it (the default), the percent with the mAh under it, or the mAh used (new in 1.1.1). The bar always shows what is left. Without a battery capacity it shows the mAh used. |
 | REM reserve (LRS) | 0 to 50 % (20 %) | LRS only: the part of the pack kept back when working out **REM**, the flight time left. See [Main page layouts](#main-page-layouts). |
 | **Map** | | |
 | Map orientation | North up · Heading up | A tiled map is always north up. |
