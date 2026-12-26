@@ -75,6 +75,7 @@ MSL and vertical speed on Betaflight reported and tested by [MomoBrut](https://g
 
 - **Waypoint numbers on ArduPilot:** "Reached waypoint", "Passed waypoint" and "Reached command" now say the number too, in the radio's own voice, on every lap.
 - **"GPS home acquired"**, only while disarmed: when ArduPilot has taken its position from the GPS (its message "EKF3 IMU0 origin set", about 10 s after a good 3D fix), or when INAV has set its home. It doesn't mean ready to arm. INAV: over S.Port, F.Port, ExpressLRS and Crossfire (on the last two not with `nav_extra_arming_safety` = ON), not over mLRS, which doesn't pass it on.
+- **Angle mode on Betaflight 4.5 and older over ExpressLRS / Crossfire:** spoken now ("angle"), and shown as **ANGL**, as on newer versions. It showed STAB, the word these versions send, and had no sound. OmniDeck asks the flight controller for its firmware version first, so STAB shows for a moment and ArduPilot keeps its own STAB.
 
 ### Sensor check
 

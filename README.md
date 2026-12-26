@@ -66,7 +66,7 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **M (MSL) on the LRS layout** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)) is now the real altitude above sea level on INAV and Betaflight, over ExpressLRS, Crossfire and mLRS.
 - **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent, as with Betaflight 4.5 and older over ExpressLRS / Crossfire, also when the model still has the sensors of a newer version. Over mLRS, Betaflight's always read 0.
 - **MAX ALT in the flight summary** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)): no longer the field's own altitude instead of the highest height, on Betaflight up to 2025.12 over ExpressLRS / Crossfire.
-- **Voice:** ArduPilot's waypoint call-outs say the number too, and "GPS home acquired" on ArduPilot and INAV ([Voice and alarms](#voice-and-alarms)).
+- **Voice:** ArduPilot's waypoint call-outs say the number too, "GPS home acquired" on ArduPilot and INAV, and angle mode is spoken on Betaflight 4.5 and older ([Voice and alarms](#voice-and-alarms)).
 - **Arming box and "ready to arm" voice** only where the flight controller tells it ([Arming states](#arming-states)).
 - **mAh used on LRS:** a third choice for **Capacity shows (LRS)**, next to mAh left and percent ([Settings](#settings)).
 - **Sensor check** ([Sensor check](#sensor-check)): the flight controller's firmware version, a row for each antenna (RSSI1, RSSI2) and a **baro** row.
@@ -571,7 +571,7 @@ Yellow pins mark the top bar and the HUD, blue pins the top-right panel and the 
 
 | | |
 |---|---|
-| 1 | **Flight mode** as the flight controller names it (FBWA, AUTO, RTL, ANGL, ACRO, AIR...). Spoken on each change. |
+| 1 | **Flight mode** as the flight controller names it (FBWA, AUTO, RTL, ANGL, ACRO, AIR...). Spoken on each change. Betaflight 4.5 and older send STAB for angle mode over ExpressLRS / Crossfire: OmniDeck asks for the firmware version and then shows ANGL, as on newer versions. ArduPilot keeps its STAB. |
 | 2 | **Arm state:** ARMED in red, DISARMED in grey. **NO TELEMETRY** replaces both when the link drops. |
 | 3 | **Model name** from the radio. |
 | 4 | **Radio battery** (TX voltage). |
