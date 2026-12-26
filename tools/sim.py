@@ -702,6 +702,7 @@ def feed(pkts):
             'Flight mode': st.get('fm') or ('ANGL' if st['armed'] else 'ANGL*' if BF_TEXT[0] else 'OK'), 'SportMode': st.get('sm') or (14 if st['armed'] else 1)})
         native_units['GPS speed'] = consts['UNIT_KILOMETER_PER_HOUR']
         if NO_VSPD[0]: native_vals.pop('VSpeed', None)
+        if st.get('nobaro'): native_vals.pop('Altitude', None)
         if st.get('pitot'):
             native_vals['Airspeed'] = st['as'] * 3.6
             native_units['Airspeed'] = consts['UNIT_KILOMETER_PER_HOUR']
@@ -1001,7 +1002,7 @@ def bfmav_msl_test(part=None):
     for k, v in old.items(): sensor({'GPS alt': 'gps', 'Altitude': 'alt'}[k], v)
     widget.page, widget.layout, widget.sumAuto, AP_EXTRA[0], PAINT[0] = keep
     for _ in range(40): step()
-if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf7
+if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf12
 if os.environ.get('OD_MSLTEST'): msl_test(); sys.exit(0)   # (only this: the MSL and the firmware version)
 if R9:
     assert R9_CREATED == R9_NEEDS, 'R9: the missing INAV sensors are created %s' % sorted(hex(a) for a in R9_CREATED)

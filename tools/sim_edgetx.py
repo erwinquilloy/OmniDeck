@@ -559,6 +559,7 @@ def feed():
                        'Roll': st['roll'], 'Ptch': -st['pitch'], 'RxBt': st['volt'], 'Curr': st['curr'],
                        'Capa': st['mah']})
         if NO_VSPD[0]: native.pop('VSpd', None)
+        if st.get('nobaro'): native.pop('Alt', None)
         if SPORT:
             native.update({'Tmp1': st.get('tmp1') or (14 if st['armed'] else 1), 'RSSI': 88 - feed_n[0] % 2, 'VFAS': st['volt']})
             for k in ('RxBt', 'Capa', 'Yaw'): native.pop(k, None)
@@ -816,7 +817,7 @@ def bfmav_msl_test(part=None):
                                       clear=lambda s: crsf_q.clear(), sensor=lambda s, k, v: _sensor(k, v)))(), part)
     wd.page, wd.layout, wd.sumAuto, REFRESH_S = _keep
     step(0.2, 40)
-if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf7
+if os.environ.get('OD_MSLTEST', '')[:2] == 'bf': bfmav_msl_test(int(os.environ['OD_MSLTEST'][2:])); sys.exit(0)   # bf1 ... bf12
 if os.environ.get('OD_MSLTEST'): msl_test(); sys.exit(0)   # (only this: the MSL and the firmware version; 1/4 ... 4/4: in parts)
 
 # OD_QTEST=1 (with --native, OD_QRACE=0.02): the one Lua queue under a steady stream, as on the radio: 31
