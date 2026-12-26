@@ -653,7 +653,9 @@ The altitude tape and **ALT** show the height above the arming point (Betaflight
 | **Betaflight**, mLRS MAVLink / mavlinkX (Tx Ser Port = cbridge) | the same | the same |
 | **INAV**, ExpressLRS / Crossfire / mLRS mspX (Tx Ser Port = cbridge) | M = INAV's GPS altitude, asked once it has a 3D fix | M = the ground's altitude + the height |
 
-- The ground's altitude is the last GPS altitude before arming, so M doesn't jump at the arm, and in flight it doesn't follow the GPS altitude's own wander. A GPS altitude can be 5 to 10 m off.
+- The ground's altitude is the last GPS altitude before arming, so M doesn't jump at the arm. A GPS altitude can be 5 to 10 m off.
+- Betaflight 4.3 never sends the altitude above sea level: M isn't right there, ALT is. In flight ALT is the flight controller's own height. Betaflight 2026.6 or later over ExpressLRS / Crossfire sends only the GPS altitude: there ALT and M also follow the GPS altitude's wander.
+- **Betaflight over ExpressLRS / Crossfire, armed without a 3D fix:** ALT comes from the barometer and M stays off until there is a fix (up to Betaflight 2025.12: until the next arming with a fix). On a board without a barometer, ALT starts at the first fix (up to Betaflight 2025.12 it stays at 0 until the next arming with a fix). If the fix is lost in flight, ALT goes on with the barometer.
 - **Betaflight over mLRS:** M moves in 1 m steps when the radio has the **GPS alt** sensor (EdgeTX: **GAlt**). Without it, in 10 m steps from 100 m above sea level: discover the sensors again with a GPS fix.
 - For the first second after arming Betaflight over mLRS, ALT stays at 0 on purpose.
 
@@ -1267,7 +1269,7 @@ Post it on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp) with t
 - **No flight summary:** the aircraft has to be armed for at least 10 s.
 - **Tiles not listed:** check the folder path and capitals, then restart the radio.
 - **Display steps every few seconds on TBS Crossfire with ArduPilot:** Crossfire is in its 50 Hz mode; see [ArduPilot over TBS Crossfire at 50 Hz](#ardupilot-over-tbs-crossfire-at-50-hz). Force 150 Hz on the transmitter for a smooth horizon.
-- **M (MSL) doesn't show on INAV or Betaflight:** it needs a 3D fix, and over mLRS Tx Ser Port = cbridge.
+- **M (MSL) doesn't show on INAV or Betaflight:** it needs a 3D fix, on Betaflight best before arming, and over mLRS Tx Ser Port = cbridge.
 - **EdgeTX "CPU limit" or widget missing:** run OmniDeck Check; update to EdgeTX 2.11 or later.
 - **PARAMS page says "The flight controller doesn't answer":** check [what you need](#parameters-and-missions-what-you-need). Over ELRS or Crossfire it needs ArduPlane Stratos v2.2.1 or later; over mLRS, Tx Ser Port = cbridge; ELRS in MAVLink mode and Crossfire at 50 Hz can't carry it. Over S.Port / F.Port check the passthrough setting on the receiver's port.
 - **PARAMS page says "Parameters need INAV 9.1 or later on this link" or "Parameters need Betaflight 4.5, 2025.12 or 2026.6":** the flight controller's version is one the page can't work with over this link (it names the version when it knows it). Update it, or use INAV or Betaflight Configurator. INAV 7, 8 and 9.0 work over mLRS with mspX.
