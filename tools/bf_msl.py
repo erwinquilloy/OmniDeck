@@ -11,6 +11,7 @@ value): the radio's GPS altitude ('gps') or height ('alt') sensor, None = there 
 import math
 
 def check(sim, part=None):
+    if part and part >= 13: return which(sim, part - 12)
     # part: 1 - 6 of the full list, 7 = the rest (over CRSF 1 - 3: 27, 655, 1234 m); None (the regular run): the 655 m
     # cases with the sensor, and the rest
     T, st, dt, mav = sim.T, sim.st, sim.dt, not sim.native
@@ -32,6 +33,7 @@ def check(sim, part=None):
             st['altmsl'], st['fm'] = gps, 'ANGL' if st['armed'] else 'ANGL*'
             st['alt'] = gps if f.old and not f.on else f.h - f.zero
             if f.galt: sim.sensor('gps', int(st['alt'] if sim.native and f.old else gps) * f.galt)
+            if sim.native: st['alt'] = f.h                                # (the barometer sensor: from power-up on)
             if mav: T.s.mavFc = f.who
             sim.step(dt)
             m, alt, agl = T.s.altMSL, T.s.alt, f.h - f.arm if st['armed'] else 0.0
@@ -70,6 +72,7 @@ def check(sim, part=None):
                     if part: print('  ', *why, 'M: %g, lifted %g, armed %g, at 40 m %g, disarmed %g; Alt: 0, 0, %g, %g, 0' % (m0, m1, m2, m3, m4, a2, a3))
     if part != 7: print('Betaflight over %s: Alt 0 and M = GPS altitude disarmed, M = ground + Alt armed OK' % ('MAVLink' if mav else 'CRSF'))
     if not mav and (part is None or part >= 8): no_fix(sim, part)
+    if not mav and part is None: which(sim)
     if not mav or part and part < 7: return done()
     # GPS altitude wandering 3 m: in flight M follows the height alone, not the wander
     new(655, noise=3.0); run(20, tol=3); arm(True, 'flag', None)
@@ -154,3 +157,52 @@ def no_fix(sim, part=None):
         if part: print('  ', *c, 'OK')
     st['lat'], st['lon'] = pos; st.update(keep); st['nobaro'] = None
     print('Betaflight over CRSF, armed without a fix: height from the barometer, no M until the fix; fix lost in flight OK')
+
+
+def which(sim, part=None):
+    """Betaflight over CRSF: the GPS altitude is the height once armed (up to 2025.12) or stays the sea level (2026.6 on), told
+    apart on fields from 3 m up, with the armed text late, the fix lost or the GPS altitude jumping at the arm, and with quads
+    of several versions on one radio model. part: 1 = 4.5, 2 = 2025.12, 3 = 2026.6, 4 = one model; None: two flights"""
+    T, st, dt = sim.T, sim.st, sim.dt; pos = st['lat'], st['lon']; bad = []
+    names = {45: '4.5', 25: '2025.12', 26: '2026.6'}
+    def fly(name, ver, home, steps, keep=False, stale=False, late=0.0):
+        if not keep: T.resetModel(); sim.clear(); T.MS.k = None
+        h = h0 = 0.0; t, was, text, turned, worst = 0.0, False, False, -9.0, (0, '')
+        for secs, h1, armed, fix, *drift in steps:
+            d = drift[0] if drift else 0
+            for i in range(round(secs / dt)):
+                h = h0 + (h1 - h0) * min(1, (i + 1) * dt / 3); t += dt       # (reached in 3 s)
+                if armed != was: was, turned = armed, t
+                if t - turned >= late: text = armed
+                raw = home + h + d if fix else -17
+                own = h if armed else (home + d if fix else 0)
+                sim.sensor('gps', int(raw if ver == 26 else max(own, 0)))
+                st['alt'], st['nobaro'] = 0 if stale else h, ver == 45 and not stale
+                st['armed'], st['sats'] = text, 14 if fix else 3; st['lat'], st['lon'] = pos if fix else (0.0, 0.0)
+                st['fm'] = ('STAB' if text else 'WAIT*') if ver == 45 else 'ANGL' if text else 'ANGL*' if fix else 'ANGL!'
+                sim.step(dt)
+                if i * dt < 3.8: continue
+                a, m = T.s.alt, T.s.altMSL
+                e = max(abs(a - (0 if not armed else h + d if ver == 26 else h)) if a is not None else 99 if armed else 0, abs(m - home - h - d) if m is not None else 99 if fix and armed else 0)
+                if e > worst[0]: worst = e, 'Alt %s for %s, M %s for %s, step %s' % (a, h, m, home + h, (secs, h1, armed, fix))
+            h0 = h1
+        if worst[0] > 3.1: bad.append((name, names[ver], home, worst[1])); print('   WRONG', *bad[-1])
+        elif part: print('  ', name, names[ver], home, 'OK')
+    G = (4.5, 0, False, True); N = [G, (4.5, 0, True, True), (4.5, 40, True, True), (4.5, 0, True, True), (4.5, 0, False, True)]
+    if part is None: fly('flight', 45, 8, N); fly('flight', 26, 655, [G, (2, 0, True, True), (4.5, 20, True, False), (4.5, 30, True, True)])
+    if part in (1, 2, 3):
+        ver = (45, 25, 26)[part - 1]
+        for home in (3, 8, 15, 27, 655): fly('flight', ver, home, N)
+        for home in (8, 655): fly('armed text late', ver, home, N, late=0.6)
+        for home in (8, 27, 655): fly('fix lost 2 s after the arm', ver, home, [G, (2, 0, True, True), (4.5, 20, True, False), (4.5, 30, True, True)])
+        if ver == 26:
+            for home in (27, 655): fly('GPS altitude 12 m lower at the arm', ver, home, [G, (1.5, 0, True, True), (4.5, 0, True, True, -12), (4.5, 30, True, True)])
+            fly('down a slope at the arm', ver, 655, [G, (1, 0, True, True), (4.5, -30, True, True), (4.5, -60, True, True), (4.5, 20, True, True)])
+    if part == 4:
+        F = [(4.5, 0, False, False)] + N
+        for home in (8, 100):
+            fly('one model, barometer sensor left over:', 45, home, F, stale=True); fly('then', 26, home, F, keep=True)
+            fly('then', 25, home, F, keep=True); fly('then', 45, home, F, keep=True, stale=True)
+    st['lat'], st['lon'] = pos; st['nobaro'] = None
+    assert not bad, ('height or sea level at the arm', bad)
+    print('Betaflight over CRSF: height or sea level told apart at the arm OK')

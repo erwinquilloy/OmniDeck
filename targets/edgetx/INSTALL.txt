@@ -40,6 +40,9 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
 - Betaflight over CRSF, armed without a 3D fix: the height comes from the barometer and M stays off until
   there is a fix. Betaflight 2026.6 and later send -17 m without one: M showed it, and the height read
   -17 or stayed at 0.
+- Betaflight over CRSF: the height was wrong for a whole flight when the fix was lost or the altitude fell
+  over 10 m just after arming (2026.6 and later), and too low by the field's altitude on fields about
+  4 to 10 m above the sea (up to 2025.12).
 - Betaflight over mLRS MAVLink / mavlinkX (Tx Ser Port = cbridge): height and M now work as over ELRS.
   Disarmed: height 0, M = the GPS altitude in 1 m steps (it stood still: 10 m steps from 100 m on).
   Armed: M = the ground's altitude + the height.

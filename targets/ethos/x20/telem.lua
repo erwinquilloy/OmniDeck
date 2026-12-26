@@ -719,7 +719,25 @@ function MS.noFix(alt, baro, good, rel, home)
   end
   s.altMSL = (MS.sea and good) and alt or nil
 end
+-- Betaflight armed: does the GPS altitude sensor hold the height (up to 2025.12) or still the sea level (2026.6 on)?
+-- Up to 4.5 (MS.old): the height. Later: whichever is nearer to the barometer's height, summed up over the readings, so
+-- a GPS altitude that jumps or a fix lost at the arm can't decide it; on a field below 30 m, where the two are close,
+-- only in the first 10 s. No barometer: a drop towards 0 in the first 5 s
+function MS.rel(alt, baro, good, rel, home, t)
+  if MS.old then return rel or t > 1.5 or math.abs(alt) < math.abs(alt - home) end
+  if not good then return rel end
+  if baro and MS.b0 then
+    MS.voteAt = MS.voteAt or now()
+    if math.abs(home) >= 30 or now() - MS.voteAt < 10 then
+      local h = baro - MS.b0
+      MS.vote = math.max(-30, math.min(30, (MS.vote or 0) + math.abs(alt - home - h) - math.abs(alt - h)))
+    end
+    return MS.vote > 0
+  end
+  return rel or (t < 5 and math.abs(alt) < math.min(math.abs(home) - 10, math.abs(home) / 2))
+end
 function MS.reset()
+  MS.old, MS.b0, MS.vote, MS.voteAt = nil, nil, nil, nil
   MS.off, MS.noGnd, MS.sea, MS.seaAt, MS.base, MS.h, MS.last, MS.zeroAt = nil, nil, nil, nil, nil, nil, nil, nil
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
@@ -1730,6 +1748,9 @@ local function readNative(kind)
       -- disarmed, INAV's texts are bare; Betaflight's end in * ! or ? (crsf.c of both; see MS)
       if raw == "OK" or raw == "WAIT" or raw == "!ERR" then MS.inav = true
       elseif armed == false or s.px4crsf then MS.inav = false end
+      -- Betaflight up to 4.5 says WAIT* until its first arm with a fix; later versions end in ! or ? when not ready
+      if raw == "WAIT*" or raw == "!ERR*" then MS.old = true
+      elseif armed == false and string.find(raw, "[!?]$") then MS.old = nil end
     else
       s.mode, armed = sportMode(mode)
       s.armReady, s.armNote = nil, nil
@@ -1757,21 +1778,24 @@ local function readNative(kind)
       local okN, nm = pcall(function() return src:name() end)
       isGpsAlt = okN and nm == "GPS alt"
     end
-    if isGpsAlt and nativeHomeAlt and not altRelative and homeAltAt and now() - homeAltAt < 5
-       and math.abs(alt) < math.abs(nativeHomeAlt) - 10 then altRelative = true end
     if armed == false then altRelative = false end   -- disarmed, the sensor is sea level again
     -- Betaflight without a fix (MomoBrut, 2026-12-26): 2026.6 and later send the GPS's altitude all the same (a
     -- u-blox: -17 m), so it is no height and no sea level then. See MS.noFix
     local bf = isGpsAlt and MS.inav == false and not s.px4crsf
     local good = s.fix == 3 and not (bf and math.abs(alt + 17) < 0.6)
     local baro = nil
-    if bf then v, u = srcVal("balt", kind) baro = toM(v, u) end
+    if bf and not MS.old then v, u = srcVal("balt", kind) baro = toM(v, u) end
+    if isGpsAlt and nativeHomeAlt and homeAltAt and armed ~= false then
+      if bf then altRelative = MS.rel(alt, baro, good, altRelative, nativeHomeAlt, now() - homeAltAt)
+      elseif not altRelative and now() - homeAltAt < 5 and math.abs(alt) < math.abs(nativeHomeAlt) - 10 then altRelative = true end
+    end
     if isGpsAlt and armed == false then
       -- disarmed: the height is 0 and MSL is the sensor, once there is a 3D fix
       -- the arm reaches the mode text a moment after the altitude frame has switched to the height
       -- above the arming point: a drop of over 10 m is not taken as the ground unless it lasts 10 s
       if good then
-        if groundAlt == nil or alt >= groundAlt - 10 then groundAlt, groundLowAt = alt, nil
+        if groundAlt == nil or (alt >= groundAlt - 10 and not (bf and alt < 2.5 and alt < groundAlt - 3)) then
+          groundAlt, groundLowAt = alt, nil   -- (Betaflight on a low field: a drop to 0 is the height too)
         else
           groundLowAt = groundLowAt or now()
           if now() - groundLowAt > 10 then groundAlt, groundLowAt = alt, nil end
@@ -1780,6 +1804,7 @@ local function readNative(kind)
       s.alt = 0
       s.altMSL = (good and groundAlt) or nil
       MS.off, MS.noGnd = baro and -baro, not (good and groundAlt)
+      MS.b0, MS.vote, MS.voteAt = baro, nil, nil
       MS.sea, MS.seaAt, MS.base, MS.h, MS.last = nil, nil, nil, nil, nil
     elseif bf and (MS.noGnd or not good) then MS.noFix(alt, baro, good, altRelative, nativeHomeAlt)
     else
