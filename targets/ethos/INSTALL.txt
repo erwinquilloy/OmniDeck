@@ -37,7 +37,11 @@ WHAT'S NEW IN 1.1.1 (after 1.1.0)
   only with the GPS feature on ("feature GPS" in the CLI); with a barometer no GPS fix is needed.
 - Betaflight over CRSF: the heading is the quad's own (compass), also without a GPS fix and while
   hovering. It was the GPS course. Betaflight 2026.6 uses its compass only with "set trust_mag = ON".
-- Vertical speed bar: red while sinking (it was orange).
+- ArduPilot: M (MSL) on the LRS layout only with a 3D fix. Without one it showed the GPS's own
+  value, such as -17 m.
+- Vertical speed bar: red while sinking (it was orange), and a thin white frame, climbing too.
+- Main page layout: LRS is the default now (it was OG). A model whose settings were saved with 1.1.0
+  keeps its layout; the others show LRS. To go back: Main page layout = OG.
 - Sensor Check: the flight controller's firmware version next to its name ("fc INAV 8.0.1"). INAV and
   Betaflight over ELRS, Crossfire, S.Port, F.Port and mLRS mspX; ArduPilot over ELRS, Crossfire and
   mLRS. mLRS needs Tx Ser Port = cbridge. Betaflight 2026.6 or later over mLRS MAVLink / mavlinkX too.

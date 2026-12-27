@@ -77,7 +77,7 @@ C.ITEMS = {
 }
 
 C.DEFAULTS = { linkMode = 0, voice = "", beep = 1, spdUnit = 0, altUnit = 0, effUnit = 0, orient = 0,
-               zoomMode = 0, zoomSrc = "", tileSet = "*", trail = 1, startPage = 1, layout = 1, pageSwitch = "", pageSwMode = 0, sumAuto = 1, batCap = 0, lowVolt = 0, critVolt = 0,
+               zoomMode = 0, zoomSrc = "", tileSet = "*", trail = 1, startPage = 1, layout = 5, pageSwitch = "", pageSwMode = 0, sumAuto = 1, batCap = 0, lowVolt = 0, critVolt = 0,
                cells = 0, lowAlt = 0, inavWp = 0, panel = -1, topPanel = -1, msgPage = 0, statsPage = 0,
                checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0, battMain = 0, toolsPage = 0, thrBlock = 0, capMode = 0, remRes = 20 }
 

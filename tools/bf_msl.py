@@ -126,7 +126,23 @@ def quick(sim):
     print('Betaflight 4.5 over ELRS, vario: ' + r + ' OK')
 
 
+def ap_no_fix(sim):
+    """bf36, not --native: an ArduPilot's M only with a 3D fix. Its 0x5002 has the GPS altitude without one too, -17 m
+    from a u-blox (MomoBrut, 2026-12-27)"""
+    T, st, keep, got = sim.T, sim.st, dict(sim.st), []
+    T.resetModel(); sim.clear()
+    for fix, alt in ((0, 0), (1, -17), (2, -17), (3, 160), (1, -17), (3, 62)):
+        st.update(fix=fix, altmsl=alt)
+        for _ in range(round(3 / sim.dt)): sim.step(sim.dt)
+        got.append(T.s.altMSL)
+    fc = T.s.fc; st.clear(); st.update(keep); T.resetModel(); sim.clear()
+    assert fc == 'ArduPilot' and got == [None, None, None, 160, None, 62], ('MSL without a fix', fc, got)
+    print('ArduPilot: M only with a 3D fix OK')
+
+
 def check(sim, part=None):
+    if part == 36: return ap_no_fix(sim)
+    if part is None and not sim.native: ap_no_fix(sim)
     if part == 34: return slow(sim)
     if part == 35: return quick(sim)
     if part and part >= 30: return at_arm(sim, part - 30, 2.5)

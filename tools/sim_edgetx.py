@@ -1029,7 +1029,7 @@ txt = list(TEXTS)
 S = UIm.T.s
 L2SIM = os.environ.get('OD_LAYOUT') == '2'   # Layout 2 has no ALT / AS / GS blocks (the HUD has both)
 L4SIM = False   # LR (layout 4) was dropped 2026-12-17: a model saved on it shows LRS
-L5SIM = os.environ.get('OD_LAYOUT') == '5'   # LRS: HUD boxes, text columns, bars; fixed/l5_WxH.png
+L5SIM = os.environ.get('OD_LAYOUT', '5') == '5'   # LRS: HUD boxes, text columns, bars; fixed/l5_WxH.png
 if L5SIM:
     want = ['V', 'km/h', 'm'] + ([] if NATIVE else ['GS', 'WS', 'M']) + (['88', 'dB'] if SPORT else ['96', '%', '-72', 'dBm', '250', 'mW'])
     for v in want:
@@ -3817,7 +3817,7 @@ if not OTX:
 # throttle bar kept; one sensor (RPM2 sent as 0) shows alone; THR mode as before. Last, so the
 # sim time it takes moves none of the timed checks above
 if not (L2SIM or L4SIM or L5SIM or NATIVE or OTX):
-    wd.page = 1
+    wd.page, wd.layout = 1, int(os.environ['OD_LAYOUT'])   # (the settings file is gone by now: the default, LRS, has no THR block)
     st['rpm1'], st['rpm2'] = 8400, 8360
     wd.thrBlock = 1
     step(0.2, 12)

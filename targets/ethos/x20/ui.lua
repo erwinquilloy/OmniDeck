@@ -243,7 +243,7 @@ local function create()
     tileSet = "", tz = nil, missionFile = "", inavWp = 0, sumAuto = 1, voice = "off", batCap = 0, effUnit = 0, beep = 1,
     logoFile = "omnideck.png",   -- main page logo (test41)
     topPanel = 0,                -- main page top-right panel: see panelMode() (test42)
-    layout = 3,                  -- main page: 3 Neo, 1 OG, 2 Blitz (1.1.0)
+    layout = 5,                  -- main page: 5 LRS, 1 OG, 3 Neo, 2 Blitz
     msgPage = 0, statsPage = 0, checkPage = 0, paramsPage = 0, flightEdit = 0, apMission = 0, toolsPage = 0,   -- page cycle (test42): see pageOn()
     lowVolt = 0, critVolt = 0, cells = 0, lowAlt = 0, battMain = 0,   -- alarms: V per cell x 100, cells (0 auto), altitude unit; 0 = off
     -- runtime
