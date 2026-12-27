@@ -103,8 +103,32 @@ def slow(sim):
     print('Betaflight 4.5 over ELRS, a telemetry round of 0.6 to 5.6 s: Alt, M, V and MAX ALT right at the arm and the disarm OK')
 
 
+def quick(sim):
+    """bf35, --native: how fast the vario follows on Betaflight 4.5 over ELRS (whole metres, a new height every 0.6 s; "reacts slow",
+    MomoBrut, 2026-12-27): 80 % of a 2 m/s climb, back near 0 after it, and how steady it is in between"""
+    import sys
+    no, T, st, dt = sys.modules['__main__'].NO_VSPD, sim.T, sim.st, sim.dt; pos, was, keep = (st['lat'], st['lon']), no[0], dict(st)
+    up, back, off = [], [], []; N = 8
+    for k in range(N):
+        T.resetModel(); sim.clear(); T.MS.k = None; h, val, nx, a, b = k / N, 40, 0.6 * ((3 * k) % N) / N, None, None
+        for i in range(round(22 / dt)):
+            t = i * dt; climb = 2 if 9 <= t < 15 else 0; h += climb * dt; armed = t >= 5
+            if t >= nx: val, nx = int(h) if armed else 40, nx + 0.6
+            sim.sensor('gps', val); st.update(lat=pos[0], lon=pos[1], sats=14, armed=armed, fm='ANGL' if armed else 'WAIT*', nobaro=True, vs=0); no[0] = True
+            sim.step(dt); v = T.s.vspd or 0
+            if t >= 9 and a is None and v >= 1.6: a = t + dt - 9
+            if t >= 15 and b is None and v < 0.3: b = t + dt - 15
+            if 12 <= t < 15: off.append(abs(v - 2))
+        up.append(a or 9); back.append(b or 9)
+    st.clear(); st.update(keep); no[0] = was; sim.sensor('gps', None); sim.clear(); T.resetModel()
+    m = lambda x: sum(x) / len(x); r = '80 %% of the climb after %.1f s, back at 0 after %.1f s, off by %.2f m/s, %.1f at most' % (m(up), m(back), m(off), max(off))
+    assert m(up) <= 1.6 and m(back) <= 2.1 and m(off) <= 0.7 and max(off) <= 2.1, ('4.5 vario', r)   # (1.8 / 2.3 s before, Ethos / EdgeTX; at most: 2 m in one step, for a moment)
+    print('Betaflight 4.5 over ELRS, vario: ' + r + ' OK')
+
+
 def check(sim, part=None):
     if part == 34: return slow(sim)
+    if part == 35: return quick(sim)
     if part and part >= 30: return at_arm(sim, part - 30, 2.5)
     if part and part >= 26: return at_arm(sim, part - 26)
     if part is None: at_arm(sim)

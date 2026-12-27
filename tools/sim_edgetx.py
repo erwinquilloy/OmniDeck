@@ -559,6 +559,9 @@ def feed():
                        'Roll': st['roll'], 'Ptch': -st['pitch'], 'RxBt': st['volt'], 'Curr': st['curr'],
                        'Capa': st['mah']})
         if NO_VSPD[0]: native.pop('VSpd', None)
+        if st.get('noyaw'):
+            native.pop('Yaw', None)
+            if 'Yaw' in sensor_list: sensor_list.remove('Yaw')
         if st.get('nobaro'): native.pop('Alt', None)
         if SPORT:
             native.update({'Tmp1': st.get('tmp1') or (14 if st['armed'] else 1), 'RSSI': 88 - feed_n[0] % 2, 'VFAS': st['volt']})
