@@ -725,6 +725,14 @@ E.sport = sportTelemetryPop and {
   end,
 } or nil
 
+-- another model: the frames the old aircraft left here must not reach it (telem.lua T.resetModel). The
+-- radio's own queue is emptied by the reader it was filled for: EdgeTX 2.10 keeps it over the switch
+function E.OD_DROPQ(kind)
+  if kind == "crsf" and E.crsf then crsfFill() elseif kind == "sport" and E.sport then sportFill(false) end
+  crsfPass, crsfMsp, crsfEnv, otxText, spMsp = {}, {}, {}, {}, {}
+  ringN, spN = 0, 0
+end
+
 -- ---------------------------------------------------------------- native sensors
 -- Ethos source names and S.Port appIds -> EdgeTX sensor names
 local NAMES = {

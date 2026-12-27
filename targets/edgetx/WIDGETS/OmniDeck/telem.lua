@@ -1979,6 +1979,10 @@ local function modelName()
 end
 local curModel = nil
 function T.resetModel()
+  -- what the old aircraft sent last and is not decoded yet: one such value named the new model's
+  -- Betaflight / INAV an ArduPilot, and it showed no telemetry (old one still on at the switch, 2026-12-27)
+  if OD_DROPQ then OD_DROPQ(T.QK.use) end
+  pendA, pendL, pendH, pendKeys, pendN, gpsLat, gpsLon = {}, {}, {}, {}, 0, nil, nil
   for k in pairs(s) do s[k] = nil end
   for k, v in pairs(fresh()) do s[k] = v end
   textViaCrsf, homeBestDist, latPending, rawText, rawStatus = false, nil, nil, nil, nil
