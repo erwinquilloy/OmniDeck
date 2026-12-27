@@ -58,6 +58,7 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **No more "CPU limit"** ([EdgeTX versions and the CPU limit](#edgetx-versions-and-the-cpu-limit)) at start-up, after leaving a menu, on a model change, when the mission download starts, or while the aircraft connects over mLRS with Tx Ser Port = cbridge.
 - **Updating without deleting `.luac` files** ([Updating](#updating)): OmniDeck now removes the radio's old compiled files itself at the first start of a new version.
 - **Telemetry link = Auto:** PARAMS and TOOLS no longer stop now and then with "The flight controller doesn't answer". Auto goes by the RF module that is switched on in the model.
+- **Changing models with an ArduPilot still powered:** a Betaflight or INAV on the new model no longer stays without telemetry.
 
 **Ethos and EdgeTX**
 
@@ -1266,7 +1267,7 @@ OmniDeck Mono is OmniDeck for EdgeTX radios with a black-and-white screen: 128 x
 
 Post it on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp) with the radio model and its Ethos or EdgeTX version, the flight controller and its version, the link, and a photo of the **Sensor check** page. For a script error, send the exact text.
 
-- **No telemetry on INAV or Betaflight:** discover the sensors again on the radio with the aircraft powered. After an **Ethos firmware update**, delete the model's sensors first and then discover again: stale sensors can make telemetry freeze and resume.
+- **No telemetry on INAV or Betaflight:** discover the sensors again on the radio with the aircraft powered. After an **Ethos firmware update**, delete the model's sensors first and then discover again: stale sensors can make telemetry freeze and resume. If the model has already heard an ArduPilot (the old aircraft was still sending after a model change, or both fly on one model), OmniDeck keeps taking it for an ArduPilot: pick another model on the radio and come back.
 - **Ethos 26, mLRS: the signal bar at the top is grey but OmniDeck shows telemetry:** expected. Ethos 26 never turns that bar on for this link, and OmniDeck judges the link from the sensor data instead. Needs OmniDeck 1.1.0 or later.
 - **Horizon level on INAV over S.Port or F.Port:** turn on **Use Pitch & Roll sensors in telemetry** in INAV.
 - **Flight time 00:00 on ArduPilot on the bench:** expected. It only counts while ArduPilot reports it is flying.

@@ -38,6 +38,10 @@ Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 - PARAMS and TOOLS no longer stop now and then with "The flight controller doesn't answer" (seen with INAV 8 over mLRS). EdgeTX has one telemetry queue for all links, and Auto read it as CRSF and as S.Port in turn, which broke frames; FrSky links had the same fault the other way round. Auto now goes by the RF module that is switched on in the model.
 
+### Changing models on EdgeTX
+
+- With an ArduPilot still powered at the model change, a Betaflight or INAV on the new model stayed without telemetry until another model was picked: the last data of the old aircraft was read on the new model. It is thrown away now. If the new model still receives the old aircraft (the same ExpressLRS binding, model match off), unplug that one before changing models.
+
 ### PARAMS and TOOLS (Ethos and EdgeTX)
 
 - **INAV 7, 8 and 9.0 over mLRS** (Rx Ser Link Mode = mspX, Tx Ser Port = cbridge, mLRS 1.5.01 or later on the Tx module). Over ExpressLRS, Crossfire, S.Port and F.Port they still need INAV 9.1 or later, and both pages now say so; with INAV 7 or 8 they opened, but no values loaded.
