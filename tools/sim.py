@@ -996,7 +996,7 @@ def bfmav_msl_test(part=None):
     old = {k: native_vals.get(k) for k in ('GPS alt', 'Altitude')}
     widget.page, widget.layout, widget.sumAuto, AP_EXTRA[0], PAINT[0] = 1, 5, 0, True, False
     def sensor(which, v):
-        k = {'gps': 'GPS alt', 'alt': 'Altitude'}[which]
+        k = {'gps': 'GPS alt', 'alt': 'Altitude', 'vspd': 'VSpeed'}[which]
         if v is None: native_vals.pop(k, None)
         else: native_vals[k] = v
     bq, popb = [], G._POPBRIDGE   # (frames of the mLRS bridge)

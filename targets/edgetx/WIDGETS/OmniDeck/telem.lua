@@ -762,7 +762,7 @@ function MS.reset()
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
   MS.d, MS.k, MS.on, MS.armAt = nil, 0, nil, nil
-  MS.swOn, MS.swA, MS.swB, MS.swAt, MS.swT = nil, nil, nil, nil, nil
+  MS.swOn, MS.swA, MS.swB, MS.swAt, MS.swT, MS.fixAt, MS.vs0 = nil, nil, nil, nil, nil, nil, nil
   MS.a0, MS.hv, MS.hvAt, s.altSea = nil, nil, nil, nil
 end
 if OD_ENV and crsf then crsf.onMsp = MS.chunk end   -- (etx.lua: before the queue of mspclient / params)
@@ -1283,13 +1283,16 @@ end
 -- 2 s (27 m field: -17, 2026-12-26; over 40 m the jump was seen as one). True for 1.2 s after each and after the armed
 -- state changes: start again. The two come apart, by seconds with slow telemetry: armed, a drop to under half the field's
 -- altitude g in the first 4 s is the height come late, MS.up the sea level come early. k: where a is kept, one for each
--- source (over mLRS the radio's Altitude sensor and 0x5004 jump apart)
+-- source (over mLRS the radio's Altitude sensor and 0x5004 jump apart). Disarmed it jumps only with a fix (from 4
+-- satellites) or one just lost; without, it is a real move, lost until 1.1.1z2 when fast. Only over CRSF, where one
+-- frame has the altitude and the satellites: over mLRS the altitude can come first, and it read as a climb
 function MS.sw(a, k, g)
   local t, on, was = now(), s.armed, MS[k] or a
   local d = a - was
+  if s.mavFc or (s.fix or 0) >= 3 or (s.sats or 0) >= 4 then MS.fixAt = t end
   if on ~= MS.swOn then MS.swOn, MS.swAt, MS.swT = on, t, t
   elseif on == false then
-    if math.abs(d) >= 2.5 then MS.swAt = t end
+    if math.abs(d) >= 2.5 and t - (MS.fixAt or -10) < 5 then MS.swAt = t end
   elseif d <= -2.5 and a < math.max(2.5, (g or 0) / 2) and t - (MS.swT or -10) < 4 or g and MS.up(d, was, g) then
     MS.swAt = t
   end
@@ -2139,6 +2142,20 @@ local function climbFromAlt(kind)
   end
   s.vspd = derivedVspd(a) or 0
 end
+-- ArduPilot over ELRS sends 0x5005, with the climb, every 0.6 to 1 s even on a fast link, so a short lift fell in
+-- between (MomoBrut, 333 Hz 1:2, 2026-12-27). 4.6 and later send it twice a second more, as CRSF vario frames: the
+-- radio's VSpd sensor. The newer of the two counts: the sensor's when it changes (an old one stands still)
+local function climbFromSensor(kind)
+  if kind ~= "crsf" or s.fc ~= "ArduPilot" or s.mavFc or s.px4 or now() - (MS.vsAt or -10) < 0.095 then return end
+  MS.vsAt = now()
+  local v, u = srcVal("vspd", kind)
+  v = type(v) == "number" and toMS(v, u) or nil
+  if v and MS.vs0 and v ~= MS.vs0 then
+    if v ~= 0 then s.climbSeen, s.climbCalc = true, nil end
+    if not s.climbCalc then s.vspd = v end
+  end
+  MS.vs0 = v
+end
 -- Betaflight over MAVLink (mLRS mavlinkX), once per 0x5004 (without a GPS module: MS.hud): height and MSL as over ELRS (readNative; user
 -- 2026-12-25). Disarmed: height 0, MSL = the GPS altitude, with a 3D fix. Armed: Betaflight's height, MSL = the
 -- last GPS altitude before the arm (MS.d) + the height. 0x5002 has the GPS altitude in 10 m steps from 100 m on,
@@ -2255,6 +2272,7 @@ function T.wakeup(linkMode)
       s.climbAt = now()
       climbFromAlt(kind)
     end
+    climbFromSensor(kind)
     if not OD_LITE or now() - linkReadAt >= 0.2 then
       linkReadAt = now()
       local lq, rssi = srcVal("lq", kind), linkRssi(kind)

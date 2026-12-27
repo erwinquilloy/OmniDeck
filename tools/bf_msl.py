@@ -126,6 +126,68 @@ def quick(sim):
     print('Betaflight 4.5 over ELRS, vario: ' + r + ' OK')
 
 
+def fast(sim):
+    """bf37: a fast, short move shows on the vario on Betaflight up to 2025.12, over CRSF disarmed without a fix too (from 3 m in one
+    update it was taken for the switch to sea level, as it still is over mLRS); no false climb at the first fix, over mLRS
+    also with its altitude 0.6 s early"""
+    import sys
+    no, T, st, dt = sys.modules['__main__'].NO_VSPD, sim.T, sim.st, sim.dt; pos, was, keep, bad = (st['lat'], st['lon']), no[0], dict(st), []
+    def go(secs, h, sats, armed, move=None):
+        T.resetModel(); sim.clear(); T.MS.k = None; seen, own, nx = [], 0, 0
+        for i in range(round(secs / dt)):
+            t = i * dt; fix = sats(t) >= 4
+            if t >= nx: own, nx = h(t), nx + 0.6
+            st.update(lat=pos[0] if fix else 0.0, lon=pos[1] if fix else 0.0, sats=sats(t), fix=3 if fix else 1, armed=armed, vs=0)
+            if sim.native: no[0] = True; sim.sensor('gps', int(max(own, 0) + 1e-6)); st.update(fm='STAB' if armed else 'WAIT*', nobaro=True)
+            else: T.s.mavFc = 'Betaflight'; st.update(alt=own, altmsl=own if fix else 0)
+            sim.step(dt)
+            if t >= 7: seen.append(T.s.vspd or 0)
+        return seen
+    few = dt < 0.15   # (EdgeTX: fewer, the same code)
+    for armed in (False, True) if sim.native else (True,):
+        for up, sec in ((3, 0.4), (10, 0.8)) if few else ((3, 0.4), (6, 0.6), (10, 0.8)):
+            for ph in (0,) if few else (0, 0.3):
+                k = lambda t: min(1, max(0, (t - 8 - ph) / sec)) - min(1, max(0, (t - 8.5 - ph - sec) / sec))
+                v = go(14, lambda t: up * k(t) + 0.05, lambda t: 0, armed)
+                if max(v) < 1.5 or max(abs(x) for x in v[-3:]) > 0.3: bad.append(('armed' if armed else 'disarmed', up, sec, ph, round(max(v), 1), [round(x, 1) for x in v[-3:]]))
+    for g in (27,) if few else (8, 27, 655):
+        for early in (0,) if sim.native else (0, 0.6):
+            for n in (4,) if few else (4, 14):
+                v = go(13, lambda t: g if t >= 8.99 else 0, lambda t: n if t >= 8.99 + early else 0, False)
+                long = sum(abs(x) > 0.3 for x in v) * dt
+                if long > 0: bad.append(('first fix', g, 'm, early', early, 'sats', n, 'false for', round(long, 1), 's'))
+    st.clear(); st.update(keep); no[0] = was; sim.sensor('gps', None); sim.clear(); T.resetModel()
+    for b in bad: print('   WRONG', *b)
+    assert not bad, ('fast moves', len(bad), bad[:4])
+    print('Betaflight, fast moves of 3 to 10 m: on the vario, armed%s; no false climb at the first fix OK' % (' and disarmed' if sim.native else ''))
+
+
+def ap_vario(sim):
+    """bf38, ArduPilot over ELRS at its own timing (AP_CRSF_Telem, fast link): the climb in 0x5005 every 0.6 s, and from 4.6 on twice
+    a second more in the CRSF vario frames (the VSpd sensor): short lifts show more often (MomoBrut, 2026-12-27); a sensor
+    left over from another link, standing still, is never shown; back to 0 after the lift"""
+    T, st, dt, keep, res = sim.T, sim.st, sim.dt, dict(sim.st), {}
+    N = 6 if dt < 0.15 else 12
+    for what in ('4.5', '4.6', 'old sensor'):
+        T.resetModel(); sim.clear(); T.MS.k = None; hits, top, rest = 0, 0, 0
+        w = lambda t: 0.0 if t < 4 else 2.0 if (t - 4) % 4.07 < 0.4 else 0.0   # 0.4 s at 2 m/s, at N moments of the 0.6 s
+        fr, fs, vs, sv, best, bestrun = 0, 0.2, 0, 0, 0, []
+        for i in range(round((4 + 4.07 * N) / dt)):
+            t = i * dt
+            if t >= fr: vs, fr = w(t), fr + 0.6
+            if t >= fs: sv, fs = w(t), fs + 0.5
+            st.update(armed=False, vs=vs, fix=3); sim.sensor('vspd', {'4.5': None, '4.6': sv + 0.01 * (vs > 0), 'old sensor': 3.3}[what])
+            sim.step(dt); v = T.s.vspd or 0
+            if t >= 4:
+                k, ph = divmod(t - 4, 4.07); bestrun += [0] * (int(k) + 1 - len(bestrun)); bestrun[int(k)] = max(bestrun[int(k)], v)
+                if ph > 2.2: rest = max(rest, abs(v))
+        res[what] = (sum(x > 1 for x in bestrun), round(max(bestrun), 1), round(rest, 1))
+    fc = T.s.fc; st.clear(); st.update(keep); sim.sensor('vspd', None); T.resetModel(); sim.clear()
+    print('   %d lifts of 0.4 s, seen / highest / at rest:' % N, res)
+    assert fc == 'ArduPilot' and res['4.6'][0] >= res['4.5'][0] + N // 6 and all(r[1] <= 2.1 and r[2] == 0 for r in res.values()) and res['old sensor'] == res['4.5'], ('ArduPilot vario', fc, res)
+    print('ArduPilot over ELRS: the vario takes the newer of 0x5005 and the VSpd sensor OK')
+
+
 def ap_no_fix(sim):
     """bf36, not --native: an ArduPilot's M only with a 3D fix. Its 0x5002 has the GPS altitude without one too, -17 m
     from a u-blox (MomoBrut, 2026-12-27)"""
@@ -141,6 +203,8 @@ def ap_no_fix(sim):
 
 
 def check(sim, part=None):
+    if part == 38: return ap_vario(sim)
+    if part == 37: return fast(sim)
     if part == 36: return ap_no_fix(sim)
     if part is None and not sim.native: ap_no_fix(sim)
     if part == 34: return slow(sim)
