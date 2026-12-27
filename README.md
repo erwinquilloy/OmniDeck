@@ -67,6 +67,8 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 - **TOOLS, Reboot on ArduPilot:** the page goes to the main page about 1 s after the flight controller has restarted. Over ExpressLRS / Crossfire it stayed at "Reboot: sending...".
 - **M (MSL) on the LRS layout** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)) is now the real altitude above sea level on INAV and Betaflight, over ExpressLRS, Crossfire and mLRS.
 - **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent, as with Betaflight 4.5 and older over ExpressLRS / Crossfire, also when the model still has the sensors of a newer version. On Betaflight 4.5 and older it now follows a climb in about 1 s. Over mLRS, Betaflight's always read 0.
+- **Vertical speed on ArduPilot 4.6 or later over ExpressLRS:** updates two to three times as often on a fast link, about every 0.3 s. It needs the radio's `VSpd` (EdgeTX) or `VSpeed` (Ethos) sensor: run **Discover new sensors** once.
+- **Vertical speed bar** ([Callouts](#callouts)): red while sinking (it was orange), with a thin white frame.
 - **Heading on Betaflight over ExpressLRS / Crossfire** ([Heading on Betaflight](#heading-on-betaflight)): the quad's own heading (compass), also without a GPS fix and while hovering. It was the GPS course.
 - **MAX ALT in the flight summary** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)): no longer the field's own altitude instead of the highest height, on Betaflight up to 2025.12 over ExpressLRS / Crossfire.
 - **Voice:** ArduPilot's waypoint call-outs say the number too, "GPS home acquired" on ArduPilot and INAV, and angle mode is spoken on Betaflight 4.5 and older ([Voice and alarms](#voice-and-alarms)).
@@ -598,6 +600,12 @@ Yellow pins mark the top bar and the HUD, blue pins the top-right panel and the 
 | 17 | **Vertical speed bar** on the HUD's right edge: green climbing, red sinking, with a thin white frame, full at ±5 m/s. |
 | 18 | **Sky and ground.** While disarmed the arming state shows here, under the aircraft symbol. |
 | 19 | **Latest status message** in the bottom bar, coloured by severity. |
+
+The vertical speed bar (17), here on LRS:
+
+| Climbing | Sinking |
+|---|---|
+| ![Climbing at 3.5 m/s: green bar](docs/screens/main_vspeed_climb.png) | ![Sinking at 3.5 m/s: red bar](docs/screens/main_vspeed_sink.png) |
 
 **Top-right panel and data blocks**
 
@@ -1287,6 +1295,7 @@ Post it on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp) with t
 - **M (MSL) doesn't show:** it needs a 3D fix, on Betaflight best before arming. INAV and Betaflight over mLRS also need Tx Ser Port = cbridge.
 - **Betaflight over mLRS shows no firmware version, or no ALT without a GPS module:** set **Tx Ser Port = cbridge** in the mLRS Lua script (Tx section), then store and restart the module. The version also needs Betaflight 2026.6 or later.
 - **No ALT and no vertical speed on Betaflight 4.5 or older over ExpressLRS / Crossfire:** turn on the GPS feature (CLI: `feature GPS`, then `save`). A GPS fix isn't needed with a barometer. ALT stays at 0 until the quad is armed.
+- **ArduPilot over ExpressLRS, the vertical speed misses short climbs:** run **Discover new sensors** on the radio once, with the aircraft powered (ArduPilot 4.6 or later). OmniDeck then also reads the `VSpd` (EdgeTX) or `VSpeed` (Ethos) sensor. Climbs shorter than about half a second can still be missed.
 - **Betaflight's heading doesn't follow the compass:** see [Heading on Betaflight](#heading-on-betaflight).
 - **EdgeTX "CPU limit" or widget missing:** run OmniDeck Check; update to EdgeTX 2.11 or later.
 - **PARAMS page says "The flight controller doesn't answer":** check [what you need](#parameters-and-missions-what-you-need). Over ELRS or Crossfire it needs ArduPlane Stratos v2.2.1 or later; over mLRS, Tx Ser Port = cbridge; ELRS in MAVLink mode and Crossfire at 50 Hz can't carry it. Over S.Port / F.Port check the passthrough setting on the receiver's port.
