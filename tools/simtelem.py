@@ -52,6 +52,9 @@ def project(lat, lon, d, brg):
     l2 = l1 + math.atan2(math.sin(b) * math.sin(dd) * math.cos(p1), math.cos(dd) - math.sin(p1) * math.sin(p2))
     return math.degrees(p2), math.degrees(l2)
 
+MLRS_BF = [None]   # a function: 0x5007 as mLRS sends it for a Betaflight, the frame type only and when this says so
+
+
 def packets(st):
     """list of (appId, value) for one telemetry 'cycle' of vehicle state st"""
     out = []
@@ -86,9 +89,11 @@ def packets(st):
     a = round((st['roll'] * 100 + 18000) * 0.05) & 0x7FF
     a |= (round((st['pitch'] * 100 + 9000) * 0.05) & 0x3FF) << 11
     out.append((0x5006, a))
-    if not st.get('noframe'):                       # (a test can hold the frame type back)
+    if MLRS_BF[0]:
+        if MLRS_BF[0](): out.append((0x5007, (1 << 24) | 2))
+    elif not st.get('noframe'):                       # (a test can hold the frame type back)
         out.append((0x5007, (1 << 24) | st.get('frame', 1)))   # frame type (MAV_TYPE): fixed wing unless a test says
-    out.append((0x5007, (4 << 24) | 5000))         # battery capacity
+    if not MLRS_BF[0]: out.append((0x5007, (4 << 24) | 5000))         # battery capacity
     if st.get('rpm1') is not None:                 # 0x500A RPM sensors 1 and 2: rpm x 0.1, signed 16 bits each
         out.append((0x500A, (round(st['rpm1'] * 0.1) & 0xFFFF) | ((round(st.get('rpm2', 0) * 0.1) & 0xFFFF) << 16)))
     wind = prep_number(round(st['wdir'] / 3), 2, 0) | (prep_number(round(st['wspd'] * 10), 2, 1) << 7)

@@ -231,9 +231,9 @@ def versions(new, go, S, T, page, link, shot=lambda name: []):
     (INAV / Betaflight sensors), 'ap' or 'apsport' (ArduPilot passthrough over CRSF or S.Port). shot(name): saves the page"""
     head = lambda: str(T.sensorCheck().header)
 
-    def ask(ver, lk, variant, vers, text, want, secs=8):
+    def ask(ver, lk, variant, vers, text, want, secs=8, before=6):
         f = new(ver, lk, 655); f.variant, f.vers = variant, vers
-        page(1, 3); go(text, 0.0, 6)
+        page(1, 3); go(text, 0.0, before)
         assert not [c for _, c in f.log if c in (0x7A, 0x28, 0x30)], ('asked with the page closed', want, f.log)
         n = len(f.log); page(5, 5); go(text, 0.0, secs)
         assert 'fc ' + want + '  ' in head(), (want, lk, head(), f.log[n:])
@@ -299,6 +299,53 @@ def versions(new, go, S, T, page, link, shot=lambda name: []):
         page(5, 5); go('OK', 0.0, 14); assert f.asked and S().fw == 'Betaflight 2026.6.0', ('before its HEARTBEAT', f.asked, S().fw, f.log)
         f.noHb = False; go('OK', 0.0, 5); assert 'fc Betaflight 2026.6.0  ' in head(), head()
         print('Sensor check: Betaflight 2026.6.0 / 2026.12.2 over mLRS MAVLink, older ones the name only OK')
+
+    def latepage():
+        # Betaflight 2026.6 over mLRS, page opened late: mLRS sends the frame type alone (0x5007 id 1) with every 4th
+        # heartbeat, 2 s apart, which was read as ELRS MAVLink mode: never asked (user + MomoBrut, 2026-12-27)
+        import simtelem, sys
+        clock = sys.modules['__main__'].sim_time
+        for gap in (2.0, 4.0):
+            last = [-10.0]
+            def due():
+                if clock[0] - last[0] < gap: return False
+                last[0] = clock[0]; return True
+            simtelem.MLRS_BF[0] = due
+            try: ask(9, 'mav', 'BTFL', (26, 6, 2), 'OK', 'Betaflight 2026.6.2', 15, before=20)
+            finally: simtelem.MLRS_BF[0] = None
+        print('Sensor check: Betaflight 2026.6.2 over mLRS, page opened 20 s after the start OK')
+
+    def heading():
+        # Betaflight over CRSF: the heading is Yaw (compass), not the GPS course; INAV and PX4 keep the course
+        import sys
+        m = sys.modules['__main__']; st, keep = m.st, m.st['yaw']
+        def course(v):
+            d, k = (m.LINK_OVR, 'Hdg') if hasattr(m, 'LINK_OVR') else (m.native_vals, 'GPS heading')
+            if v is None: d.pop(k, None)
+            else: d[k] = v
+        def turn(text, sats, want=None, secs=1.0):
+            for y in (90.0, 271.0, 12.0):
+                st['yaw'] = y; go(text, 0.0, secs, sats); w = y if want is None else want
+                assert S().yaw is not None and abs(S().yaw - w) < 1.1, ('heading', text, sats, 'yaw', y, 'shown', S().yaw, 'want', w)
+        def fresh(ver, text, sats=14):   # its values are on the radio before OmniDeck's first look, as after a real model change
+            new(ver, 'none', 655, True); go(text, 0.0, 0.4, sats); new(ver, 'none', 655, True)
+        def row(): return [r for r in list(T.sensorCheck().values()) if hasattr(r, 'key') and r.key == 'hdg'][0]
+        try:
+            page(1, 3); course(0.0)
+            for wait, sats in (('WAIT*', 0), ('STAB*', 0), ('ANGL*', 0), ('ANGL!', 0), ('ANGL?', 3), ('ANGL*', 14)):
+                fresh(9, wait, sats); go(wait, 0.0, 2, sats)
+                turn(wait, sats); turn('ANGL', sats); turn('ACRO', sats); turn(wait, sats)
+                assert 'Yaw' in str(row().query), ('sensor check', row().query)
+            # the Yaw sensor deleted: telem.lua keeps one it has found for 5 s (SRC_REFRESH_S), then takes the GPS course
+            st['noyaw'] = True; new(9, 'none', 655, True); course(123.0); go('ANGL*', 0.0, 6); turn('ANGL*', 14, 123.0); st['noyaw'] = False
+            course(45.0)
+            for ver, a, b in ((8, 'OK', 'ANGL'), (9, 'WAIT', 'CRUZ'), (9, 'Position', 'Position')):
+                fresh(ver, a); go(a, 0.0, 2); turn(a, 14, 45.0); turn(b, 14, 45.0)
+                assert 'Yaw' not in str(row().query), ('sensor check', a, row().query)
+            fresh(9, 'ANGL'); turn('ANGL', 14, 45.0)          # radio started in flight: as before until the disarm
+            go('ANGL*', 0.0, 2); turn('ANGL*', 14); turn('ANGL', 14)
+        finally: course(None); st['yaw'] = keep; st.pop('noyaw', None)
+        print('Heading: Betaflight over CRSF by Yaw, with and without a GPS fix; without Yaw, INAV and PX4 as before OK')
 
     def ap_sport():
         f, n = ask(9, 'sport', '', (4, 6, 3), 'OK', 'ArduPilot'); assert not f.log, ('ArduPilot over S.Port was asked', f.log)
@@ -407,14 +454,14 @@ def versions(new, go, S, T, page, link, shot=lambda name: []):
         stat[0] = stat0; st.clear(); st.update(keep)
         if etx: main.native.pop('FM', None); main.sensor_list.remove('FM')
         print('STAB: ArduCopter / ArduPlane until the passthrough starts: STAB, then STABILIZE, said once; PX4 over mLRS: Stabilized OK')
-    return {'crsf': [msp_crsf, msp_bf, stab_bf, stab_others], 'sport': [msp_sport], 'ap': [ap, ap_bf, stab_ap], 'apsport': [ap_sport]}[link] + [longest]
+    return {'crsf': [msp_crsf, msp_bf, stab_bf, stab_others, heading], 'sport': [msp_sport], 'ap': [ap, ap_bf, latepage, stab_ap], 'apsport': [ap_sport]}[link] + [longest]
 
 
 def run(new, go, S, T, more=(), msl=True):
     """All of them, or with OD_MSLTEST=2/4 the second of four parts (parts run side by side)."""
     import os
     c = (cases(new, go, S, T) if msl else []) + list(more)
-    if os.environ.get('OD_MSLTEST', '')[:4] == 'stab': c = [f for f in c if f.__name__.startswith(os.environ['OD_MSLTEST'])]   # (only the texts STAB)
+    if os.environ.get('OD_MSLTEST', '')[:4] in ('stab', 'late', 'head'): c = [f for f in c if f.__name__.startswith(os.environ['OD_MSLTEST'])]   # (only the texts STAB)
     k, n = (int(x) for x in (os.environ.get('OD_MSLTEST', '1') + '/1').split('/')[:2]) if '/' in os.environ.get('OD_MSLTEST', '') else (1, 1)
     for f in c[k - 1::n]: f()
     print('MSL tests, part %d of %d: %d of %d checks OK' % (k, n, len(c[k - 1::n]), len(c)))

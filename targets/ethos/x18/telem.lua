@@ -773,6 +773,7 @@ function T.envFrame(cmd, data)
     off = 1
   elseif cmd ~= 0xAA then return end
   T.bridgeAt, T.bridgeN = now(), T.bridgeN + 1
+  s.pid1, s.elrsMav = 0, nil   -- mLRS, so not ELRS MAVLink mode (Betaflight: 2 heartbeats a second, see 0x5007)
   T.bridgeBytes = (T.bridgeBytes or 0) + #data - off
   if RT.listenTo and now() < RT.listenTo then RT.feed(data, off) end
   RT.hb(data, off)
@@ -1202,11 +1203,15 @@ end
 -- that in whole metres, passthrough above 100 m); no change when one was due takes the rate down to
 -- 0. A jump no aircraft makes (Betaflight 4.5 switches its GPS altitude to a height at the arm)
 -- starts again. A vario that works, when there is one, is always used instead.
+-- win: 0.5 s for Betaflight up to 4.5 over CRSF, "too slow" (MomoBrut, 2026-12-27). It sends whole metres only, once per
+-- telemetry round: at 0.6 s a round 80 % of a climb after about 1.4 s, not 2, and a little less steady
 local VS_WIN_S = 0.8
 local vsT, vsA, vsGap, vsAt = {}, {}, VS_WIN_S, -100
-local function derivedVspd(a)
+local function derivedVspd(a, win)
+  local first, least = 2 * VS_WIN_S, 0.5
+  if win then first, least = 1.2, 0.4 else win = VS_WIN_S end
   local t = now()
-  if a == nil or t - vsAt > 3 then vsT, vsA, vsGap = {}, {}, VS_WIN_S end   -- (not asked for a while)
+  if a == nil or t - vsAt > 3 then vsT, vsA, vsGap = {}, {}, win end   -- (not asked for a while)
   vsAt = t
   if a == nil then return nil end
   local n = #vsT
@@ -1215,26 +1220,26 @@ local function derivedVspd(a)
   local due = math.max(1.5 * vsGap + 0.1, 0.4)   -- it was changing every vsGap seconds
   if a ~= last then
     if math.abs(a - last) > 50 * math.max(vsGap, 0.2) then
-      vsT, vsA, vsGap = { t }, { a }, VS_WIN_S
+      vsT, vsA, vsGap = { t }, { a }, win
       return 0
     end
     if still > due then
-      local w = (a % 1 == 0 and last % 1 == 0) and 2 * VS_WIN_S or VS_WIN_S
-      vsT, vsA, vsGap, n = { math.max(vsT[n], t - w) }, { last }, VS_WIN_S, 1
+      local w = (a % 1 == 0 and last % 1 == 0) and first or win
+      vsT, vsA, vsGap, n = { math.max(vsT[n], t - w) }, { last }, win, 1
     else vsGap = still end
     n = n + 1
     vsT[n], vsA[n] = t, a
-    -- the oldest kept is the newest one at least VS_WIN_S old (a barometer sends 10 a second at most)
-    while n > 2 and vsT[2] <= t - VS_WIN_S + 0.001 do
+    -- the oldest kept is the newest one at least win old (a barometer sends 10 a second at most)
+    while n > 2 and vsT[2] <= t - win + 0.001 do
       table.remove(vsT, 1) table.remove(vsA, 1)
       n = n - 1
     end
-    return (a - vsA[1]) / math.max(t - vsT[1], 0.5)
+    return (a - vsA[1]) / math.max(t - vsT[1], least)
   end
   if n < 2 then return 0 end
-  local k = still > due and 1 - (still - due) / VS_WIN_S or 1
+  local k = still > due and 1 - (still - due) / win or 1
   if k <= 0 then vsT, vsA = { vsT[n] }, { last } return 0 end
-  return (last - vsA[1]) / math.max(vsT[n] - vsT[1], 0.5) * k
+  return (last - vsA[1]) / math.max(vsT[n] - vsT[1], least) * k
 end
 
 -- (1.1.1r) the radio's Altitude sensor over mLRS (0.1 m steps, Betaflight: 2 a second): the last
@@ -1330,6 +1335,7 @@ local NATIVE = {
   balt  = { crsf = { "Altitude" },    sport = { { category = TS, appId = 0x0100 } } },   -- barometer (for the derived vario)
   gspd  = { crsf = { "GPS speed" },   sport = { { category = TS, appId = 0x0830, subId = 0 } } },
   hdg   = { crsf = { "GPS Heading", "GPS heading", "Yaw" }, sport = { { category = TS, appId = 0x0840 } } },
+  yaw   = { crsf = { "Yaw" } },
   sats  = { crsf = { "GPS Satellites", "GPS satellites" },
             sport = { { category = TS, appId = 0x0480, subId = 0 }, { category = TS, appId = 0x0410, subId = 0 } } },
   roll  = { crsf = { "Roll" },  sport = { { category = TS, appId = 0x0440, subId = 0, physId = 0x1B },
@@ -1499,6 +1505,12 @@ local function srcVal(key, kind)
     srcUnits[src] = u
   end
   return v, u or nil
+end
+
+-- Betaflight over CRSF: its GPS heading is the way it moves (no fix: 0 or stuck; hovering: any), Yaw is where
+-- the nose points, by the compass if there is one (MomoBrut, 4.5.2, 2026-12-27). INAV and the others as before
+function T.headKey(kind)
+  return kind == "crsf" and MS.inav == false and not s.px4crsf and findSource("yaw", kind) and "yaw" or "hdg"
 end
 
 -- CRSF RSSI: the better antenna. Diversity receivers report both, and which one is the main
@@ -1799,7 +1811,7 @@ local function readNative(kind)
   v, u = srcVal("vspd", kind);  s.vspd = toMS(v, u)
   v, u = srcVal("gspd", kind);  s.gspd = toMS(v, u)
   v, u = srcVal("aspd", kind);  if v then s.aspd = toMS(v, u) end
-  v, u = srcVal("hdg", kind);   if v then s.yaw = toDeg(v, u) % 360 end
+  v, u = srcVal(T.headKey(kind), kind);   if v then s.yaw = toDeg(v, u) % 360 end
   -- INAV sends roll right-wing-down positive (as used here) and pitch nose-down positive, so
   -- only pitch is flipped. Checked on an X20S with INAV (bench, 2026-11-02): flipping both,
   -- as the INAV dashboard does, reversed roll; flipping neither reversed pitch.
@@ -1916,7 +1928,7 @@ local function readNative(kind)
     if s.vspd == nil then
       local sw = bfc and not bv and MS.sw(alt, "swA", nativeHomeAlt)
       if sw then derivedVspd(nil) end
-      s.vspd = derivedVspd(bv or alt) or sw and 0 or nil
+      s.vspd = derivedVspd(bv or alt, bfc and not bv and 0.5 or nil) or sw and 0 or nil
     end
   end
   if s.lat and s.homeLat then s.homeDist, s.homeBrg = T.distBrg(s.lat, s.lon, s.homeLat, s.homeLon) end
@@ -2000,13 +2012,14 @@ function T.sensorCheck(kind)
     (now() - s.lastPt <= ptWindow()) and "yes" or "no", s.fw or s.mavFc and (s.mavFc .. ((s.link ~= "CRSF" or s.elrsMav or now() - (T.bridgeAt or -100) < 10) and " (MAVLink)" or " (MAVLink, no cbridge)")) or (s.elrsMav and "AP/PX4 (ELRS MAVLink mode)") or tostring(s.fc), ta == nil and "n/a" or (ta and "on" or "LOST"))
   if not kind then return rows end
   for _, key in ipairs(CHECK_KEYS) do
-    local src = findSource(key, kind)
+    local from = key == "hdg" and T.headKey(kind) or key
+    local src = findSource(from, kind)
     local row = { key = key == "balt" and "baro" or key }
     if src then
       local okN, n = pcall(function() return src:name() end)
       local okV, v = pcall(function() return src:value() end)
       local okU, u = pcall(function() return src:unit() end)
-      row.query = qText(srcQuery[kind .. key])
+      row.query = qText(srcQuery[kind .. from])
       row.name = okN and tostring(n) or "?"
       row.value = okV and (type(v) == "number" and string.format("%.6g", v) or tostring(v)) or "err"
       row.unit = okU and tostring(u) or "?"
@@ -2027,7 +2040,7 @@ local linkReadAt = -100   -- link quality sensors on the passthrough path (EdgeT
 local function readAttitude(kind)
   local v, u = srcVal("roll", kind);  if v then s.roll = toDeg(v, u) end
   v, u = srcVal("pitch", kind);       if v then s.pitch = -toDeg(v, u) end
-  v, u = srcVal("hdg", kind);         if v then s.yaw = toDeg(v, u) % 360 end
+  v, u = srcVal(T.headKey(kind), kind);         if v then s.yaw = toDeg(v, u) % 360 end
 end
 
 -- Ethos and EdgeTX load the widget script once, so this state outlived a model switch: the

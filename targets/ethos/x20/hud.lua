@@ -401,10 +401,6 @@ local function vario(x, y, w, h, vs)
   local len = math.max(-1, math.min(1, vs / full)) * (h / 2 - 2)
   -- no background of its own (test42): the bar and the zero line over the horizon, as Marcin
   -- asked (a dark strip down the HUD's right edge looked odd over the sky and ground)
-  if I(-len) >= 1 then   -- sinking: a white edge, or the red is lost on the brown ground (MomoBrut)
-    lcd.color(C.line)
-    lcd.drawFilledRectangle(I(x), I(cy), I(w), I(-len) + 2)
-  end
   lcd.color(vs >= 0 and C.climb or C.sink)
   if len >= 0 then lcd.drawFilledRectangle(I(x + 1), I(cy - len), I(w - 2), I(len) + 1)
   else lcd.drawFilledRectangle(I(x + 1), I(cy), I(w - 2), I(-len) + 1) end

@@ -702,6 +702,7 @@ def feed(pkts):
             'Flight mode': st.get('fm') or ('ANGL' if st['armed'] else 'ANGL*' if BF_TEXT[0] else 'OK'), 'SportMode': st.get('sm') or (14 if st['armed'] else 1)})
         native_units['GPS speed'] = consts['UNIT_KILOMETER_PER_HOUR']
         if NO_VSPD[0]: native_vals.pop('VSpeed', None)
+        if st.get('noyaw'): native_vals.pop('Yaw', None)
         if st.get('nobaro'): native_vals.pop('Altitude', None)
         if st.get('pitot'):
             native_vals['Airspeed'] = st['as'] * 3.6
