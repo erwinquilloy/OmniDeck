@@ -3783,8 +3783,17 @@ if not OTX:
     # model switch: a fresh start - no last flight, the summary is not kept
     assert UIm.FS.last() is not None, 'a flight before the switch'
     G.model.getInfo = lambda *a: L.table_from({'name': 'Other Plane'})
+    # the old aircraft still on at the switch: what it sent last waits in the radio's queue, in etx.lua and undecoded in
+    # telem.lua. One such value named the next model's Betaflight an ArduPilot, and it showed no telemetry (2026-12-27)
+    if not NATIVE:
+        for _i in range(3): feed(); frame()
+        feed(); assert UIm.T.s.fc == 'ArduPilot' and len(sport_q if SPORT else crsf_q) > 0, 'frames wait at the switch'
     w3 = CALL('create', widget_def['create'], FULL, options)
     assert UIm.FS.last() is None and UIm.FS.live() is None, 'model switch clears the flight'
+    if not NATIVE and not OTX:
+        for _i in range(12): CALL('background', widget_def['background'], w3)
+        assert UIm.T.s.fc is None and UIm.T.s.lastPt < 0 and UIm.T.s.lat is None, 'the old aircraft on the new model: %s' % UIm.T.s.fc
+        print('model switch with the old aircraft still on OK')
     G.model.getInfo = lambda *a: L.table_from({'name': 'Sim Plane'})
     print('test43 buttons + model switch OK')
 if not OTX:
