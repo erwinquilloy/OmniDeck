@@ -62,10 +62,12 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 
 **Ethos and EdgeTX**
 
+- **LRS is the default main page** ([Main page layouts](#main-page-layouts)), it was OG. A model whose settings were saved with 1.1.0 keeps its layout; the others show LRS after the update, also when coming from 1.0.x. To go back: **Main page layout** = OG.
 - **PARAMS and TOOLS with INAV 7, 8 and 9.0 over mLRS** (Rx Ser Link Mode = mspX, Tx Ser Port = cbridge, mLRS 1.5.01 or later on the Tx; [what you need](#parameters-and-missions-what-you-need)). Over the other links they still need INAV 9.1, and both pages now say so.
 - **TOOLS, Reboot on ArduPilot:** the page goes to the main page about 1 s after the flight controller has restarted. Over ExpressLRS / Crossfire it stayed at "Reboot: sending...".
 - **M (MSL) on the LRS layout** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)) is now the real altitude above sea level on INAV and Betaflight, over ExpressLRS, Crossfire and mLRS.
-- **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent, as with Betaflight 4.5 and older over ExpressLRS / Crossfire, also when the model still has the sensors of a newer version. Over mLRS, Betaflight's always read 0.
+- **Vertical speed on Betaflight and INAV:** worked out from the altitude when none is sent, as with Betaflight 4.5 and older over ExpressLRS / Crossfire, also when the model still has the sensors of a newer version. On Betaflight 4.5 and older it now follows a climb in about 1 s. Over mLRS, Betaflight's always read 0.
+- **Heading on Betaflight over ExpressLRS / Crossfire** ([Heading on Betaflight](#heading-on-betaflight)): the quad's own heading (compass), also without a GPS fix and while hovering. It was the GPS course.
 - **MAX ALT in the flight summary** ([Altitude on INAV and Betaflight](#altitude-on-inav-and-betaflight)): no longer the field's own altitude instead of the highest height, on Betaflight up to 2025.12 over ExpressLRS / Crossfire.
 - **Voice:** ArduPilot's waypoint call-outs say the number too, "GPS home acquired" on ArduPilot and INAV, and angle mode is spoken on Betaflight 4.5 and older ([Voice and alarms](#voice-and-alarms)).
 - **Arming box and "ready to arm" voice** only where the flight controller tells it ([Arming states](#arming-states)).
@@ -78,7 +80,7 @@ Changes since 1.1.0, in short. The full list is in the [changelog](CHANGELOG.md)
 
 Changes since 1.0.1, in short. The full list is in the [changelog](CHANGELOG.md).
 
-- **Four main page layouts** ([Main page layouts](#main-page-layouts)), set per model under **Main page layout**: **OG**, the main page as it was and still the default; **Neo**, with bigger figures for reading in sunlight; **Blitz**, with no minimap and bars for the link, speeds and battery; **LRS**, a big horizon with value boxes, the link and flight figures, **REM** (an estimate of the flight time left before you must turn home), a **home arrow** and battery bars (the layout comes from [MomoBrut](https://github.com/MomoBrut)'s design and his many ideas and testing). Your settings stay as they are.
+- **Four main page layouts** ([Main page layouts](#main-page-layouts)), set per model under **Main page layout**: **OG**, the main page as it was (the default until 1.1.1); **Neo**, with bigger figures for reading in sunlight; **Blitz**, with no minimap and bars for the link, speeds and battery; **LRS**, a big horizon with value boxes, the link and flight figures, **REM** (an estimate of the flight time left before you must turn home), a **home arrow** and battery bars (the layout comes from [MomoBrut](https://github.com/MomoBrut)'s design and his many ideas and testing). Your settings stay as they are.
 - **RPM in the throttle block** ([RPM](#rpm-in-the-throttle-block)): on Neo and OG, **Throttle block shows** = RPM puts ArduPilot's RPM there (RPM1 and RPM2 averaged), with the throttle as the small line. Throttle stays the default.
 - **Stock ArduPilot 4.7+ over ExpressLRS / Crossfire** ([the OmniDeck script](#stock-ardupilot-over-expresslrs--crossfire-the-omnideck-script)): a small Lua script on the flight controller's SD card gives stock ArduPilot what Stratos has over CRSF: the PARAMS page, the TOOLS page's Baro / airspeed zero, Compass and Reboot, the mission download and the mission editor's Send. No Stratos firmware needed. H7 / F7 boards.
 - **Betaflight SLIDERS** on the PARAMS page ([Betaflight settings](#betaflight-settings)): the Configurator's PID and filter sliders. A save makes Betaflight work out the PIDs and filters again, and the other groups are read again. Credit: [MomoBrut](https://github.com/MomoBrut).
@@ -531,7 +533,7 @@ The PARAMS page reads and sets PX4 parameters through the mLRS bridge (Tx Ser Po
 
 ### Main page layouts
 
-Setting **Main page layout**, saved per model: **OG** (the default), **Neo**, **Blitz** or **LRS**. The top bar and the message line are the same in all four.
+Setting **Main page layout**, saved per model: **OG**, **Neo**, **Blitz** or **LRS** (the default from 1.1.1; it was OG). The top bar and the message line are the same in all four.
 
 | OG | Neo |
 |---|---|
@@ -539,10 +541,10 @@ Setting **Main page layout**, saved per model: **OG** (the default), **Neo**, **
 | **Blitz** | **LRS** |
 | ![Blitz layout](docs/screens/main_blitz.png) | ![LRS layout](docs/screens/main_lrs.png) |
 
-- **OG** (the default): the main page of 1.0.x, unchanged. The callouts below are on OG.
+- **OG**: the main page of 1.0.x, unchanged. The callouts below are on OG.
 - **Neo** (new in 1.1.0): the HUD a little narrower and shorter, with HOME (and TOT) and FLIGHT TIME in a row under it; a smaller top-right panel and six taller data blocks with bigger figures, for reading outdoors.
 - **Blitz** (new in 1.1.0): no top-right panel. Four columns: **LINK** (LQ and RSSI as bars), the HUD with **AS** and **GS** as bars under it, **FLIGHT** (flight time, ALT with VS, HOME with TOT, efficiency) and **battery** (average cell or pack voltage, capacity LEFT and CURR as bars, mAh used and the pack voltage). A red line on a bar marks the flight's highest current and speeds, and its lowest cell voltage.
-- **LRS** (new in 1.1.0), a big horizon with numbers around it, for reading at a glance. The layout is [MomoBrut](https://github.com/MomoBrut)'s: his design, and his many ideas and rounds of testing shaped it. On the HUD, the OG speed ladder and the altitude tape (**AGL**, the height above home), with the speed and the altitude in their pointers. Under the speed pointer **GS** (ground speed, when the pointer shows airspeed) and **WS** (wind speed with an arrow for the direction, ArduPilot only); WS always sits at the bottom, level with **V**, so it stays put whether or not the GS box shows. Under the altitude pointer **M** (MSL, the altitude above sea level; [on INAV and Betaflight](#altitude-on-inav-and-betaflight)); **V** (vertical speed) at the bottom; the top-right panel beside it. Under the HUD three columns: **RSSI**, **LQ** and **PWR** (the power the transmitter sends at); **HOME**, **DIST** (flown this flight) and **REM**; **CURR**, **EFF** and **TIME** (flight time). The position panel (right, under the minimap) starts with a white **house** icon and a blue **home arrow** that points to home against the aircraft's nose (straight up: home is ahead), with **LAT** and **LON** between them and the numbers. The house marks the arrow as the way home; it is drawn as soon as there is room for it (it is left out on a very small screen), the arrow only once there is a home position and a heading. The last panel starts with the **GPS position** (LAT and LON), then two bars: the battery (pack voltage with the average cell under it, or the other way round with **Battery block shows** = Average cell) and the capacity (the mAh left with the percent under it, or with **Capacity shows (LRS)** = % the percent with the mAh under it; without a capacity, the mAh used). Units sit under the labels. There is no throttle or RPM block on LRS. Times past 99 minutes show as `123:45`, a size smaller. The figures are the same size on Ethos and EdgeTX for the same screen size. On EdgeTX the panels are a pre-drawn picture for 480 x 272, 480 x 320 (TX15) and 800 x 480; other sizes draw them live.
+- **LRS** (the default; new in 1.1.0), a big horizon with numbers around it, for reading at a glance. The layout is [MomoBrut](https://github.com/MomoBrut)'s: his design, and his many ideas and rounds of testing shaped it. On the HUD, the OG speed ladder and the altitude tape (**AGL**, the height above home), with the speed and the altitude in their pointers. Under the speed pointer **GS** (ground speed, when the pointer shows airspeed) and **WS** (wind speed with an arrow for the direction, ArduPilot only); WS always sits at the bottom, level with **V**, so it stays put whether or not the GS box shows. Under the altitude pointer **M** (MSL, the altitude above sea level; [on INAV and Betaflight](#altitude-on-inav-and-betaflight)); **V** (vertical speed) at the bottom; the top-right panel beside it. Under the HUD three columns: **RSSI**, **LQ** and **PWR** (the power the transmitter sends at); **HOME**, **DIST** (flown this flight) and **REM**; **CURR**, **EFF** and **TIME** (flight time). The position panel (right, under the minimap) starts with a white **house** icon and a blue **home arrow** that points to home against the aircraft's nose (straight up: home is ahead), with **LAT** and **LON** between them and the numbers. The house marks the arrow as the way home; it is drawn as soon as there is room for it (it is left out on a very small screen), the arrow only once there is a home position and a heading. The last panel starts with the **GPS position** (LAT and LON), then two bars: the battery (pack voltage with the average cell under it, or the other way round with **Battery block shows** = Average cell) and the capacity (the mAh left with the percent under it, or with **Capacity shows (LRS)** = % the percent with the mAh under it; without a capacity, the mAh used). Units sit under the labels. There is no throttle or RPM block on LRS. Times past 99 minutes show as `123:45`, a size smaller. The figures are the same size on Ethos and EdgeTX for the same screen size. On EdgeTX the panels are a pre-drawn picture for 480 x 272, 480 x 320 (TX15) and 800 x 480; other sizes draw them live.
 - **REM** on LRS is the flight time left before you must turn home to land with the reserve still in the pack (**REM reserve (LRS)**, 20 % of the pack by default). OmniDeck takes the mAh used per second since arming and, with a GPS home, takes off the time to fly home at this flight's average ground speed. It reads `--:--` until it has an estimate: armed, 30 s of flight time, a battery capacity (ArduPilot's `BATT_CAPACITY`, or **Battery capacity** in the settings for INAV and Betaflight) and the mAh used. Amber under 2 minutes, red at 0. INAV and Betaflight over S.Port / F.Port read `--:--` (their fuel reading there may be a percent, not mAh). It is an estimate: it assumes the rest of the flight burns as the flight so far did.
 
 | | | |
@@ -583,7 +585,7 @@ Yellow pins mark the top bar and the HUD, blue pins the top-right panel and the 
 
 | | |
 |---|---|
-| 7 | **Heading box and compass strip:** heading in degrees, with N, NE, E... on the strip above it. |
+| 7 | **Heading box and compass strip:** heading in degrees, with N, NE, E... on the strip above it. Betaflight: see [Heading on Betaflight](#heading-on-betaflight). |
 | 8 | **Roll scale and pointer:** ticks around the top of the horizon; the yellow pointer shows the bank angle. |
 | 9 | **Home marker H:** where home is relative to the nose. The strip's full width is ±90°; past that the H parks at the end on home's side (turn that way), and it hides only when home is within 5° of the tail. |
 | 10 | **Speed unit** for the speed tape (km/h, m/s, kn or mph). The altitude tape on the right has its own (m or ft). |
@@ -593,7 +595,7 @@ Yellow pins mark the top bar and the HUD, blue pins the top-right panel and the 
 | 14 | **Altitude tape and value box:** altitude above home. |
 | 15 | **Pitch ladder:** a line every 10°, short marks at 5°. |
 | 16 | **Aircraft symbol:** the yellow wings and dot; the horizon moves around it. |
-| 17 | **Vertical speed bar** on the HUD's right edge: green climbing, red with a white edge sinking, full at ±5 m/s. |
+| 17 | **Vertical speed bar** on the HUD's right edge: green climbing, red sinking, with a thin white frame, full at ±5 m/s. |
 | 18 | **Sky and ground.** While disarmed the arming state shows here, under the aircraft symbol. |
 | 19 | **Latest status message** in the bottom bar, coloured by severity. |
 
@@ -658,11 +660,19 @@ The altitude tape and **ALT** show the height above the arming point (Betaflight
 
 - The ground's altitude is the last GPS altitude before arming, so M doesn't jump at the arm. A GPS altitude can be 5 to 10 m off.
 - Betaflight 4.3 never sends the altitude above sea level: M isn't right there, ALT is. In flight ALT is the flight controller's own height. Betaflight 2026.6 or later over ExpressLRS / Crossfire sends only the GPS altitude: there ALT and M also follow the GPS altitude's wander.
+- **Betaflight 4.5 and older over ExpressLRS / Crossfire:** ALT and the vertical speed need Betaflight's GPS feature on (`feature GPS` in the CLI), as these versions send the height only together with the GPS data. With a barometer no GPS fix is needed. The height comes in whole metres and never below 0. Betaflight 2025.12 and later send the barometer's height without the GPS feature too.
 - **Betaflight over ExpressLRS / Crossfire, armed without a 3D fix:** ALT comes from the barometer and M stays off until there is a fix (up to Betaflight 2025.12: until the next arming with a fix). On a board without a barometer, ALT starts at the first fix (up to Betaflight 2025.12 it stays at 0 until the next arming with a fix). If the fix is lost in flight, ALT goes on with the barometer.
 - **Betaflight over mLRS:** M moves in 1 m steps when the radio has the **GPS alt** sensor (EdgeTX: **GAlt**). Without it, in 10 m steps from 100 m above sea level: discover the sensors again with a GPS fix.
 - **Betaflight over mLRS without a GPS module:** ALT and the vertical speed come through Tx Ser Port = cbridge. Without cbridge there is no ALT, as mLRS takes it from a message Betaflight sends only with a GPS module.
 - For about the first second after arming Betaflight, the vertical speed stays at 0 on purpose where OmniDeck works it out from the altitude. Over mLRS, ALT does too.
 - **Betaflight up to 2025.12 over ExpressLRS / Crossfire, at the disarm:** ALT can show the altitude above sea level for a moment. **MAX ALT** in the flight summary leaves that reading out on fields 15 m or more above the sea.
+
+#### Heading on Betaflight
+
+Over ExpressLRS / Crossfire OmniDeck shows the quad's own heading (the radio's **Yaw** sensor), as it does over mLRS. Before 1.1.1 it was the GPS course, which means nothing without a fix or while hovering. If the radio has no Yaw sensor, OmniDeck still uses the GPS course: discover the sensors again.
+
+- **With a compass:** Betaflight has to use it for its heading. Calibrate it, then in the CLI: Betaflight 2026.6 `set trust_mag = ON` (off by default); Betaflight 4.5 and 2025.12 `set gps_rescue_use_mag = ON` (on by default). Then `save`. Both settings also change what Betaflight itself flies by, for example in GPS Rescue.
+- **Without a compass:** the heading starts at 0 when the quad is powered, whichever way it points, and lines up with the GPS course once it flies forward with a fix.
 
 ## Changing pages
 
@@ -1068,7 +1078,7 @@ The list is grouped the same way on both systems: link, units, main page, map, m
 | Efficiency units | Wh/km · mAh/km · Wh/mi · mAh/mi | Shown in the THR block and the summary. |
 | **Main page** | | |
 | Start page | Main · Map | |
-| Main page layout | OG · Neo · Blitz · LRS | OG by default. See [Main page layouts](#main-page-layouts). |
+| Main page layout | OG · Neo · Blitz · LRS | LRS by default (OG before 1.1.1). See [Main page layouts](#main-page-layouts). |
 | Main page top-right panel (Ethos) · Top-right panel (EdgeTX) | Minimap · Home arrow · Radar · OmniDeck logo · Logo file / Stratos logo | See [Top-right panel choices](#top-right-panel-choices). |
 | Logo file (Ethos) | None · PNGs in `logos/` | For the Logo file panel. It fills the panel, proportions kept. |
 | Battery block shows | Battery voltage · Average cell | On OG, Neo, Blitz and LRS. Average cell: the gauge shows the cell voltage and a small line the pack (BATT 15.8V); otherwise the other way round (AVE CELL 3.95V). The cell count comes from **Battery cells**, or from the voltage. |
@@ -1274,8 +1284,10 @@ Post it on the [Arduplane Stratos Discord](https://discord.gg/NrfaPSpEFp) with t
 - **No flight summary:** the aircraft has to be armed for at least 10 s.
 - **Tiles not listed:** check the folder path and capitals, then restart the radio.
 - **Display steps every few seconds on TBS Crossfire with ArduPilot:** Crossfire is in its 50 Hz mode; see [ArduPilot over TBS Crossfire at 50 Hz](#ardupilot-over-tbs-crossfire-at-50-hz). Force 150 Hz on the transmitter for a smooth horizon.
-- **M (MSL) doesn't show on INAV or Betaflight:** it needs a 3D fix, on Betaflight best before arming, and over mLRS Tx Ser Port = cbridge.
+- **M (MSL) doesn't show:** it needs a 3D fix, on Betaflight best before arming. INAV and Betaflight over mLRS also need Tx Ser Port = cbridge.
 - **Betaflight over mLRS shows no firmware version, or no ALT without a GPS module:** set **Tx Ser Port = cbridge** in the mLRS Lua script (Tx section), then store and restart the module. The version also needs Betaflight 2026.6 or later.
+- **No ALT and no vertical speed on Betaflight 4.5 or older over ExpressLRS / Crossfire:** turn on the GPS feature (CLI: `feature GPS`, then `save`). A GPS fix isn't needed with a barometer. ALT stays at 0 until the quad is armed.
+- **Betaflight's heading doesn't follow the compass:** see [Heading on Betaflight](#heading-on-betaflight).
 - **EdgeTX "CPU limit" or widget missing:** run OmniDeck Check; update to EdgeTX 2.11 or later.
 - **PARAMS page says "The flight controller doesn't answer":** check [what you need](#parameters-and-missions-what-you-need). Over ELRS or Crossfire it needs ArduPlane Stratos v2.2.1 or later; over mLRS, Tx Ser Port = cbridge; ELRS in MAVLink mode and Crossfire at 50 Hz can't carry it. Over S.Port / F.Port check the passthrough setting on the receiver's port.
 - **PARAMS page says "Parameters need INAV 9.1 or later on this link" or "Parameters need Betaflight 4.5, 2025.12 or 2026.6":** the flight controller's version is one the page can't work with over this link (it names the version when it knows it). Update it, or use INAV or Betaflight Configurator. INAV 7, 8 and 9.0 work over mLRS with mspX.

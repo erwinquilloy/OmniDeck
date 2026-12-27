@@ -57,7 +57,7 @@ Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 
 - **Betaflight or INAV over mLRS MAVLink, and ExpressLRS MAVLink mode:** no **EDIT** button (EdgeTX, Ethos X20 family) and no mission download, as no mission can be sent there (as with PARAMS and TOOLS). An open editor closes once such a flight controller is recognised. Reported by [MomoBrut](https://github.com/MomoBrut).
 
-### Altitude (MSL) and vertical speed on INAV and Betaflight
+### Altitude (MSL) and vertical speed
 
 - **INAV over ExpressLRS, Crossfire and mLRS mspX** (Tx Ser Port = cbridge): **M** on the LRS layout is the real altitude above sea level. INAV 7, 8 and 9 send only the height above the start there, so OmniDeck asks INAV for its GPS altitude on the ground, after the 3D fix, and adds the height in flight.
 - **Betaflight over ExpressLRS / Crossfire:** MSL from the GPS altitude. Disarmed, the height is 0 and MSL is the GPS altitude; armed, MSL is the ground's altitude plus the height. This also holds on Betaflight 4.5, whose GPS altitude turns into the height above the arming point once armed.
@@ -65,11 +65,16 @@ Changes since 1.1.0. Ethos (X20 family, X18 and other 480 × 320 screens) and Ed
 - **Betaflight over ExpressLRS / Crossfire, height or sea level:** older versions switch their GPS altitude to the height at the arm, 2026.6 and later don't. OmniDeck now tells them apart with the barometer. Before, up to 2025.12 the height read low by the field's own altitude on fields about 4 to 10 m above the sea, and on 2026.6 and later a fix lost or an altitude jump in the first 5 s after arming could show the sea level as the height for the whole flight.
 - **MAX ALT in the flight summary, Betaflight up to 2025.12 over ExpressLRS / Crossfire:** it could be the field's own altitude instead of the highest height. These versions send the altitude above sea level again at the disarm, sometimes a moment before OmniDeck sees the disarm. MAX ALT now leaves that reading out on fields 15 m or more above the sea. ALT can still show it for a moment.
 - **Betaflight over mLRS MAVLink / mavlinkX** (Tx Ser Port = cbridge): height and MSL now work as over ExpressLRS. MSL moves in 1 m steps with the radio's GPS alt sensor (EdgeTX: GAlt); before, it moved in 10 m steps from 100 m above sea level, and so seemed to stand still.
-- **Vertical speed:** worked out from the altitude when none is sent (ExpressLRS, Crossfire). Betaflight 4.5 and older send none: the bar stayed at 0 when the model still had the sensors of a newer Betaflight. Betaflight over mLRS always sends 0, so it is worked out there too; with mLRS 1.5 or later it follows a climb in about 1 s.
+- **Vertical speed:** worked out from the altitude when none is sent (ExpressLRS, Crossfire). Betaflight 4.5 and older send none: the bar stayed at 0 when the model still had the sensors of a newer Betaflight, and it now follows a climb in about 1 s. These versions send the height only with the GPS feature on (`feature GPS`); with a barometer no fix is needed. Betaflight over mLRS always sends 0, so it is worked out there too; with mLRS 1.5 or later it follows a climb in about 1 s.
 - **Betaflight over mLRS MAVLink / mavlinkX without a GPS module** (Tx Ser Port = cbridge): the height and the vertical speed work now. mLRS takes the height from a message Betaflight sends only with a GPS module, so nothing but the heading showed. The same when the GPS module drops out in flight.
-- **Vertical speed bar on the HUD:** red with a white edge while sinking. The orange was hard to see on the brown ground. Suggested by MomoBrut.
+- **ArduPilot, before the 3D fix:** M on the LRS layout stays off until there is a 3D fix. It showed what the GPS sends without one, -17 m on a u-blox. Reported by MomoBrut.
+- **Vertical speed bar on the HUD:** red while sinking, with a thin white frame (on the green too). The orange was hard to see on the brown ground. Suggested by MomoBrut.
 
 MSL and vertical speed on Betaflight reported and tested by [MomoBrut](https://github.com/MomoBrut).
+
+### Heading on Betaflight
+
+- **Betaflight over ExpressLRS / Crossfire:** the quad's own heading (the radio's Yaw sensor), so with a compass it is right without a GPS fix and while hovering. It was the GPS course. Betaflight 2026.6 uses its compass only with `trust_mag = ON`. Reported by [MomoBrut](https://github.com/MomoBrut).
 
 ### Arming box and "ready to arm" voice
 
@@ -89,6 +94,7 @@ MSL and vertical speed on Betaflight reported and tested by [MomoBrut](https://g
 
 ### Settings
 
+- **Main page layout:** LRS is the default, it was OG. A model whose settings were saved with 1.1.0 keeps its layout; the others show LRS after the update, also when coming from 1.0.x. To go back: Main page layout = OG.
 - **Capacity shows (LRS):** a third choice, **mAh used**. The bar still shows what is left.
 - **Battery mAh (INAV/BF only)** changes in steps of 50 mAh (it was 100 on EdgeTX).
 
