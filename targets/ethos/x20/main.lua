@@ -35,7 +35,7 @@ local function configure(w)
   line = form.addLine("Start page")
   form.addChoiceField(line, nil, { { "Main", 1 }, { "Map", 2 } },
     function() return w.startPage end, function(v) w.startPage = v end)
-  -- main page layout (1.1.0): numbers as saved, names as shown; OG is the default (2026-12-17;
+  -- main page layout (1.1.0): numbers as saved, names as shown; LRS is the default from 1.1.1 (OG before;
   -- LR, 4, dropped: a model saved on it shows LRS)
   line = form.addLine("Main page layout")
   form.addChoiceField(line, nil, { { "OG", 1 }, { "Neo", 3 }, { "Blitz", 2 }, { "LRS", 5 } },
@@ -239,8 +239,8 @@ local SETTINGS = {
   { "pageSource", "src" }, { "pageSwMode", "n", 2 },
   -- added for the TOOLS page (1.0.1h), at the end for the same reason
   { "toolsPage", "n", 0 },
-  -- added for the main page layouts (1.1.0), at the end for the same reason: 1 OG (default), 3 Neo, 2 Blitz, 5 LRS
-  { "layout", "n", 1 },
+  -- added for the main page layouts (1.1.0), at the end for the same reason: 1 OG (the default in 1.1.0), 3 Neo, 2 Blitz, 5 LRS (from 1.1.1)
+  { "layout", "n", 5 },
   -- added for the THR block's RPM choice, at the end for the same reason: 0 throttle, 1 RPM
   { "thrBlock", "n", 0 },
   -- added for the LRS capacity choice, at the end for the same reason: 0 mAh, 1 %

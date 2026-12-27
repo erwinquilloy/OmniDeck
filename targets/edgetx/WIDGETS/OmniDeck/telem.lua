@@ -443,7 +443,8 @@ local function pt(appId, lo, hi)
     local a = ext(lo, hi, 24, 7) * (10 ^ ext(lo, hi, 22, 2)) / 10
     if ext(lo, hi, 31, 1) == 1 then a = -a end
     s.mslAt = t
-    if s.mavFc == "Betaflight" then s.mslPt = a else s.altMSL = a end   -- (Betaflight: see MS.bf)
+    if s.mavFc == "Betaflight" then s.mslPt = a   -- (Betaflight: see MS.bf)
+    else s.altMSL = s.fix >= 3 and a or nil end   -- (sent without a fix too: -17 m from a u-blox, MomoBrut 2026-12-27)
   elseif appId == 0x5003 then
     s.volt = ext(lo, hi, 0, 9) / 10
     s.curr = ext(lo, hi, 10, 7) * (10 ^ ext(lo, hi, 9, 1)) / 10

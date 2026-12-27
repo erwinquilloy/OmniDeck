@@ -756,9 +756,10 @@ if NATIVE: widget.batCap = 5000           # INAV and Betaflight send no capacity
 # 3 OmniDeck logo, 4 logo file)
 if os.environ.get('OD_PANEL'): widget.topPanel = int(os.environ['OD_PANEL'])
 if os.environ.get('OD_LOGO'): widget.logoFile = os.environ['OD_LOGO']   # e.g. stratos_title.png
-# OD_LAYOUT=n: the main page layout (1.1.0: 3 Neo, the default; 1 OG; 2 Blitz)
+# OD_LAYOUT=n: the main page layout (5 LRS, the default; 1 OG; 3 Neo; 2 Blitz)
 if os.environ.get('OD_LAYOUT'): widget.layout = int(os.environ['OD_LAYOUT'])
-LAYOUT = int(os.environ.get('OD_LAYOUT', '1'))   # what the widget shows (create(): OG, from 2026-12-17)
+LAYOUT = int(os.environ.get('OD_LAYOUT', '5'))   # what the widget shows (the default: LRS, from 1.1.1)
+assert widget.layout == LAYOUT, 'main page layout %s, want %s' % (widget.layout, LAYOUT)
 LR2 = LAYOUT == 5  # LR2: HUD value boxes, two text columns, colour bars
 LR = LAYOUT in (4, 5)   # LR: its own blocks (LQ RSSI RSNR TX PWR / HOME BATT REMAIN CURRENT), OG's HUD + panel
 
@@ -1557,7 +1558,8 @@ for mah, left, col in ((0, 1, OK_COL), (500, 0.9, OK_COL), (2500, 0.5, OK_COL), 
         # LRS: BATT pack voltage with the cell voltage as its note, CAP = mAh left with '% ' as the note
         _t = [t for t, c, x in ops]
         assert '15.8V' in _t and '3.95V cell' in _t, ('LRS BATT', _t)
-        assert '%d' % (5000 - mah) in _t and any(t.startswith('mAh  ') for t in _t), ('LRS CAP', mah, _t)
+        if NATIVE and SPORT: assert '--' in _t and 'mAh used' in _t, ('LRS CAP without a mAh sensor', _t)
+        else: assert '%d' % (5000 - mah) in _t and any(t.startswith('mAh  ') for t in _t), ('LRS CAP', mah, _t)
     elif LAYOUT == 4:
         # LR: BATT 15.8 + V, REMAIN = capacity left in mAh (5000 mAh pack)
         _t = [t for t, c, x in ops]
@@ -1628,7 +1630,7 @@ if LR2:
     cv.img.save(os.path.join(OUT, 'main_lrs_longtime_%s.png' % tag))
     FS.timer, FS.live = _real_t, _real_live
     _s.armed, _s.cap, _s.mah = _arm, _cap, _mah
-    for _i, _want in ((9, '123:45'), (8, '104:10')):
+    for _i, _want in ((9, '123:45'), (8, '104:10'))[:1 if NATIVE and SPORT else 2]:   # (INAV / Betaflight over S.Port: no REM)
         _c = _g.cell[_i]
         _b = [b for b in texts_box if b[0] == _want]
         assert _b, ('LRS long time drawn', _want, [b[0] for b in texts_box if ':' in b[0]])
