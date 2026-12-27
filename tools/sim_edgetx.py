@@ -575,6 +575,9 @@ def feed():
         return
     native.update({'RQly': 96, '1RSS': -72, 'RSNR': 9, 'TPWR': 250} if not SPORT else {'RSSI': 88})
     if not SPORT: native.update(LINK_OVR)
+    if os.environ.get('OD_APVSPD'):   # ArduPilot 4.6 and later: its CRSF vario frames
+        native['VSpd'] = st['vs']
+        if 'VSpd' not in sensor_list: sensor_list.append('VSpd')
     pk = packets(st)
     if SPORT:
         for a, v in pk: sport_q.append([0x1B, 0x10, a, v])
@@ -809,12 +812,14 @@ def bfmav_msl_test(part=None):
     wd.page, wd.layout, wd.sumAuto = 1, 5, 0
     REFRESH_S = max(REFRESH_S, 0.1)
     def _sensor(which, v):
-        k = {'gps': 'GAlt', 'alt': 'Alt'}[which]
+        k = {'gps': 'GAlt', 'alt': 'Alt', 'vspd': 'VSpd'}[which]
         if v is None:
             native.pop(k, None)
             if k in sensor_list: sensor_list.remove(k)
         else:
             native[k] = v
+            if NATIVE and k == 'GAlt':   # one CRSF frame has them all
+                native['Sats'] = st['sats']; native['GPS'] = {'lat': st['lat'], 'lon': st['lon']}
             if k not in sensor_list: sensor_list.append(k)
     bf_msl.check(type('Sim', (), dict(T=UIm.T, st=st, native=NATIVE, dt=0.1, now=lambda s: sim_time[0], step=lambda s, dt: step(dt),
                                       clear=lambda s: crsf_q.clear(), sensor=lambda s, k, v: _sensor(k, v),
