@@ -672,6 +672,7 @@ local function gotValue(name, v, bytes, same, row)
   end
   LOST.n[name], LOST.at[name], LOST.gone[name] = nil, nil, nil
   if name == "Q_ENABLE" then qOn = v >= 1 rebuild() end
+  if name == "RTL_ALT_HOME" then T.s.stratos = true end   -- only Stratos has it (telem.lua T.plane26)
   if pend and pend.name == name then
     local want = pend.set or pend.check
     if want then
@@ -960,7 +961,7 @@ local mSeq, mLast = 0, nil  -- request sequence; the last request (repeated on a
 -- answer decides. ELRS / Crossfire ignore 0x81; mLRS drops 0x7A.
 local mOn, mSize, mCmd, mErr, mBuf, mRxSeq, mPrev = false, 0, 0, false, {}, 0, nil
 local APLIST, ILIST = nil, nil
--- Betaflight (MSP_FC_VARIANT "BTFL", 4.5 / 2025.12 / 2026.6): bfplist.lua, loaded only when one answers;
+-- Betaflight (MSP_FC_VARIANT "BTFL", 4.5 / 2025.12 / 2026.6 / 2026.12): bfplist.lua, loaded only when one answers;
 -- BLK = the last reply of each block (MSP_PID, _PID_ADVANCED, _RC_TUNING, _FILTER_CONFIG)
 -- (one table: the main chunk is at Lua's limit of 200 locals)
 local BFX = { mod = nil, load = nil, blk = {}, API = 1, STATUS_EX = 150 }
@@ -1127,14 +1128,14 @@ local function mspReply(cmd, b, err)
     return
   end
   if m == "bfapi" then
-    -- MSP_API_VERSION -> protocol, major, minor: 1.46 = Betaflight 4.5, 1.47 = 2025.12, 1.48 = 2026.6
-    -- (2026.6 only appends to the blocks read here: RPM filter fields after byte 49 of
-    -- MSP_FILTER_CONFIG, battery profile after MSP_STATUS_EX; checked against msp.c 2026.6.2)
+    -- MSP_API_VERSION -> protocol, major, minor: 1.46 = Betaflight 4.5, 1.47 = 2025.12, 1.48 = 2026.6,
+    -- 1.49 = 2026.12 (2026.6 only appends to the blocks read here: RPM filter fields after byte 49 of
+    -- MSP_FILTER_CONFIG, battery profile after MSP_STATUS_EX; 2026.12 keeps them all; msp.c 2026.6.2, 2026.12.2)
     if cmd ~= BFX.API and not (err and cmd == 0) then return end
     pend = nil
     local maj, mnr = b[2] or 0, b[3] or 0
     IN.bfapi = string.format("%d.%d", maj, mnr)
-    if err or maj ~= 1 or mnr < 46 or mnr > 48 then IN.state = "bfold" return end
+    if err or maj ~= 1 or mnr < 46 or mnr > 49 then IN.state = "bfold" return end
     if not BFX.mod then
       local ok, mod = pcall(BFX.load)
       if not ok or type(mod) ~= "table" then IN.state, IN.bfErr = "bfold", tostring(mod) return end
@@ -1563,7 +1564,7 @@ local function blocked(s)
       if IN.bfErr then   -- the version is fine, bfplist.lua did not load (missing file, memory)
         return "Betaflight parameter list did not load", "bfplist.lua: " .. IN.bfErr
       end
-      return "Parameters need Betaflight 4.5, 2025.12 or 2026.6", "This one answers MSP API " .. tostring(IN.bfapi or "?") .. " (4.5 = 1.46, 2025.12 = 1.47, 2026.6 = 1.48).\nOther versions: Betaflight Configurator."
+      return "Parameters need Betaflight 4.5 or 2025.12 to 2026.12", "This one answers MSP API " .. tostring(IN.bfapi or "?") .. ".\n4.5 = 1.46, 2025.12 = 1.47, 2026.6 = 1.48, 2026.12 = 1.49.\nOther versions: Betaflight Configurator."
     end
     if IN.state == "notinav" then
       return "Parameters need ArduPilot, INAV or Betaflight", "This flight controller is " .. tostring(IN.variant) .. "."
@@ -2063,7 +2064,8 @@ end
 function P.TL.free() return P.TL.q == nil and not (pend ~= nil and (pend.m == "tool" or pend.m == "toolap")) end
 function P.TL.done(text, col) P.TL.res, P.TL.resCol, P.TL.resAt = text, col, os.clock() end
 -- a = { cmd =, pl = { bytes } (MSP) | p = { params } (ArduPilot), label =, k = kind, ok = text when done,
---       dp =, dr = (Betaflight trim steps), wait = s (ArduPilot: how long the answer may take) }
+--       dp =, dr = (Betaflight trim steps), wait = s (ArduPilot: how long the answer may take),
+--       once = never sent again without an answer (MSP; blackbox erase) }
 function P.TL.run(a)
   if P.TL.busy() or not P.TL.ready() then return false end
   P.TL.q = a
@@ -2288,7 +2290,7 @@ local function service(s, pageOpen)
       if not pend.at then pend.at = now end
       if now - pend.at < READ_TIMEOUT + slowness() then return end
       pend.tries = pend.tries + 1
-      if pend.tries >= 3 then
+      if pend.tries >= 3 or (pend.m == "tool" and pend.a.once) then
         local m, a = pend.m, pend.a
         pend = nil
         if m == "tool" and a.hook then
@@ -2382,7 +2384,7 @@ local function service(s, pageOpen)
     if not pend.at then pend.at = now end
     local name = pend.name
     -- ArduPilot answers a name it doesn't have with a text only: take it as soon as it is here
-    if not pend.set and failedText(s, name) then
+    if not pend.set and (failedText(s, name) or name == "RTL_ALT_HOME" and s.stratos == false) then
       answered, silent = true, 0
       vals[name], pend, naAt[name], LOST.gone[name] = false, nil, os.clock(), true
       P.DG.t0[name] = nil
@@ -2453,6 +2455,11 @@ local function service(s, pageOpen)
     pend = { name = saveReq.name, set = saveReq.bytes, tries = 0 }
     send(PARAM_SET, nameBytes(saveReq.name, { saveReq.bytes[1], saveReq.bytes[2], saveReq.bytes[3], saveReq.bytes[4] }))
     saveReq = nil
+    return
+  end
+  if s.askS and link == "S.Port" and not s.askAt then   -- Stratos or not (telem.lua T.plane26)
+    s.askAt = now
+    readReq("RTL_ALT_HOME")
     return
   end
   if pageOpen then

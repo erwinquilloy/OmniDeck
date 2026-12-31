@@ -27,6 +27,7 @@ qacro|Modalità Q acro
 thermal|Modalità termica
 loiterqland|Modalità loiter e Q atterraggio
 coursehold|Modalità mantenimento rotta
+autoland|Modalità atterraggio automatico
 autotrim|Modalità auto trim
 althold|Modalità mantenimento quota
 land|Modalità atterraggio

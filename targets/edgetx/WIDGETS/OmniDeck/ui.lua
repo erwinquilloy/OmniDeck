@@ -16,7 +16,7 @@ local _ENV = OD_ENV or _ENV
     6 PARAMS - ArduPlane parameters over S.Port / F.Port (params.lua); only with "Params page" On
 ]]
 
-local VERSION = "1.1.1"
+local VERSION = "1.1.2d"
 
 local function need(name) return assert(loadfile(name))() end
 local T = need("telem.lua")
@@ -767,6 +767,16 @@ local function editAllowed(w, W, H)
   return w.apMission == 1 and T.s.fc == "ArduPilot" and not T.s.mavFc and not T.s.elrsMav and W >= 480 and H >= 272
 end
 
+-- what the map may say when it is empty: nil = nothing (the starting zoom is still being looked for)
+local function tileNote(w, ts, mini)
+  if ts == nil or (w.tzFind and (w.zoomMode ~= 1 or T.s.homeLat == nil)) then return nil end
+  if mini then return "" end
+  local q = w.why
+  if q == nil or not q.done or q.set ~= ts.label then return nil end
+  if q.z and q.z == w.tz then return "" end   -- there is a file, but it could not be read
+  return q.z or false
+end
+
 local function mapOpts(w, mini)
   local ts = activeTileSet(w)
   local mis = MI.current()
@@ -776,6 +786,7 @@ local function mapOpts(w, mini)
            home = (w.zoomMode == 1 and T.s.homeLat and not (ED and ED.active)) and { T.s.homeLat, T.s.homeLon } or nil,
            focus = (ED and ED.active) and ED.focus() or nil,   -- editing: centred on the selected item
            tiles = ts and TL or nil, tz = ts and w.tz or nil,
+           tileNote = tileNote(w, ts, mini),
            mission = (not (ED and ED.active)) and mis or nil, activeWp = T.s.wpNum, center = mapCenter() }
 end
 
@@ -1374,7 +1385,7 @@ local function fmtTime(sec)
 end
 
 local function pageSummary(w, W, H, s, u)
-  local fBig, fMid, fSmall = fontFor(H)
+  local _, fMid = fontFor(H)
   local barH = R(H * 0.09)
   topBar(w, 0, 0, W, barH, s, u, H)
   -- the flight in progress (the stats page is in the cycle with "Flight stats page" On, so it can
@@ -1406,8 +1417,9 @@ local function pageSummary(w, W, H, s, u)
     { f.minLq and "MIN LQ" or "MIN RSSI", (f.minLq or f.minRssi) and string.format("%d", R(f.minLq or f.minRssi)) or "--" },
     { "LINK LOST", f.lost > 0 and fmtTime(f.lost) or "none", f.lost > 0 and COL.warn or nil },
   }
-  local fVal = H >= 400 and FONT_XL or fBig
-  local fLbl = H >= 400 and FONT_S or FONT_XS
+  -- the values in the size of the main page's readings, on every screen (MomoBrut 2026-12-29: on the
+  -- TX15 they were 16 px beside the main page's 24)
+  local fVal, fLbl = blockFonts(H, true)
   local cols, gap = 3, 3
   local rows = math.ceil(#items / cols)
   local bodyY = barH + gap
@@ -1632,6 +1644,66 @@ local function paint(w)
   if not OD_LITE then perfNote(true, t0) end
 end
 
+-- The zoom the map starts at (1.1.2): the closest one with a tile at the aircraft, not simply the
+-- closest one on the card. Yaapu's demo tiles go to z20 but only cover Canberra: with them on the card
+-- a pilot whose own tiles stop at z18 started on an empty map (Shawn, TX15). Two zooms a wakeup (each
+-- is a few file checks), from the closest down. +/-, the wheel and a zoom knob end the search. Nothing
+-- found: the zoom stays, and it looks again once the aircraft is about 2 km from there.
+local TZ_AGAIN = 0.02   -- degrees
+-- one step of the search: q = { at = the zoom to look at next }; true once done, q.z = the zoom or nil
+local function lookFor(q, ts, lat, lon)
+  local n = 0
+  while q.at >= ts.minZ and n < 2 do
+    local there = TL.tileAt(lat, lon, q.at)
+    if there then q.z = q.at return true end
+    if there ~= nil then n = n + 1 end
+    q.at = q.at - 1
+  end
+  return q.at < ts.minZ
+end
+
+local function findZoom(w, ts, s)
+  if w.tzSet ~= ts.label then w.tzSet, w.tzFind, w.tzMiss = ts.label, { at = ts.maxZ }, nil end
+  if w.tzMiss and s.lat and (s.fix or 0) >= 3
+     and (math.abs(s.lat - w.tzMiss[1]) > TZ_AGAIN or math.abs(s.lon - w.tzMiss[2]) > TZ_AGAIN) then
+    w.tzFind, w.tzMiss = { at = ts.maxZ }, nil
+  end
+  if w.tzFind == nil or s.lat == nil or s.lon == nil or (s.fix or 0) < 3 then return end
+  if not lookFor(w.tzFind, ts, s.lat, s.lon) then return end
+  if w.tzFind.z then w.tz = w.tzFind.z else w.tzMiss = { s.lat, s.lon } end
+  w.tzFind = nil
+end
+
+-- the map page is empty: which zoom does have a tile at its centre (the second line of map.lua's box)
+local function whyEmpty(w, ts)
+  local v = MAP.view
+  if w.page ~= 2 or not v.ok or not MAP.isEmpty() then return end
+  local q = w.why
+  if q == nil or q.set ~= ts.label or math.abs(v.lat - q.lat) > 0.002 or math.abs(v.lon - q.lon) > 0.002 then
+    q = { set = ts.label, lat = v.lat, lon = v.lon, at = ts.maxZ }
+    w.why = q
+  end
+  if not q.done then q.done = lookFor(q, ts, q.lat, q.lon) end
+end
+-- home-centred view: which zooms have a tile at home, so its own zooming skips the others (1.1.2).
+-- Looked for once per home and tile set, two zooms a wakeup; nil until then, or when none has one:
+-- every zoom counts, as before. Home is estimated in flight and still moves a little: about 200 m
+-- before it is looked for again
+local function homeZooms(w, ts, s)
+  if s.homeLat == nil or s.homeLon == nil then return nil end
+  if w.hzSet ~= ts.label or math.abs(s.homeLat - w.hzLat) > 0.002 or math.abs(s.homeLon - w.hzLon) > 0.002 then
+    w.hzSet, w.hzLat, w.hzLon, w.hz, w.hzAt, w.hzAny = ts.label, s.homeLat, s.homeLon, {}, ts.maxZ, false
+  end
+  local n = 0
+  while w.hzAt >= ts.minZ and n < 2 do
+    local there = TL.tileAt(s.homeLat, s.homeLon, w.hzAt)
+    if there then w.hz[w.hzAt], w.hzAny = true, true end
+    if there ~= nil then n = n + 1 end
+    w.hzAt = w.hzAt - 1
+  end
+  return w.hzAt < ts.minZ and w.hzAny and w.hz or nil
+end
+
 local function zoomFromSource(w)
   local src = srcOrNil(w.zoomSource)
   if not src then return end
@@ -1650,6 +1722,7 @@ local function zoomFromSource(w)
     w.lastZoomSrc = idx
     if ts then w.tz = idx else w.level = idx end
   end
+  if ts then w.tzSet, w.tzFind, w.tzMiss = ts.label, nil, nil end   -- the knob sets the zoom
 end
 
 local function wakeup(w)
@@ -1672,9 +1745,10 @@ local function wakeup(w)
   T.mslOn = not OTX and (w.layout == 5 or w.layout == 4) and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS
             and not (PR and PR.inav and PR.inav.dirty)
   -- the Sensor check page: the flight controller's firmware version is asked for while it is open. Elsewhere only to tell a
-  -- Betaflight's STAB from ArduPilot's (telem.lua crsfMode), not while PARAMS / TOOLS talk to it
+  -- Betaflight's STAB from ArduPilot's (telem.lua crsfMode), or whether a Betaflight has a barometer or a GPS (T.sensWant), not
+  -- while PARAMS / TOOLS talk to it
   local quiet = w.page ~= PAGE_CHECK
-  if not OTX and (not quiet or T.fwWant and T.s.fc == "INAV/BF" and T.s.link == "CRSF" and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS) then
+  if not OTX and (not quiet or (T.fwWant or T.sensWant()) and T.s.fc == "INAV/BF" and T.s.link == "CRSF" and w.page ~= PAGE_PARAMS and w.page ~= PAGE_TOOLS) then
     if T.fwMod == nil then
       local ok, m = pcall(need, "fcver.lua")
       T.fwMod = ok and m or false
@@ -1732,6 +1806,7 @@ local function wakeup(w)
   if ts then
     TL.setSet(ts)
     if w.tz == nil then w.tz = ts.maxZ end
+    if w.zoomMode ~= 1 or s.homeLat == nil then findZoom(w, ts, s) end
     w.tz = math.max(ts.minZ, math.min(ts.maxZ, w.tz))
   end
   -- Map view. Aircraft-centred (zoomMode 0): the pilot sets the zoom. Home-centred (1): the map
@@ -1741,9 +1816,10 @@ local function wakeup(w)
   if w.zoomMode == 1 then
     local ZOOM_IN_S, TILE_ZOOM_IN_S = 2, 12
     local now = os.clock()
+    local hz = ts and homeZooms(w, ts, s)
     if flight == "armed" then
       w.level = 1
-      if ts then w.tz = ts.maxZ end
+      if ts then w.tz = ts.maxZ end   -- (the step below brings it to the closest one with tiles)
     end
     local d = s.homeDist
     if d and s.homeLat then
@@ -1762,10 +1838,18 @@ local function wakeup(w)
           need = d / (MAP.TILE_EDGE * math.min(hw, hh))
         end
         local z = MAP.tileZForMpp(need, s.homeLat, ts.minZ, ts.maxZ, TL)
+        local zin = w.tz + 1
+        if hz then
+          local k = z
+          while k > ts.minZ and not hz[k] do k = k - 1 end
+          if hz[k] then z = k end                       -- none that far out: the aircraft stays in view
+          while zin < ts.maxZ and not hz[zin] do zin = zin + 1 end
+          if not hz[zin] then zin = ts.maxZ + 1 end     -- no closer one with tiles
+        end
         if z < w.tz then
           w.tz, w.zoomInAt = z, now
-        elseif w.tz < ts.maxZ and slowT and need <= MAP.TILE_IN_AT * TL.mpp(s.homeLat, w.tz + 1) then
-          w.tz, w.zoomInAt = w.tz + 1, now
+        elseif zin <= ts.maxZ and slowT and need <= MAP.TILE_IN_AT * TL.mpp(s.homeLat, zin) then
+          w.tz, w.zoomInAt = zin, now
         end
       else
         local l = MAP.levelFor(d)
@@ -1778,7 +1862,7 @@ local function wakeup(w)
     end
   end
   -- tiles load here, never in paint(): ~14 ms each on an X20S, so two per wakeup
-  if ts then TL.process(2) end
+  if ts then TL.process(2) whyEmpty(w, ts) end
   MI.update(s)
   -- INAV mission download: only on a native (non-passthrough) link, after the
   -- link has been up for a few seconds; the client stops by itself if the FC is not INAV
@@ -1809,6 +1893,8 @@ local function wakeup(w)
   elseif inavDirty then
     -- INAV values changed in flight: stored (EEPROM) after the disarm, whatever page is open
     paramsFor(w).missionWakeup(s)
+  elseif not OTX and s.askS and s.stratos == nil and w.apMission ~= 1 and s.fc == "ArduPilot" and T.alive() then
+    paramsFor(w).missionWakeup(s)   -- one parameter read: Stratos or not (telem.lua T.plane26)
   elseif w.apMission == 1 and s.fc == "ArduPilot" and not s.mavFc and not s.elrsMav and T.alive() then
     -- ArduPilot mission download (Stratos firmware, MAVlite) on every other page
     paramsFor(w).missionWakeup(s)
@@ -1910,6 +1996,7 @@ local function zoomStep(w, d)
   local ts = activeTileSet(w)
   if ts then
     w.tz = math.max(ts.minZ, math.min(ts.maxZ, (w.tz or ts.maxZ) - d))
+    w.tzSet, w.tzFind, w.tzMiss = ts.label, nil, nil   -- the pilot's own zoom from here on
   else
     w.level = math.max(1, math.min(#MAP.LEVELS, w.level + d))
   end

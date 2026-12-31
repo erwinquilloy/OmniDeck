@@ -29,6 +29,7 @@ qacro|Q acro flight mode
 thermal|Thermal flight mode
 loiterqland|Loiter to Q land flight mode
 coursehold|Course hold flight mode
+autoland|Autoland flight mode
 autotrim|Auto trim flight mode
 althold|Altitude hold flight mode
 land|Land flight mode

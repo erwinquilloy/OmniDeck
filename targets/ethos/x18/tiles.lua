@@ -12,6 +12,8 @@ local _ENV = OD_ENV or _ENV
     /bitmaps/ethosmaps/maps/GOOGLE/<Type>/<z>/<x>/<y>.jpg     (also OSM, MAPTILER)
     /bitmaps/ethosmaps/maps/ESRI/<Type>/<z>/<y>/<x>.jpg        (ESRI: y before x)
     /bitmaps/yaapu/maps/Google<Type>Map/<z>/<y>/s_<x>.jpg|png  (Yaapu fallback, Google only)
+    /bitmaps/yaapu/maps/sat_tiles/<17-z>/<x/1024>/<x%1024>/<y/1024>/s_<y%1024>.png
+                         (Yaapu's GMapCatcher tiles, 1.1.2; also tiles = Map, ter_tiles = Terrain)
 
   Tiles are 100x100 px Web Mercator; formats tried in order jpg, bmp, png.
 
@@ -40,6 +42,9 @@ local YAAPU = OD_YAAPU_TILES or "/bitmaps/yaapu/maps/"   -- EdgeTX: /IMAGES/yaap
 local PROVIDERS = { "GOOGLE", "ESRI", "OSM", "MAPTILER" }
 local TYPES = { "Satellite", "Hybrid", "Map", "Terrain", "Street", "Outdoor", "Topo", "Winter", "OSM Style" }
 local YAAPU_GOOGLE = { Satellite = "GoogleSatelliteMap", Hybrid = "GoogleHybridMap", Map = "GoogleMap", Terrain = "GoogleTerrainMap" }
+-- Yaapu's GMapCatcher folders: same tiles, other names, level = 17 - zoom. x / 1024 and y / 1024 are cut
+-- off, as GMapCatcher names its folders (Yaapu's own Ethos widget rounds them and misses a part)
+local YAAPU_GMC = { Satellite = "sat_tiles", Map = "tiles", Terrain = "ter_tiles" }
 
 local floor, max, min = math.floor, math.max, math.min
 
@@ -65,6 +70,16 @@ local function zoomsIn(path, zs)
   end
 end
 
+-- the same for a GMapCatcher folder, whose levels count the other way (-2 = z19, 17 = z0)
+local function gmcZooms(path)
+  local gz
+  for _, n in ipairs(listDir(path)) do
+    local l = tonumber(n)
+    if l and l == floor(l) and l >= -3 and l <= 16 then gz = gz or {} gz[17 - l] = true end
+  end
+  return gz
+end
+
 -- folder names in a directory, keyed by their lower-case form: map makers differ in capitals
 -- ("GOOGLE/Hybrid", "Google/hybrid"), so folders are matched ignoring case
 local function lowerNames(path)
@@ -74,7 +89,9 @@ local function lowerNames(path)
 end
 
 -- every provider/type with at least one zoom folder:
--- { {label=, provider=, type=, minZ=, maxZ=, dirP=, dirT=, dirY=}, ... } (dir*: names as on the card)
+-- { {label=, provider=, type=, minZ=, maxZ=, dirP=, dirT=, dirY=, zs=}, ... }
+-- (dir*: names as on the card; zs: the zooms with a folder). With GMapCatcher tiles also dirG= and the zooms
+-- of each folder: gz= GMapCatcher, ez= ethosmaps, yz= Yaapu's Google one
 function TL.scan()
   local sets = {}
   local seen = {}
@@ -84,17 +101,22 @@ function TL.scan()
     local dirP = provs[string.lower(p)]
     local types = dirP and lowerNames(ROOT .. dirP) or {}
     for _, t in ipairs(TYPES) do
-      local zs = {}
+      local zs, ez, yz = {}, {}, {}
       local dirT = types[string.lower(t)]
-      if dirT then zoomsIn(ROOT .. dirP .. "/" .. dirT, zs) end
+      if dirT then zoomsIn(ROOT .. dirP .. "/" .. dirT, ez) end
       local dirY = p == "GOOGLE" and YAAPU_GOOGLE[t] and yaapuDirs[string.lower(YAAPU_GOOGLE[t])] or nil
-      if dirY then zoomsIn(YAAPU .. dirY, zs) end
+      if dirY then zoomsIn(YAAPU .. dirY, yz) end
+      local dirG = p == "GOOGLE" and YAAPU_GMC[t] and yaapuDirs[YAAPU_GMC[t]] or nil
+      local gz = dirG and gmcZooms(YAAPU .. dirG) or nil
+      if gz == nil then dirG = nil end
+      for _, from in ipairs({ ez, yz, gz }) do for z in pairs(from) do zs[z] = true end end
       local lo, hi
       for z in pairs(zs) do lo = (lo == nil or z < lo) and z or lo; hi = (hi == nil or z > hi) and z or hi end
       if lo and not seen[p .. t] then
         seen[p .. t] = true
         sets[#sets + 1] = { label = p .. " " .. t, provider = p, type = t, minZ = lo, maxZ = hi,
-                            dirP = dirP, dirT = dirT, dirY = dirY }
+                            dirP = dirP, dirT = dirT, dirY = dirY, zs = zs,
+                            dirG = dirG, gz = gz, ez = gz and ez, yz = gz and yz }
       end
     end
   end
@@ -184,7 +206,7 @@ local cache = {}
 local count = 0
 local qx, qy, qHead, qN = {}, {}, 1, 0   -- the load queue (tile x, y at zoom cz)
 local needGC = false
-local fmt = nil            -- { ext = ".jpg", yaapu = bool }: the format found on the card
+local fmt = nil            -- { ext = ".jpg", yaapu = bool, gmc = bool }: the format found on the card
 local UK = 2097152         -- unverified key = x * UK + y (2^21 > tiles across at zoom 20)
 local unverified, unverN = {}, 0   -- loaded without a check, not yet looked at
 local want = { z = nil }   -- the window paint() shows: z, x0, y0, x1, y1, cx, cy
@@ -207,7 +229,7 @@ local SWAP_LOAD_N, SWAP_LOAD_S, ZOOM_MSG_S = 80, 0.2, 1
 local setK = nil
 local function setKey(s)
   if s == nil then return nil end
-  return tostring(s.provider) .. "|" .. tostring(s.type) .. "|" .. tostring(s.dirP) .. "|" .. tostring(s.dirT) .. "|" .. tostring(s.dirY)
+  return tostring(s.provider) .. "|" .. tostring(s.type) .. "|" .. tostring(s.dirP) .. "|" .. tostring(s.dirT) .. "|" .. tostring(s.dirY) .. "|" .. tostring(s.dirG)
 end
 function TL.setSet(s)
   if s ~= set then
@@ -253,19 +275,23 @@ end
 local function yaapuPath(z, x, y)
   return string.format("%s%s/%d/%d/s_%d", YAAPU, set.dirY or YAAPU_GOOGLE[set.type], z, y, x)
 end
+local function gmcPath(z, x, y)   -- (only when set.gz[z]: the level has a folder)
+  return string.format("%s%s/%d/%d/%d/%d/s_%d", YAAPU, set.dirG, 17 - z,
+                       floor(x / 1024), x % 1024, floor(y / 1024), y % 1024)
+end
 
--- every candidate looked for on the card (jpg, bmp, png, then Yaapu's Google folder); the
--- first one there is loaded, and the first format found is used for the fast path after
-local EXTS, YEXTS = { ".jpg", ".bmp", ".png" }, { ".jpg", ".png" }
+-- every candidate looked for on the card (jpg, bmp, png, then Yaapu's Google folder and its GMapCatcher
+-- one); the first one there is loaded, and the first format found is used for the fast path after
+local EXTS, YEXTS, NONE = { ".jpg", ".bmp", ".png" }, { ".jpg", ".png" }, {}
 local function probeLoad(z, x, y)
   local base = basePath(z, x, y)
-  for _, e in ipairs(EXTS) do
+  for _, e in ipairs(set.ez and not set.ez[z] and NONE or EXTS) do
     if exists(base .. e) then
       local b = tryLoad(base .. e)
       if b then fmt = fmt or { ext = e } return b end
     end
   end
-  if set.provider == "GOOGLE" and YAAPU_GOOGLE[set.type] then
+  if set.provider == "GOOGLE" and YAAPU_GOOGLE[set.type] and (set.yz == nil or set.yz[z]) then
     local yb = yaapuPath(z, x, y)
     for _, e in ipairs(YEXTS) do
       if exists(yb .. e) then
@@ -274,12 +300,19 @@ local function probeLoad(z, x, y)
       end
     end
   end
+  if set.gz and set.gz[z] then
+    local gb = gmcPath(z, x, y) .. ".png"
+    if exists(gb) then
+      local b = tryLoad(gb)
+      if b then fmt = fmt or { ext = ".png", gmc = true } return b end
+    end
+  end
   return false
 end
 
 local function loadTile(z, x, y)
   if fmt then   -- fast path: no file check (checked later, when on screen)
-    local b = tryLoad((fmt.yaapu and yaapuPath(z, x, y) or basePath(z, x, y)) .. fmt.ext)
+    local b = tryLoad((fmt.gmc and gmcPath(z, x, y) or fmt.yaapu and yaapuPath(z, x, y) or basePath(z, x, y)) .. fmt.ext)
     if b then
       local uk = x * UK + y
       if not unverified[uk] then unverified[uk] = true unverN = unverN + 1 end
@@ -287,6 +320,22 @@ local function loadTile(z, x, y)
     end
   end
   return probeLoad(z, x, y)
+end
+
+-- is there a tile file for this position at zoom z? (1.1.2: the zoom the map starts at, ui.lua)
+-- nil: that zoom has no folder at all, so no file was looked for
+function TL.tileAt(lat, lon, z)
+  if set == nil then return false end
+  if set.zs and not set.zs[z] then return nil end
+  local px, py = TL.toPixel(lat, lon, z)
+  local x, y = floor(px / TILE), floor(py / TILE)
+  local base = basePath(z, x, y)
+  for _, e in ipairs(set.ez and not set.ez[z] and NONE or EXTS) do if exists(base .. e) then return true end end
+  if set.provider == "GOOGLE" and YAAPU_GOOGLE[set.type] and (set.yz == nil or set.yz[z]) then
+    base = yaapuPath(z, x, y)
+    for _, e in ipairs(YEXTS) do if exists(base .. e) then return true end end
+  end
+  return set.gz ~= nil and set.gz[z] == true and exists(gmcPath(z, x, y) .. ".png")
 end
 
 -- returns the bitmap, false (no such tile on the card) or nil (not loaded yet). Cache only:
@@ -328,6 +377,8 @@ local function rebuild()
     end
     if all then cache[x] = nil end
   end
+  -- with GMapCatcher tiles every zoom may come from another folder: its format is looked for again
+  if z ~= cz and set.gz then fmt = nil end
   cz = z
   if removed > 0 then count = count - removed needGC = true end
   local n = 1
@@ -359,10 +410,14 @@ end
 
 -- idle: one loaded-unchecked tile on screen gets its check. It has been drawn, so width() costs
 -- nothing more; 0 means the fast path found no file - look again in every format.
+-- With GMapCatcher tiles (1.1.2) the folder is a guess too (that of the first tile found at this zoom),
+-- wrong for a part of the screen where Google tiles end: ten at a time, once a paint has drawn them
+local GMC_VERIFY_S, GMC_VERIFY_N = 0.15, 10
 local function verifyOne(now)
-  if unverN == 0 or now - verifyAt < VERIFY_S then return end
+  local gmc = set.gz ~= nil
+  if unverN == 0 or now - verifyAt < (gmc and GMC_VERIFY_S or VERIFY_S) then return end
   verifyAt = now
-  local w = want
+  local w, left = want, gmc and GMC_VERIFY_N or 1
   for uk in pairs(unverified) do
     local x = math.floor(uk / UK)
     local y = uk - x * UK
@@ -375,7 +430,8 @@ local function verifyOne(now)
         local ok, wd = pcall(function() return b:width() end)
         if ok and wd == 0 then col[y] = probeLoad(cz, x, y) end
       end
-      return
+      left = left - 1
+      if left == 0 then return end
     end
   end
 end
@@ -426,6 +482,7 @@ function TL.process(budget, maxN)
     end
   end
   if qHead > qN then qHead, qN = 1, 0 end
+  if set.gz then verifyAt = now end   -- (just loaded: not drawn yet)
   swapCheck()
   return done
 end

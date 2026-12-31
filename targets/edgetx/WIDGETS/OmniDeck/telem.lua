@@ -69,6 +69,7 @@ local SLOW_PT_S, SPEED_STALE_SLOW_S = 7, 10
 local function slowPt() return s.crsfSlow == true and s.crsfGap == true and s.fc == "ArduPilot" and s.link == "CRSF" end
 local function noteGap(t)
   if t - s.lastRx > 8 then s.fw = nil end   -- another flight controller, maybe (fcver.lua)
+  if t - s.lastRx > 60 then s.stratos, s.try26, s.no26 = nil, nil, nil end   -- (plane26; not after a short loss in flight)
   if s.crsfSlow and s.link == "CRSF" then
     local g = t - s.lastPt
     if g > 1.5 and g < SLOW_PT_S then s.crsfGap = true end
@@ -163,8 +164,58 @@ local ROVER = {
   [15] = "GUIDED", [16] = "INIT",
 }
 
+-- (1.1.2) Plane mode 26: COURSE HOLD on Stratos, AUTOLAND on any other ArduPilot (user, 2026-12-29). s.stratos: true,
+-- false, nil = not known. What tells: the mode text CRSH (ELRS / Crossfire; mLRS makes its own from the number, ALND for
+-- both, and ELRS MAVLink mode has none for 26); the version message; the message "Course Hold" with the mode change
+-- (Stratos v2.3.2 on, any link); RTL_ALT_HOME, a parameter only Stratos has, asked over the mLRS bridge
+-- (RT.tick26) or S.Port / F.Port (s.askS, params.lua). "--" while it is being found out, 6 s at most, then AUTOLAND
+local PARAM26 = "RTL_ALT_HOME"
+function T.plane26()
+  if s.stratos then return "COURSE HOLD" end
+  local txt = s.link == "CRSF" and T.modeText() or nil
+  txt = type(txt) == "string" and string.sub(txt, 1, 4) or nil
+  if txt == "CRSH" then s.stratos = true return "COURSE HOLD" end
+  s.at26 = s.at26 or now()
+  local t = now() - s.at26
+  if s.stratos == nil and t < 6 then
+    if s.link == "S.Port" then s.askS = true return nil end
+    -- (the message comes with the mode: 2 s for it, once a connection)
+    if txt ~= "ALND" and not s.elrsMav or T.open26() or t < 2 and not s.no26 then return nil end
+    s.no26 = true
+  elseif s.askS then s.stratos, s.askS = false, nil end   -- (asked once: no answer that way)
+  return "AUTOLAND"
+end
+
+-- (1.1.2) The numbers mean another mode on each vehicle, and ArduPilot's vehicle type (0x5007 id 1) comes seconds
+-- after the first of them, later still while it starts: until then a copter in Acro (1) was CIRCLE, a plane's 1
+-- (MomoBrut, ArduCopter starting). Now the mode text tells whose number it is (ACRO*: CRSF links), else no name yet
+-- ("--"). After TYPE_WAIT_S without a type: a plane's names, as before
+local TYPE_WAIT_S = 45
+local function startName(n)
+  local txt = s.link == "CRSF" and T.modeText() or nil
+  if type(txt) ~= "string" then return nil end
+  if n == 26 then   -- a plane's CRSH / ALND, a copter's AROT
+    local c = string.sub(txt, 1, 2)
+    return c == "AR" and COPTER[n] or (c == "CR" or c == "AL") and T.plane26() or nil
+  end
+  -- one letter does (0 MANU / STAB, 5 FBWA / LOIT), but for 6 FBWB / FOLL, 7 CRUS / CIRC and 27 (two AUTO ...: neither)
+  local k = (n == 6 or n == 7 or n == 27) and 2 or 1
+  txt = string.sub(txt, 1, k)
+  for i = 1, 3 do
+    local name = (i == 1 and PLANE or i == 2 and COPTER or ROVER)[n]
+    if name and string.sub(name, 1, k) == txt then return name end
+  end
+  return nil
+end
+
 local function apModeName(n)
+  if n ~= 26 then s.at26, s.askS, s.askAt = nil, nil, nil end
+  if s.frame == nil then
+    s.typeAt = s.typeAt or now()
+    if now() - s.typeAt < TYPE_WAIT_S then return startName(n) end
+  end
   local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or ((s.frame == 10 or s.frame == 11) and ROVER) or PLANE
+  if n == 26 and tbl == PLANE then return T.plane26() end
   return tbl[n] or ("MODE " .. n)
 end
 
@@ -219,6 +270,13 @@ local INAV_SAY = { ["ALTITUDE HOLD"] = "ALT HOLD", ["POSITION HOLD"] = "POS HOLD
 local capsAt = nil   -- the last all-caps text that looked like INAV's (see pushMsg)
 local function pushMsg(text, sev)
   if text == "" then return end
+  -- Stratos or not (T.plane26): the version message (a GCS connecting makes ArduPilot send it), and another ArduPilot's
+  -- answer to OmniDeck's own question, which isn't for the pilot
+  if string.sub(text, 1, 11) == "ArduPlane V" then
+    if string.find(text, " Stratos ", 1, true) or string.find(text, "Custom v", 1, true) then s.stratos = true
+    elseif string.find(text, "^ArduPlane V[%w%.%-]+ %(%x+%)") then s.stratos = false end
+  elseif text == "Param read failed (" .. PARAM26 .. ")" then s.stratos = false return
+  elseif text == "Course Hold" then s.stratos = true return end   -- (the mode's name is on the screen already)
   local proto, rate = string.match(text, "^(%w+): Link rate (%d+)Hz")
   if proto then
     s.crsfSlow = proto ~= "ELRS" and (tonumber(rate) or 999) < 150
@@ -694,6 +752,20 @@ function MS.tick()
   MS.at, MS.tries, MS.asked = t, n + 1, MS.asked + 1
   MS.wait = (n == 0 or n % 2 == 1) and 3 or math.min(57, 3 * 2 ^ (n / 2))   -- 3, 3, 6, 3, 12, 3, 24 ... s without an answer
 end
+-- Betaflight without a barometer, a GPS and a rangefinder: its height and climb are 0 for ever, so neither is shown (user,
+-- 2026-12-31). A 0 alone says nothing (a barometer on the ground), so it is asked, while disarmed (fcver.lua). s.noAlt:
+-- true = it has none of them, false = one or more, nil = not known yet, or no answer: shown. A height or a satellite seen: shown
+-- at once and not asked. MS.fresh: the link is back, maybe with another craft (that one is disarmed first)
+function MS.none(armed, alt, baro, sats)
+  if MS.fresh and armed == false then MS.fresh, s.noAlt = nil, nil end
+  MS.some = (alt or 0) ~= 0 or (baro or 0) ~= 0 or (tonumber(sats) or 0) > 0
+  if s.noAlt and (MS.some or MS.inav ~= false or s.px4crsf) then s.noAlt = nil end
+  if s.noAlt then s.alt, s.altMSL, s.vspd = nil, nil, nil end
+end
+function T.sensWant()
+  return s.noAlt == nil and MS.some == false and s.armed == false and MS.inav == false and s.fc == "INAV/BF"
+         and s.link == "CRSF" and not s.px4crsf
+end
 -- Betaflight over CRSF, armed without a fix (noGnd) or the fix lost in flight. The height: the barometer's (its
 -- sensor + off; Betaflight 2025.12 and later send it). Without that sensor: 4.5 sends the height as its GPS altitude
 -- (h: it starts near 0 and never jumps); else it is known only from the first fix on.
@@ -761,6 +833,7 @@ function MS.reset()
   MS.off, MS.noGnd, MS.sea, MS.seaAt, MS.base, MS.h, MS.last, MS.zeroAt = nil, nil, nil, nil, nil, nil, nil, nil
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
+  s.noAlt, MS.some, MS.fresh = nil, nil, nil
   MS.d, MS.k, MS.on, MS.armAt = nil, 0, nil, nil
   MS.swOn, MS.swA, MS.swB, MS.swAt, MS.swT, MS.fixAt, MS.vs0 = nil, nil, nil, nil, nil, nil, nil
   MS.a0, MS.hv, MS.hvAt, s.altSea = nil, nil, nil, nil
@@ -818,12 +891,13 @@ function RT.env(msgid, extra, pl)
   return e
 end
 T.mavEnv = RT.env   -- (fcver.lua)
+RT.q = "RTL_TYPE"   -- the parameter asked for
 function RT.send()
   if not T.crsfPush then return end
   -- a GCS HEARTBEAT first: mLRS sends nothing over the bridge until the radio has sent it something
   pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
-  local pl = { 0xFF, 0xFF, 1, 1 }   -- param_index -1 (by name), target system / component 1
-  for i = 1, 16 do pl[4 + i] = string.byte("RTL_TYPE", i) or 0 end
+  local pl = { 0xFF, 0xFF, RT.sys or 1, 1 }   -- param_index -1 (by name), target system / component 1
+  for i = 1, 16 do pl[4 + i] = string.byte(RT.q, i) or 0 end
   pcall(T.crsfPush, 0x81, RT.env(20, 214, pl))
   RT.buf, RT.skip = nil, 0
 end
@@ -841,7 +915,10 @@ function RT.feed(data, off)
       local b = data[i]
       i = i + 1
       if not RT.buf then
-        if b == 0xFD then RT.buf, RT.n = { b }, 1 end
+        if b == 0xFD and i + 8 <= last and (data[i + 6] ~= 22 or data[i + 7] ~= 0 or data[i + 8] ~= 0) then
+          -- the whole header is in this frame and it is another message: over it at one look, as RT.hb
+          RT.skip, i = data[i] + 2 + (data[i + 1] % 2 == 1 and 13 or 0), i + 9
+        elseif b == 0xFD then RT.buf, RT.n = { b }, 1 end
       else
         local n = RT.n + 1
         RT.buf[n], RT.n = b, n
@@ -860,9 +937,10 @@ end
 function RT.value(buf)
   local len = buf[2]
   local function p(k) return k <= len and buf[10 + k] or 0 end
-  local name = "RTL_TYPE"
-  for j = 1, 8 do if p(8 + j) ~= string.byte(name, j) then return end end
-  if p(17) ~= 0 then return end
+  local name = RT.q
+  for j = 1, #name do if p(8 + j) ~= string.byte(name, j) then return end end
+  if p(9 + #name) ~= 0 then return end
+  if name == PARAM26 then s.stratos, RT.listenTo = true, nil return end
   local v = p(1) + p(2) * 256 + p(3) * 65536 + p(4) * 16777216   -- INT32, sent as its bytes
   if v >= 2147483648 then v = v - 4294967296 end
   s.rtlType, RT.want, RT.listenTo = v, false, nil
@@ -880,7 +958,7 @@ RT.hn, RT.hskip, RT.htries = 0, 0, 0
 function RT.hbGot(b, h)   -- the HEARTBEAT packet, its header length
   local ap, base, cm = b[h + 6] or 0, b[h + 7] or 0, b[h + 1] or 0
   if ap == 8 then return end   -- a GCS or another component
-  RT.hbAt = now()
+  RT.hbAt, RT.ap, RT.sys = now(), ap, h == 10 and b[6] or b[4]
   if ap == 3 then s.mavFc = nil return end
   if ap == 12 then s.mavFc, s.px4 = nil, true return end
   if base % 2 == 1 then s.mavFc = "INAV" return end
@@ -963,8 +1041,22 @@ function RT.hbTick()
   RT.htries, RT.hsent = RT.htries + 1, t
   pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
 end
+-- Stratos or not (T.plane26), over the mLRS bridge: asked when a plane or VTOL is first seen, 6 tries, 1.5 s apart
+function T.open26()   -- not answered yet, and still being asked
+  return s.stratos == nil and T.bridgeAt ~= nil and now() - T.bridgeAt < 5
+end
+function RT.tick26()
+  local f, t = s.frame, now()   -- MAV_TYPE 1, 19 to 25
+  if s.stratos ~= nil or RT.ap ~= 3 or s.fc ~= "ArduPilot" or not f or not (f == 1 or f >= 19 and f <= 25)
+     or not T.open26() or t - (RT.at or -10) < 1.5 then return end
+  local n = s.try26 or 0
+  if n >= 6 then s.stratos = false return end   -- (another ArduPilot has no such parameter: no answer)
+  s.try26, RT.at, RT.listenTo, RT.q = n + 1, t, t + 3, PARAM26
+  RT.send()
+end
 -- each update (CRSF): ask when a PX4 is first seen and when Return starts
 function RT.tick()
+  if not s.px4 and not s.mavFc then RT.tick26() end
   if not s.px4 or s.px4crsf then   -- (PX4 over ELRS / Crossfire: no MAVLink to ask)
     if RT.seen then RT.seen, RT.want, RT.mode, s.rtlType = false, false, nil, nil end
     return
@@ -977,7 +1069,7 @@ function RT.tick()
     if RT.tries >= 4 then
       RT.want = false
     else
-      RT.tries, RT.at, RT.listenTo = RT.tries + 1, t, t + 3
+      RT.tries, RT.at, RT.listenTo, RT.q = RT.tries + 1, t, t + 3, "RTL_TYPE"
       RT.send()
     end
   end
@@ -1722,7 +1814,7 @@ local function readNative(kind)
   end
   s.fc = "INAV/BF"
   s.link = kind == "crsf" and "CRSF" or "S.Port"
-  if t - s.lastRx > 3 then MS.wait, MS.tries, s.fw = 0, 0, nil end   -- the link is back: maybe another battery, ask again
+  if t - s.lastRx > 3 then MS.wait, MS.tries, s.fw, MS.fresh = 0, 0, nil, true end   -- the link is back: maybe another battery, ask again
   s.lastRx = t
   -- a real fix only: NaN passes "~= 0", and one bad position breaks every map draw after it
   local posIn = false
@@ -1864,6 +1956,10 @@ local function readNative(kind)
       if sw then derivedVspd(nil) end
       s.vspd = derivedVspd(bv or alt, bfc and not bv and 0.5 or nil) or sw and 0 or nil
     end
+  end
+  if kind == "crsf" then
+    v, u = srcVal("balt", kind)
+    MS.none(s.armed, alt, toM(v, u), (srcVal("sats", kind)))
   end
   if s.lat and s.homeLat then s.homeDist, s.homeBrg = T.distBrg(s.lat, s.lon, s.homeLat, s.homeLon) end
 end
@@ -2007,7 +2103,7 @@ function T.resetModel()
   nativeHomeAlt, lastArmed = nil, nil
   homeAltAt, altRelative, groundAlt, groundLowAt = nil, false, nil, nil
   MS.reset()
-  RT.htries, RT.hsent, RT.hbAt = 0, nil, nil   -- (an mLRS model after an ELRS one: its bridge is woken again)
+  RT.htries, RT.hsent, RT.hbAt, RT.ap, RT.sys = 0, nil, nil, nil, nil   -- (an mLRS model after an ELRS one: its bridge is woken again)
   linkKind, linkCheckAt = nil, -100
   T.QK.at = -100   -- (which reader the telemetry queue gets: another model, other modules)
   srcCache, srcMissAt, srcQuery, srcAt = {}, {}, {}, {}
@@ -2201,6 +2297,7 @@ local function crsfModeText()
   end
   return mode
 end
+T.modeText = crsfModeText   -- (startName)
 
 -- EdgeTX has ONE telemetry queue for Lua: crossfireTelemetryPop and sportTelemetryPop both take bytes
 -- from its front, whatever they are (radio/src/lua/api_general.cpp, 2.9 to main). With Telemetry link =

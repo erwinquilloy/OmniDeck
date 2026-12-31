@@ -11,7 +11,8 @@ local _ENV = OD_ENV or _ENV
 
   INAV:       calibrate acc / mag, profile 1-3, battery profile 1-3 (both saved by INAV), save, reboot
   Betaflight: calibrate acc / mag, PID profile 1-4, rate profile 1-4, acc trim (as the stick trims,
-              one step a tap), save, reboot; profile and trim changes are stored after the disarm
+              one step a tap), save, erase the blackbox flash chip, reboot; profile and trim changes
+              are stored after the disarm
   ArduPilot:  reboot, baro + airspeed zero (any MAVlite), level, simple accel, gyro, compass with
               the nose north (Stratos firmware with tools, or mLRS cbridge)
 
@@ -24,18 +25,26 @@ local _ENV = OD_ENV or _ENV
               calibration runs (core.c isCalibrating). Mag: it waits up to 15 s for movement, then
               calibrates 30 s and saves; with no movement it stops at 15 s and saves nothing (compass.c).
   ArduPilot answers each calibration when it is done (COMMAND_ACK): nothing to watch.
+
+  Blackbox erase (Betaflight, MSP_DATAFLASH_ERASE 72, GitHub issue #4; 4.5.2 / 2025.12.5 / 2026.6.2 / 2026.12.2):
+  answered at once, the chip then takes seconds to minutes (W25Q128: 40 s, 200 s at most). "Used" reads 0
+  from the start: only the ready flag of MSP_DATAFLASH_SUMMARY 70 says when it is done. Sent once and
+  never again by itself: a second erase makes Betaflight wait in its main loop until the first is through.
+  With the blackbox on another device (SD card, serial) Betaflight answers and erases nothing.
 ]]
 local M = {}
 local floor = math.floor
 local cur = 0             -- wheel cursor (0 = none: ENTER turns the page)
 local boxes = {}
-local confirm, confirmAt = nil, 0   -- a button that needs a second tap (reboot, compass)
+local confirm, confirmAt = nil, 0   -- a button that needs a second tap (reboot, compass, erase)
 
 local CONFIRM_S = 3
 local AP_EXT = "needs Stratos firmware with tools, or mLRS cbridge"
 
-local cal = nil          -- the calibration being watched { fc, what = "acc" | "mag", t0, judge, f0, n0, run }
+local cal = nil          -- the calibration (or erase) being watched { fc, what = "acc" | "mag" | "bb", t0, judge, f0, n0, run }
 local cd = nil           -- INAV's last calibration data { f = position flags, mz = mag zero, sent = }
+local bb = nil           -- Betaflight's last blackbox summary { ready, chip, size, used = bytes, sent =, at = }
+local bbFrom = 0         -- the last erase: what was read before it is no longer true
 local pollAt = -10
 local home = false       -- Reboot pressed: the main page once it has gone out
 local wokeAt = 0         -- last wakeup of this page
@@ -46,6 +55,7 @@ local SIDES = { { 0, "level" }, { 1, "upside down" }, { 3, "nose up" }, { 5, "no
 
 local function bit(v, i) return floor(v / 2 ^ i) % 2 == 1 end
 local function s16(b, o) local v = (b[o] or 0) + (b[o + 1] or 0) * 256 return v >= 32768 and v - 65536 or v end
+local function mb(b, o) return ((b[o] or 0) + (b[o + 1] or 0) * 256 + (b[o + 2] or 0) * 65536 + (b[o + 3] or 0) * 16777216) / 1048576 end
 -- sides done, and the ones still to do
 local function accSides(f)
   local n, miss = 0, {}
@@ -66,9 +76,49 @@ local function pollInav(P)
   end }
 end
 
+-- Betaflight: read MSP_DATAFLASH_SUMMARY -> flags u8 (bit 0 ready, bit 1 a chip is there), sectors u32,
+-- size u32, used u32 (a poll, as above)
+local function pollBb(P)
+  if not P.TL.free() then return end
+  local sent = os.clock()
+  pollAt = sent
+  P.TL.q = { cmd = 70, poll = true, label = "Blackbox", hook = function(b, err)
+    if b and not err and #b >= 13 then
+      bb = { ready = bit(b[1], 0), chip = bit(b[1], 1), size = mb(b, 6), used = mb(b, 10), sent = sent, at = os.clock() }
+    end
+  end }
+end
+local function bbNow() return bb ~= nil and bb.sent > bbFrom and os.clock() - bb.at < 10 and bb or nil end   -- not an old answer
+
+-- the blackbox erase: one step per wakeup
+local function watchBb(P, c)
+  local TL, now = P.TL, os.clock()
+  if now - pollAt >= 2 then pollBb(P) end
+  local z = bb and bb.sent >= c.judge and bb or nil
+  if now - math.max(z and z.at or c.t0, c.back or 0) > 60 then   -- (some chips keep Betaflight from answering while they erase)
+    cal = nil
+    say(TL, "Blackbox: no answer from Betaflight, check it in the Configurator", "bad")
+  elseif not z then
+    say(TL, c.lost and "Erase: no answer yet, reading the blackbox" or "Erasing the blackbox...", "warn")
+  elseif not z.ready then
+    c.run = true
+    say(TL, string.format("Erasing the blackbox: %d s (can take minutes)", floor(now - c.t0)), "warn")
+  elseif z.used == 0 and (c.run or not c.lost or c.u0 > 0) then
+    cal = nil
+    say(TL, string.format("Blackbox erased (%.1f MB free)", z.size), "ok")
+  elseif not c.again then
+    c.again, c.judge = true, now   -- can be a late answer to a read from before the erase: a fresh one has to agree
+  else
+    cal = nil
+    say(TL, c.lost and "Not erased: no answer from Betaflight, try again"
+      or "Not erased: Betaflight's blackbox isn't set to the flash chip", "bad")
+  end
+end
+
 -- the calibration being watched: one step per wakeup
 local function watch(P)
   local TL, IN, now, c = P.TL, P.inav, os.clock(), cal
+  if c.what == "bb" then watchBb(P, c) return end
   if c.fc == "INAV" then
     if now - pollAt >= (c.what == "mag" and 2 or 1) then pollInav(P) end
     if not cd or cd.sent < c.judge then
@@ -160,6 +210,8 @@ local function bfRows(IN, TL)
   end
   local tr = TL.trim
   local trimOk = tr and string.format("Acc trim pitch %d  roll %d (stored after disarm)", tr[1], tr[2]) or nil
+  local z, bbInfo = bbNow(), nil
+  if z and z.chip then bbInfo = z.ready and string.format("Blackbox %.1f of %.1f MB used", z.used, z.size) or "Blackbox: erasing" end
   local function trim(lbl, dp, dr)
     return { label = lbl, name = "Acc trim", cmd = 240, k = "trimread", dp = dp, dr = dr, okFn = true }
   end
@@ -170,7 +222,9 @@ local function bfRows(IN, TL)
     { "Rate prof", rate },
     { "Acc trim", { trim("Pitch +", 1, 0), trim("Pitch -", -1, 0), trim("Roll -", 0, -1), trim("Roll +", 0, 1) }, trimOk },
     { "Settings", { { label = "Save", name = "Save", cmd = 250, k = "save", ok = "Settings saved" },
-                    { label = "Reboot", name = "Reboot", cmd = 68, k = "reboot", ok = "Rebooting...", sure = true } } },
+                    { label = "Erase log", name = "Erase blackbox", cmd = 72, cw = "bb", ok = "Erasing the blackbox...", sure = true, once = true,
+                      ask = z and string.format("Tap Erase log again to delete all logs (%.1f MB)", z.used) },
+                    { label = "Reboot", name = "Reboot", cmd = 68, k = "reboot", ok = "Rebooting...", sure = true } }, bbInfo },
   }
 end
 
@@ -219,23 +273,34 @@ local function press(P, b)
   if not TL.ready() then TL.done("Not connected yet", "warn") return end
   if TL.busy() then TL.done("Waiting for the last command", "warn") return end
   local now = os.clock()
+  if b.cw == "bb" then   -- before the question: what is there to erase
+    local z = bbNow()
+    if cal and cal.what == "bb" or z and z.chip and not z.ready then TL.done("The blackbox is being erased, wait", "warn") return end
+    if not z then TL.done("Blackbox not read yet, try again", "warn") return end
+    if not z.chip then TL.done("No blackbox flash chip found (logs on an SD card can't be erased here)", "warn") return end
+  end
   if b.sure and not (confirm == b.name and now - confirmAt <= CONFIRM_S) then
     confirm, confirmAt = b.name, now
-    TL.done("Tap " .. b.label .. " again to confirm", "warn")
+    TL.done(b.ask or ("Tap " .. b.label .. " again to confirm"), "warn")
     return
   end
   confirm = nil
   if b.cw == "mag" and P.inav.sens and not bit(P.inav.sens, 2) then TL.done("No compass found on the flight controller", "warn") return end
   local a = { cmd = b.cmd, pl = b.pl, p = b.p, label = b.name or b.label, k = b.k, ok = b.ok,
-              dp = b.dp, dr = b.dr, wait = b.wait, fail = b.fail }
+              dp = b.dp, dr = b.dr, wait = b.wait, fail = b.fail, once = b.once }
   if b.okFn then a.ok = "Acc trim changed (stored after disarm)" end
   if b.cw then
     -- a calibration: taken -> watched until the flight controller has finished (watch)
     local fc = P.inav.variant
+    local u0 = b.cw == "bb" and bb.used or nil
+    if u0 then bbFrom = now end
     a.hook = function(_, err)
-      if err then TL.done(a.label .. (err == "timeout" and ": no answer" or ": refused"), "bad") return end
+      -- an erase with no answer may still have started: the blackbox itself tells
+      local lost = b.cw == "bb" and err == "timeout"
+      if err and not lost then TL.done(a.label .. (err == "timeout" and ": no answer" or ": refused"), "bad") return end
       local t = os.clock()
-      cal = { fc = fc, what = b.cw, t0 = t, judge = t + 0.8, f0 = cd and cd.f, n0 = cd and accSides(cd.f) }
+      if u0 then bbFrom = t end
+      cal = { fc = fc, what = b.cw, t0 = t, judge = t + 0.8, f0 = cd and cd.f, n0 = cd and accSides(cd.f), u0 = u0, lost = lost }
       TL.done(a.ok, "ok")
     end
   end
@@ -247,6 +312,7 @@ function M.wakeup(P, s)
   local t = os.clock()
   -- the page was left before the reboot was through: not kept, and no jump to the main page now
   if home and t - wokeAt > 2 then home = false P.TL.drop() end
+  if cal and t - wokeAt > 2 then cal.back = t end   -- back on the page: an erase is asked about again first
   wokeAt = t
   P.toolsWakeup(s)
   if home and not P.TL.busy() then
@@ -255,8 +321,9 @@ function M.wakeup(P, s)
     if P.TL.resCol == "ok" then P.TL.done(nil, nil) return "home" end
   end
   if cal then watch(P)
-  elseif s.fc == "INAV/BF" and P.inav.variant == "INAV" and P.TL.ready() and os.clock() - pollAt >= 4 then
-    pollInav(P)   -- the sides already taken, before the next tap
+  elseif s.fc == "INAV/BF" and P.TL.ready() and os.clock() - pollAt >= 4 then
+    if P.inav.variant == "INAV" then pollInav(P)   -- the sides already taken, before the next tap
+    elseif P.inav.variant == "BTFL" then pollBb(P) end   -- how full the blackbox is
   end
 end
 
@@ -327,7 +394,8 @@ function M.paint(P, w, W, H, s, u, ctx)
   if TL.res and TL.res ~= "" then res, resC = TL.res, C[TL.resCol or "dim"] or C.dim
   elseif kind == "AP" and TL.link() ~= "MAVLINK" then res = "Level / Accel / Gyro / Compass: " .. AP_EXT
   else
-    for _, r in ipairs(rows) do if r[3] then res = r[3] end end   -- Betaflight trim values, once read
+    -- INAV: how to calibrate; Betaflight: trim values, once read, and the blackbox
+    for _, r in ipairs(rows) do if r[3] then res = res and (res .. ". " .. r[3]) or r[3] end end
   end
   local lines = {}
   if res then

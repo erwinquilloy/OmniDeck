@@ -69,6 +69,7 @@ local SLOW_PT_S, SPEED_STALE_SLOW_S = 7, 10
 local function slowPt() return s.crsfSlow == true and s.crsfGap == true and s.fc == "ArduPilot" and s.link == "CRSF" end
 local function noteGap(t)
   if t - s.lastRx > 8 then s.fw = nil end   -- another flight controller, maybe (fcver.lua)
+  if t - s.lastRx > 60 then s.stratos, s.try26, s.no26 = nil, nil, nil end   -- (plane26; not after a short loss in flight)
   if s.crsfSlow and s.link == "CRSF" then
     local g = t - s.lastPt
     if g > 1.5 and g < SLOW_PT_S then s.crsfGap = true end
@@ -163,8 +164,58 @@ local ROVER = {
   [15] = "GUIDED", [16] = "INIT",
 }
 
+-- (1.1.2) Plane mode 26: COURSE HOLD on Stratos, AUTOLAND on any other ArduPilot (user, 2026-12-29). s.stratos: true,
+-- false, nil = not known. What tells: the mode text CRSH (ELRS / Crossfire; mLRS makes its own from the number, ALND for
+-- both, and ELRS MAVLink mode has none for 26); the version message; the message "Course Hold" with the mode change
+-- (Stratos v2.3.2 on, any link); RTL_ALT_HOME, a parameter only Stratos has, asked over the mLRS bridge
+-- (RT.tick26) or S.Port / F.Port (s.askS, params.lua). "--" while it is being found out, 6 s at most, then AUTOLAND
+local PARAM26 = "RTL_ALT_HOME"
+function T.plane26()
+  if s.stratos then return "COURSE HOLD" end
+  local txt = s.link == "CRSF" and T.modeText() or nil
+  txt = type(txt) == "string" and string.sub(txt, 1, 4) or nil
+  if txt == "CRSH" then s.stratos = true return "COURSE HOLD" end
+  s.at26 = s.at26 or now()
+  local t = now() - s.at26
+  if s.stratos == nil and t < 6 then
+    if s.link == "S.Port" then s.askS = true return nil end
+    -- (the message comes with the mode: 2 s for it, once a connection)
+    if txt ~= "ALND" and not s.elrsMav or T.open26() or t < 2 and not s.no26 then return nil end
+    s.no26 = true
+  elseif s.askS then s.stratos, s.askS = false, nil end   -- (asked once: no answer that way)
+  return "AUTOLAND"
+end
+
+-- (1.1.2) The numbers mean another mode on each vehicle, and ArduPilot's vehicle type (0x5007 id 1) comes seconds
+-- after the first of them, later still while it starts: until then a copter in Acro (1) was CIRCLE, a plane's 1
+-- (MomoBrut, ArduCopter starting). Now the mode text tells whose number it is (ACRO*: CRSF links), else no name yet
+-- ("--"). After TYPE_WAIT_S without a type: a plane's names, as before
+local TYPE_WAIT_S = 45
+local function startName(n)
+  local txt = s.link == "CRSF" and T.modeText() or nil
+  if type(txt) ~= "string" then return nil end
+  if n == 26 then   -- a plane's CRSH / ALND, a copter's AROT
+    local c = string.sub(txt, 1, 2)
+    return c == "AR" and COPTER[n] or (c == "CR" or c == "AL") and T.plane26() or nil
+  end
+  -- one letter does (0 MANU / STAB, 5 FBWA / LOIT), but for 6 FBWB / FOLL, 7 CRUS / CIRC and 27 (two AUTO ...: neither)
+  local k = (n == 6 or n == 7 or n == 27) and 2 or 1
+  txt = string.sub(txt, 1, k)
+  for i = 1, 3 do
+    local name = (i == 1 and PLANE or i == 2 and COPTER or ROVER)[n]
+    if name and string.sub(name, 1, k) == txt then return name end
+  end
+  return nil
+end
+
 local function apModeName(n)
+  if n ~= 26 then s.at26, s.askS, s.askAt = nil, nil, nil end
+  if s.frame == nil then
+    s.typeAt = s.typeAt or now()
+    if now() - s.typeAt < TYPE_WAIT_S then return startName(n) end
+  end
   local tbl = (s.frame and COPTER_TYPES[s.frame]) and COPTER or ((s.frame == 10 or s.frame == 11) and ROVER) or PLANE
+  if n == 26 and tbl == PLANE then return T.plane26() end
   return tbl[n] or ("MODE " .. n)
 end
 
@@ -219,6 +270,13 @@ local INAV_SAY = { ["ALTITUDE HOLD"] = "ALT HOLD", ["POSITION HOLD"] = "POS HOLD
 local capsAt = nil   -- the last all-caps text that looked like INAV's (see pushMsg)
 local function pushMsg(text, sev)
   if text == "" then return end
+  -- Stratos or not (T.plane26): the version message (a GCS connecting makes ArduPilot send it), and another ArduPilot's
+  -- answer to OmniDeck's own question, which isn't for the pilot
+  if string.sub(text, 1, 11) == "ArduPlane V" then
+    if string.find(text, " Stratos ", 1, true) or string.find(text, "Custom v", 1, true) then s.stratos = true
+    elseif string.find(text, "^ArduPlane V[%w%.%-]+ %(%x+%)") then s.stratos = false end
+  elseif text == "Param read failed (" .. PARAM26 .. ")" then s.stratos = false return
+  elseif text == "Course Hold" then s.stratos = true return end   -- (the mode's name is on the screen already)
   local proto, rate = string.match(text, "^(%w+): Link rate (%d+)Hz")
   if proto then
     s.crsfSlow = proto ~= "ELRS" and (tonumber(rate) or 999) < 150
@@ -694,6 +752,20 @@ function MS.tick()
   MS.at, MS.tries, MS.asked = t, n + 1, MS.asked + 1
   MS.wait = (n == 0 or n % 2 == 1) and 3 or math.min(57, 3 * 2 ^ (n / 2))   -- 3, 3, 6, 3, 12, 3, 24 ... s without an answer
 end
+-- Betaflight without a barometer, a GPS and a rangefinder: its height and climb are 0 for ever, so neither is shown (user,
+-- 2026-12-31). A 0 alone says nothing (a barometer on the ground), so it is asked, while disarmed (fcver.lua). s.noAlt:
+-- true = it has none of them, false = one or more, nil = not known yet, or no answer: shown. A height or a satellite seen: shown
+-- at once and not asked. MS.fresh: the link is back, maybe with another craft (that one is disarmed first)
+function MS.none(armed, alt, baro, sats)
+  if MS.fresh and armed == false then MS.fresh, s.noAlt = nil, nil end
+  MS.some = (alt or 0) ~= 0 or (baro or 0) ~= 0 or (tonumber(sats) or 0) > 0
+  if s.noAlt and (MS.some or MS.inav ~= false or s.px4crsf) then s.noAlt = nil end
+  if s.noAlt then s.alt, s.altMSL, s.vspd = nil, nil, nil end
+end
+function T.sensWant()
+  return s.noAlt == nil and MS.some == false and s.armed == false and MS.inav == false and s.fc == "INAV/BF"
+         and s.link == "CRSF" and not s.px4crsf
+end
 -- Betaflight over CRSF, armed without a fix (noGnd) or the fix lost in flight. The height: the barometer's (its
 -- sensor + off; Betaflight 2025.12 and later send it). Without that sensor: 4.5 sends the height as its GPS altitude
 -- (h: it starts near 0 and never jumps); else it is known only from the first fix on.
@@ -761,9 +833,10 @@ function MS.reset()
   MS.off, MS.noGnd, MS.sea, MS.seaAt, MS.base, MS.h, MS.last, MS.zeroAt = nil, nil, nil, nil, nil, nil, nil, nil
   MS.at, MS.wait, MS.tries, MS.n, MS.asked, MS.answers = -100, 0, 0, 0, 0, 0
   MS.gnd, MS.raw, MS.inav, MS.path = nil, nil, nil, nil
+  s.noAlt, MS.some, MS.fresh = nil, nil, nil
   MS.d, MS.k, MS.on, MS.armAt = nil, 0, nil, nil
   MS.swOn, MS.swA, MS.swB, MS.swAt, MS.swT, MS.fixAt, MS.vs0 = nil, nil, nil, nil, nil, nil, nil
-  MS.a0, MS.hv, MS.hvAt, s.altSea = nil, nil, nil, nil
+  MS.a0, MS.hv, MS.hvAt, s.altSea, MS.c = nil, nil, nil, nil, nil
 end
 function T.envFrame(cmd, data)
   -- 0x82 frames start with 0x66: the bridge bytes follow one byte later. Read in place (off), not
@@ -817,12 +890,13 @@ function RT.env(msgid, extra, pl)
   return e
 end
 T.mavEnv = RT.env   -- (fcver.lua)
+RT.q = "RTL_TYPE"   -- the parameter asked for
 function RT.send()
   if not T.crsfPush then return end
   -- a GCS HEARTBEAT first: mLRS sends nothing over the bridge until the radio has sent it something
   pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
-  local pl = { 0xFF, 0xFF, 1, 1 }   -- param_index -1 (by name), target system / component 1
-  for i = 1, 16 do pl[4 + i] = string.byte("RTL_TYPE", i) or 0 end
+  local pl = { 0xFF, 0xFF, RT.sys or 1, 1 }   -- param_index -1 (by name), target system / component 1
+  for i = 1, 16 do pl[4 + i] = string.byte(RT.q, i) or 0 end
   pcall(T.crsfPush, 0x81, RT.env(20, 214, pl))
   RT.buf, RT.skip = nil, 0
 end
@@ -840,7 +914,10 @@ function RT.feed(data, off)
       local b = data[i]
       i = i + 1
       if not RT.buf then
-        if b == 0xFD then RT.buf, RT.n = { b }, 1 end
+        if b == 0xFD and i + 8 <= last and (data[i + 6] ~= 22 or data[i + 7] ~= 0 or data[i + 8] ~= 0) then
+          -- the whole header is in this frame and it is another message: over it at one look, as RT.hb
+          RT.skip, i = data[i] + 2 + (data[i + 1] % 2 == 1 and 13 or 0), i + 9
+        elseif b == 0xFD then RT.buf, RT.n = { b }, 1 end
       else
         local n = RT.n + 1
         RT.buf[n], RT.n = b, n
@@ -859,9 +936,10 @@ end
 function RT.value(buf)
   local len = buf[2]
   local function p(k) return k <= len and buf[10 + k] or 0 end
-  local name = "RTL_TYPE"
-  for j = 1, 8 do if p(8 + j) ~= string.byte(name, j) then return end end
-  if p(17) ~= 0 then return end
+  local name = RT.q
+  for j = 1, #name do if p(8 + j) ~= string.byte(name, j) then return end end
+  if p(9 + #name) ~= 0 then return end
+  if name == PARAM26 then s.stratos, RT.listenTo = true, nil return end
   local v = p(1) + p(2) * 256 + p(3) * 65536 + p(4) * 16777216   -- INT32, sent as its bytes
   if v >= 2147483648 then v = v - 4294967296 end
   s.rtlType, RT.want, RT.listenTo = v, false, nil
@@ -879,7 +957,7 @@ RT.hn, RT.hskip, RT.htries = 0, 0, 0
 function RT.hbGot(b, h)   -- the HEARTBEAT packet, its header length
   local ap, base, cm = b[h + 6] or 0, b[h + 7] or 0, b[h + 1] or 0
   if ap == 8 then return end   -- a GCS or another component
-  RT.hbAt = now()
+  RT.hbAt, RT.ap, RT.sys = now(), ap, h == 10 and b[6] or b[4]
   if ap == 3 then s.mavFc = nil return end
   if ap == 12 then s.mavFc, s.px4 = nil, true return end
   if base % 2 == 1 then s.mavFc = "INAV" return end
@@ -956,8 +1034,22 @@ function RT.hbTick()
   RT.htries, RT.hsent = RT.htries + 1, t
   pcall(T.crsfPush, 0x81, RT.env(0, 50, { 0, 0, 0, 0, 6, 8, 0, 0, 3 }))
 end
+-- Stratos or not (T.plane26), over the mLRS bridge: asked when a plane or VTOL is first seen, 6 tries, 1.5 s apart
+function T.open26()   -- not answered yet, and still being asked
+  return s.stratos == nil and T.bridgeAt ~= nil and now() - T.bridgeAt < 5
+end
+function RT.tick26()
+  local f, t = s.frame, now()   -- MAV_TYPE 1, 19 to 25
+  if s.stratos ~= nil or RT.ap ~= 3 or s.fc ~= "ArduPilot" or not f or not (f == 1 or f >= 19 and f <= 25)
+     or not T.open26() or t - (RT.at or -10) < 1.5 then return end
+  local n = s.try26 or 0
+  if n >= 6 then s.stratos = false return end   -- (another ArduPilot has no such parameter: no answer)
+  s.try26, RT.at, RT.listenTo, RT.q = n + 1, t, t + 3, PARAM26
+  RT.send()
+end
 -- each update (CRSF): ask when a PX4 is first seen and when Return starts
 function RT.tick()
+  if not s.px4 and not s.mavFc then RT.tick26() end
   if not s.px4 or s.px4crsf then   -- (PX4 over ELRS / Crossfire: no MAVLink to ask)
     if RT.seen then RT.seen, RT.want, RT.mode, s.rtlType = false, false, nil, nil end
     return
@@ -970,7 +1062,7 @@ function RT.tick()
     if RT.tries >= 4 then
       RT.want = false
     else
-      RT.tries, RT.at, RT.listenTo = RT.tries + 1, t, t + 3
+      RT.tries, RT.at, RT.listenTo, RT.q = RT.tries + 1, t, t + 3, "RTL_TYPE"
       RT.send()
     end
   end
@@ -1574,6 +1666,89 @@ local function toM(v, u)
   if u == UNIT_KILOMETER then return v * 1000 end
   return v
 end
+-- The radio's VSpeed sensor in m/s. CRSF brings the climb rate in two frames: 0x07 (cm/s, two bytes) and as ONE byte at
+-- the end of the altitude's, 0x09 (Betaflight 2026.6 and later, ArduPilot, mLRS 1.5). Ethos takes two bytes there too, and
+-- the second is the frame's checksum: a quad standing still showed +1.8 (the user's X20S, 2026-12-31: no barometer, no GPS,
+-- so altitude 0.0 and climb 0: checksum 179 = 1.79 m/s). EdgeTX reads it right. The checksum follows from the altitude and
+-- the byte, so such a value is known for what it is, and its byte is the real climb rate. But 1 right value in 128 looks
+-- like one by chance, so nothing is touched before it is sure that this radio misreads the frame (c.on): 6 and more, 15 %
+-- of the last 50; or one after a jump of 15 m/s; or one that stands for 3 s, and the altitude too. Disarmed the
+-- first one counts (standing on the ground). INAV sends no climb in 0x09: left alone.
+-- pt: beside passthrough, where a byte of 0 is left out (nil, true): mLRS always sends 0, a real 0 comes in 0x07 too
+function MS.sum09(d, b)   -- the frame's checksum (crc8 dvb-s2) for altitude d, as it is sent, and climb byte b
+  local c = 0
+  for _, x in ipairs({ 9, d // 256, d % 256, b % 256 }) do
+    c = c ~ x
+    for _ = 1, 8 do c = c >= 128 and ((c << 1) ~ 0xD5) & 0xFF or c << 1 end
+  end
+  return c
+end
+function MS.byte09(v, a, one)   -- v (m/s) as such a value at altitude a (m): its climb byte, or nil. one: never more than one decimal seen
+  if a == nil or a < -1000 or a > 32000 then return nil end
+  local d = math.floor(a * 10 + 0.5) + 10000
+  if d >= 0x8000 then d = math.floor(a + 0.5) + 0x8000 end
+  local raw = v * 100
+  local tol = one and 5.1 or 0.6
+  local n = math.floor((raw + 0.5) / 256)
+  for b = math.max(n - 1, -128), math.min(n + 1, 127) do
+    if math.abs(raw - b * 256 - MS.sum09(d, b)) <= tol then return b end
+  end
+  return nil
+end
+function MS.climb(kind, pt)
+  local v, u = srcVal("vspd", kind)
+  v = type(v) == "number" and toMS(v, u) or nil
+  if v == nil or v ~= v or kind ~= "crsf" or MS.inav then MS.c = nil return v end
+  local a, au = srcVal("balt", kind)   -- (after the climb: this altitude or the one before belongs to it)
+  a = type(a) == "number" and toM(a, au) or nil
+  local c, t = MS.c, now()
+  if c == nil then c = { r = 0, n = 0, a = a, still = t } MS.c = c end
+  local new, moved = v ~= c.v, a ~= c.a
+  c.ever = c.ever or moved
+  if new or moved then c.still, c.tried = t, nil end
+  if new or (moved and not c.with and c.b == nil and t - c.at < 0.3) then
+    if new then
+      c.was, c.v, c.at, c.b, c.with = c.v, v, t, nil, false
+      c.two = c.two or math.abs(v * 10 - math.floor(v * 10 + 0.5)) > 0.001
+    end
+    c.b = v ~= 0 and (MS.byte09(v, a, not c.two) or new and moved and MS.byte09(v, c.a, not c.two)) or nil
+    -- c.r: the share of such values, of all so far, then of about the last 50. 0 tells nothing, nor does the same one
+    -- again in a steady climb
+    if v ~= 0 and not (c.b and v == c.m and c.was ~= 0) then
+      if new then
+        c.n = math.min(c.n + 1, 50)
+        c.r = c.r * (1 - 1 / c.n)
+      end
+      if c.b then
+        c.m, c.r = v, c.r + 1 / c.n
+        if c.r >= 0.15 and c.r * c.n > 5.9 or math.abs(v) >= 20 and math.abs(v - (c.was or 0)) >= 15 then c.on = true end
+      elseif c.r < 0.04 and c.n >= 25 then c.on = nil end
+    end
+  elseif not c.on and a and t - c.still >= 3 and math.abs(v) >= 0.7 then
+    if c.b == nil and not c.tried then   -- (the altitude came later than the climb)
+      c.b, c.tried = MS.byte09(v, a, not c.two), true
+      if c.b then c.m, c.r = v, c.r + 1 / math.max(c.n, 1) end
+    end
+    if c.b and (c.r >= 0.15 or s.armed == false) then c.on = true end   -- (armed: not on a radio that read it right before, after a telemetry loss)
+  end
+  c.with, c.a = c.with or moved, a
+  if not c.on and not (c.b and s.armed == false) then c.out = nil return v end
+  local real, b = v, c.b
+  if b then
+    real = math.exp(math.abs(b) * 0.026) - 1
+    if b < 0 then real = -real end
+    -- a right value that looks like one by chance: nearer to the last one than its byte is, and no new altitude came with
+    -- it (GPS only: the altitude in the frame is always 0.0 and tells nothing, a byte of 0 is taken)
+    if c.out and not c.with and (c.ever or b ~= 0) and math.abs(v - c.out) < math.abs(real - c.out) then real, b = v, nil
+    elseif b == 0 and pt then return nil, true end
+  end
+  if b == nil then   -- (the climb there a moment before its altitude can't be told yet: a jump waits for the next read)
+    if c.out and math.abs(v - c.out) > 1 and not c.held then c.held = true return c.out end
+    c.held = nil
+  end
+  c.out = real
+  return real
+end
 local function toDeg(v, u)
   if v == nil then return nil end
   if u == UNIT_RADIAN then return math.deg(v) end
@@ -1793,7 +1968,7 @@ local function readNative(kind)
   end
   s.fc = "INAV/BF"
   s.link = kind == "crsf" and "CRSF" or "S.Port"
-  if t - s.lastRx > 3 then MS.wait, MS.tries, s.fw = 0, 0, nil end   -- the link is back: maybe another battery, ask again
+  if t - s.lastRx > 3 then MS.wait, MS.tries, s.fw, MS.fresh = 0, 0, nil, true end   -- the link is back: maybe another battery, ask again
   s.lastRx = t
   -- a real fix only: NaN passes "~= 0", and one bad position breaks every map draw after it
   local posIn = false
@@ -1812,7 +1987,7 @@ local function readNative(kind)
   elseif posIn then s.lat, s.lon = lat, lon end
   s.fix = (s.lat and (s.sats or 0) >= 5) and 3 or 0
   v, u = srcVal("alt", kind);   local alt = toM(v, u)
-  v, u = srcVal("vspd", kind);  s.vspd = toMS(v, u)
+  s.vspd = MS.climb(kind)
   v, u = srcVal("gspd", kind);  s.gspd = toMS(v, u)
   v, u = srcVal("aspd", kind);  if v then s.aspd = toMS(v, u) end
   v, u = srcVal(T.headKey(kind), kind);   if v then s.yaw = toDeg(v, u) % 360 end
@@ -1934,6 +2109,10 @@ local function readNative(kind)
       if sw then derivedVspd(nil) end
       s.vspd = derivedVspd(bv or alt, bfc and not bv and 0.5 or nil) or sw and 0 or nil
     end
+  end
+  if kind == "crsf" then
+    v, u = srcVal("balt", kind)
+    MS.none(s.armed, alt, toM(v, u), (srcVal("sats", kind)))
   end
   if s.lat and s.homeLat then s.homeDist, s.homeBrg = T.distBrg(s.lat, s.lon, s.homeLat, s.homeLon) end
 end
@@ -2073,7 +2252,7 @@ function T.resetModel()
   nativeHomeAlt, lastArmed = nil, nil
   homeAltAt, altRelative, groundAlt, groundLowAt = nil, false, nil, nil
   MS.reset()
-  RT.htries, RT.hsent, RT.hbAt = 0, nil, nil   -- (an mLRS model after an ELRS one: its bridge is woken again)
+  RT.htries, RT.hsent, RT.hbAt, RT.ap, RT.sys = 0, nil, nil, nil, nil   -- (an mLRS model after an ELRS one: its bridge is woken again)
   linkKind, linkCheckAt = nil, -100
   srcCache, srcMissAt, srcQuery, srcAt = {}, {}, {}, {}
   sensorList, sensorListAt = nil, -100
@@ -2198,8 +2377,8 @@ end
 local function climbFromSensor(kind)
   if kind ~= "crsf" or s.fc ~= "ArduPilot" or s.mavFc or s.px4 or now() - (MS.vsAt or -10) < 0.095 then return end
   MS.vsAt = now()
-  local v, u = srcVal("vspd", kind)
-  v = type(v) == "number" and toMS(v, u) or nil
+  local v, out = MS.climb(kind, true)
+  if out then return end
   if v and MS.vs0 and v ~= MS.vs0 then
     if v ~= 0 then s.climbSeen, s.climbCalc = true, nil end
     if not s.climbCalc then s.vspd = v end
@@ -2252,6 +2431,7 @@ local function crsfModeText()
   end
   return mode
 end
+T.modeText = crsfModeText   -- (startName)
 
 function T.wakeup(linkMode)
   local got = false

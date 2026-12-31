@@ -1,9 +1,33 @@
-OmniDeck 1.1.1 for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
+OmniDeck 1.1.2d for EdgeTX colour radios (RadioMaster TX16S MK2 480x272; MK3 800x480)
 One telemetry display for ArduPilot, PX4, INAV and Betaflight.
 Avionics + moving map telemetry widget for ArduPilot, PX4, INAV and Betaflight.
 
 
 
+
+
+WHAT'S NEW IN 1.1.2 (after 1.1.1)
+- Map tiles made with GMapCatcher for Yaapu are shown too: the folders sat_tiles, tiles and ter_tiles
+  in IMAGES/yaapu/maps/. Under "Map tiles" they are GOOGLE Satellite, GOOGLE Map and GOOGLE Terrain.
+- The map starts at the closest zoom that has a tile at the aircraft, not at the closest zoom on the
+  card.
+- "No map tiles here" on the map when the set has none for the place or the zoom, with the zoom that
+  has tiles, if there is one.
+- ArduCopter and Rover: every flight mode has its right name while the flight controller starts. It was a plane's
+  name until ArduPilot said what kind of aircraft it is (Acro read CIRCLE, Loiter read FBWA, RTL read FBWB). Until
+  then the mode comes from the link's own mode text (ELRS, Crossfire, mLRS); on S.Port / F.Port it is "--".
+- ArduPlane mode 26 is AUTOLAND, on screen and by voice (new clip autoland.wav); on Stratos firmware it stays
+  COURSE HOLD. OmniDeck finds out by itself. ELRS in MAVLink mode, and mLRS without Tx Ser Port = cbridge,
+  need Stratos v2.3.2 or newer for that; with an older one they show AUTOLAND.
+- Betaflight 2026.12 (MSP API 1.49) works on the PARAMS and TOOLS pages.
+- TOOLS page, Betaflight: "Erase log" deletes the logs on the blackbox flash chip. It asks for a second tap, shows
+  how much is on the chip, and says when the chip is really empty (seconds to a few minutes). Not while armed. Logs on
+  an SD card can't be erased from here.
+- Betaflight without a barometer and a GPS, over ELRS / Crossfire: the altitude and VSpd, always 0 there, are no longer
+  shown. OmniDeck asks the flight controller for its sensors while it is disarmed. With a barometer, a GPS or a rangefinder,
+  or without an answer, nothing changes.
+- Flight summary: larger values on 480 pixel wide screens (TX15, T15, TX16S MK2, T18), the size of
+  the main page's.
 
 
 WHAT'S NEW IN 1.1.1 (after 1.1.0)
@@ -844,7 +868,11 @@ Card (link the card's root) or extract its ZIP, which starts with IMAGES/, at th
     IMAGES/ethosmaps/maps/GOOGLE/Satellite/15/...
 (note: IMAGES, not bitmaps as on Ethos). Tiles from the "b14ckyy ETHOS Mapping Widget" target
 work too: put their "maps" folder at that path.
-Yaapu's tiles in IMAGES/yaapu/maps/ are also found.
+Yaapu's tiles in IMAGES/yaapu/maps/ are also found: the Google folders (GoogleSatelliteMap, ...)
+and, new in 1.1.2, the GMapCatcher ones. In the list sat_tiles is GOOGLE Satellite, tiles is
+GOOGLE Map and ter_tiles is GOOGLE Terrain. Yaapu comes with a demo set in GoogleSatelliteMap that
+only covers Canberra: with nothing else on the card the map stays blank everywhere else. The map
+starts at the closest zoom that has a tile at the aircraft.
 Pick the set in OmniDeck Setup > Map tiles (Auto = the first set found, Off = vector map).
 You do NOT need the ETHOS Mapping Widget itself (it is an Ethos widget); only its tile layout.
 

@@ -323,12 +323,12 @@ def inav_reply2(cmd, p):
         for nm in (s['look'] or []): out += list(nm.encode()) + [0]
         return out + _enc(s['t'], _sval(s)), False
     return None, False
-# OD_FC=BF45 / BF2025 / BF2026 / BFOLD: a Betaflight (tools/fake_bf.py) answers the MSP instead of the INAV fake
+# OD_FC=BF45 / BF2025 / BF2026 / BF2612 (2026.12) / BFOLD / BFNEW (too new): a Betaflight (tools/fake_bf.py) answers the MSP instead of the INAV fake
 _BF = os.environ.get('OD_FC', '') if os.environ.get('OD_FC', '').startswith('BF') else ''
 if _BF:
     from fake_bf import FakeBF
-    _FBF = FakeBF(api={'BF45': 46, 'BF2025': 47, 'BF2026': 48, 'BFOLD': 45}[_BF])
-    _FBF.cal.clock = lambda: sim_time[0]
+    _FBF = FakeBF(api={'BF45': 46, 'BF2025': 47, 'BF2026': 48, 'BF2612': 49, 'BFNEW': 50, 'BFOLD': 45}[_BF])
+    _FBF.cal.clock = _FBF.flash.clock = lambda: sim_time[0]
     inav_reply2 = lambda cmd, p: _FBF.reply(cmd, p)
 def fc_receive2(b, transport):
     """a complete MSPv2 request: flags, cmd lo, cmd hi, size lo, size hi, payload"""
@@ -685,6 +685,7 @@ G.system.registerWidget = register
 
 feed_n = [0]
 NO_VSPD = [False]   # True: a model without a vertical-speed sensor (Betaflight over ELRS)
+MIS09 = [None]      # what the radio makes of the CRSF altitude frame (see frame09)
 BF_TEXT = [False]   # Betaflight's mode text while disarmed (ANGL*), not INAV's (OK)
 def feed(pkts):
     # a live link always moves a little: RSSI wobbles by 1 dB, as on a real radio
@@ -704,6 +705,7 @@ def feed(pkts):
         if NO_VSPD[0]: native_vals.pop('VSpeed', None)
         if st.get('noyaw'): native_vals.pop('Yaw', None)
         if st.get('nobaro'): native_vals.pop('Altitude', None)
+        if MIS09[0]: MIS09[0]()
         if st.get('pitot'):
             native_vals['Airspeed'] = st['as'] * 3.6
             native_units['Airspeed'] = consts['UNIT_KILOMETER_PER_HOUR']
@@ -1417,6 +1419,29 @@ elif not INAV:
 assert f.time > 100 and f.dist > 3000 and abs(f.maxAlt - 120) < 1 and f.lost == 0, 'summary values'
 render('summary_%s.png' % tag, 4)
 first_time = f.time
+# the summary's values: as large as the main page's readings, all twelve inside their boxes, the
+# longest ones too (MomoBrut 2026-12-29: 16 px on the TX15 beside the main page's 24)
+def _sum_fit(what):
+    global cv
+    cv = Canvas(); texts_box.clear(); widget.page = 4; wt['paint'](widget)
+    barH = int(H * 0.09 + 0.5); size = FONT_PX['FONT_XL' if H >= 400 else 'FONT_L']
+    tw, th = (W - 6) / 3, (H - barH - 3 - 9) / 4
+    vals = [b for b in texts_box if b[2] > barH and abs(b[4] - b[2] - size - 2) < 0.5]
+    assert len(vals) == 12, 'summary, %s: %d values in the main page size: %s' % (what, len(vals), [b[0] for b in vals])
+    for t_, x1, y1, x2, y2 in vals:
+        c, r = int((x1 + x2) / 2 // (tw + 3)), int((y1 - barH - 3) // (th + 3))
+        assert x1 >= c * (tw + 3) + 2 and x2 <= c * (tw + 3) + tw - 2, 'summary, %s: %s wider than its box' % (what, t_)
+        assert y1 + size <= barH + 3 + r * (th + 3) + th, 'summary, %s: %s below its box' % (what, t_)
+    return [b[0] for b in vals]
+_sum_fit('this flight')
+_long = dict(time=6157, dist=118420, maxHome=45310, maxAlt=3763, maxGspd=51.3, maxAspd=49.5, used=21500, minVolt=44.6, maxCurr=132.5, lost=3723)
+_was = {k: f[k] for k in _long}
+for k, v in _long.items(): f[k] = v
+_t = _sum_fit('longest values')
+assert '1:42:37' in _t and '118.42km' in _t and '21500mAh' in _t and '1:02:03' in _t, _t
+cv.img.save(os.path.join(OUT, 'summary_long_%s.png' % tag))
+for k, v in _was.items(): f[k] = v
+print('summary: values in the main page size, inside their boxes, longest too OK')
 
 wt['event'](widget, consts['EVT_KEY'], consts['KEY_ROTARY_LEFT'], 0, 0)
 assert widget.page == 4, 'rotary stays on the summary'
@@ -2161,6 +2186,51 @@ if not TILES:
     import shutil; shutil.rmtree(os.path.join(SD, 'bitmaps', 'ethosmaps', 'maps', 'Google'))
     print('tile folders: capitals ignored OK')
 
+    # Yaapu's GMapCatcher tiles (1.1.2): own maps in sat_tiles (z14, z16), beside the demo Yaapu comes with, whose
+    # zooms 2 to 20 only cover another place. The map starts at the closest zoom with a tile at the aircraft, not at
+    # the closest one on the card; the pilot's own zoom stays, the saved one too if there is a tile
+    _keep = (widget.page, widget.zoomMode, widget.tileSet, widget.tz, st['lat'], st['lon'], st['armed'])
+    _ym, _png = os.path.join(SD, 'bitmaps', 'yaapu', 'maps'), __import__('io').BytesIO()
+    Image.new('RGB', (100, 100), (30, 90, 40)).save(_png, 'PNG')
+    def _put(*p):
+        f = os.path.join(_ym, *[str(v) for v in p]); os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, 'wb') as o: o.write(_png.getvalue())
+    for _z in range(2, 21): _put('GoogleSatelliteMap', _z, 1, 's_1.png')
+    _mid, _home = {}, S.homeLat is not None
+    _at = (S.homeLat, S.homeLon) if _home else HOME       # (INAV: the sim's home is somewhere on the way)
+    for _z in (14, 16):
+        _cx, _cy = _mid[_z] = [int(v // 100) for v in merc_px(_at[0], _at[1], _z)]
+        for _x in range(_cx - 6, _cx + 7):
+            for _y in range(_cy - 5, _cy + 6): _put('sat_tiles', 17 - _z, _x // 1024, _x % 1024, _y // 1024, 's_%d.png' % (_y % 1024))
+    _rescan = L.execute('''return function(W) local f = W.wakeup0 or W.wakeup
+        for i = 1, 300 do local n, v = debug.getupvalue(f, i) if n == nil then break end
+          if n == "activeTileSet" then for j = 1, 30 do if debug.getupvalue(v, j) == "tileSets" then debug.setupvalue(v, j, nil) return true end end end end end''')
+    def _go(n):
+        for _ in range(n): step(0.2); widget.page = 2
+    def _look(tz, zoom=0, n=12):       # the zoom the map ends up at, and how many of the 9 tiles around home it has
+        global cv
+        widget.zoomMode, widget.page, widget.tz, widget.tzSet = zoom, 2, tz, None
+        _go(n)
+        for _ in range(3): cv = Canvas(); wt['paint'](widget); wt['wakeup'](widget)      # paint() says which tiles it wants
+        c = _mid.get(widget.tz)
+        got = [TLm['get'](widget.tz, c[0] + i, c[1] + j) for i in (-1, 0, 1) for j in (-1, 0, 1)] if c else []
+        return widget.tz, sum(1 for b in got if b and b['_id'])
+    assert _rescan(wt); widget.tileSet = 'GOOGLE Satellite'; st['armed'] = False; st['lat'], st['lon'] = _at
+    for _tz, _want in ((None, 16), (20, 16), (14, 14), (16, 16)):
+        assert _look(_tz) == (_want, 9), ('starts where the tiles are', _tz, _want, _look(_tz))
+    render('map_gmapcatcher_%s.png' % tag, 2)
+    widget.tz = None; wt['wakeup'](widget); assert widget.tz == 20, ('the search takes more than one wakeup', widget.tz)
+    wt['event'](widget, consts['EVT_KEY'], consts['KEY_ROTARY_LEFT'], 0, 0); _go(12)
+    assert widget.tz == 19, ('zoomed by hand during the search: stays', widget.tz)
+    if _home: assert _look(20, 1, 20) == (16, 9), ('home-centred: no closer than the tiles at home', widget.tz)
+    st['lat'] = _at[0] + 1.0; assert _look(None)[0] == 20, ('no tile there: as before', widget.tz)
+    st['lat'] = _at[0]; _go(12)
+    assert widget.tz == 16, ('back where the tiles are: looked for again', widget.tz)
+    shutil.rmtree(os.path.join(_ym, 'sat_tiles')); assert _rescan(wt) and _look(None)[0] == 20, ('other sets start as before', widget.tz)
+    shutil.rmtree(os.path.join(SD, 'bitmaps', 'yaapu')); _rescan(wt); TLm['clear']()
+    widget.page, widget.zoomMode, widget.tileSet, widget.tz, st['lat'], st['lon'], st['armed'] = _keep; widget.tzSet = None
+    print('GMapCatcher tiles (sat_tiles): shown, the map starts at a zoom that has them OK (home known: %s)' % _home)
+
 # home direction (test42): the top-right "Home arrow" panel - the OmniDeck mark's arrow, two
 # triangles sharing the tip and the notch - and the HUD's H (only while home is within 45 degrees)
 ARROW_FILL = (242, 245, 248)
@@ -2336,8 +2406,22 @@ if not NATIVE:
             crsf_q.append([0xF1, sev] + list(t.encode()[:49]) + [0])
     st['mode'] = 11
     assert hear() == ['rtl'], 'mode %s' % played
-    st['mode'] = 26
-    assert hear() == ['coursehold'], 'fork mode %s' % played
+    # plane mode 26 (1.1.2): COURSE HOLD on Stratos, AUTOLAND on any other ArduPilot. CRSF: ArduPilot's mode text;
+    # S.Port here by the version message (asked for: the PARAMS part below)
+    for _ver, _txt, _name, _clip in (('Stratos v2.3.1 (abc1234)', 'CRSH', 'COURSE HOLD', 'coursehold'), ('(abc1234)', 'ALND', 'AUTOLAND', 'autoland')):
+        Tm.s.stratos = None
+        if SPORT: text('ArduPlane V4.7.3 ' + _ver); hear()
+        else: st['cfm'] = _txt
+        st['mode'] = 26
+        assert hear(15) == [_clip] and Tm.s.mode == _name, ('mode 26', _name, played, Tm.s.mode)
+        if _name == 'COURSE HOLD': st['mode'] = 5; st.pop('cfm', None); hear(15)
+    # Stratos v2.3.2 on: its message "Course Hold" with the mode, where the mode text is the module's own (mLRS: ALND)
+    st['mode'] = 5; st.pop('cfm', None); hear(15); Tm.s.stratos = Tm.s.no26 = None
+    if not SPORT: st['cfm'] = 'ALND'
+    text('Course Hold'); st['mode'] = 26
+    assert hear(15) == ['coursehold'] and Tm.s.mode == 'COURSE HOLD', ('message Course Hold', played, Tm.s.mode)
+    assert not any(str(_m.text) == 'Course Hold' for _m in Tm.s.msgs.values()), 'not in the message list'
+    Tm.s.stratos = None; st.pop('cfm', None)
     st['mode'] = 5
     assert hear() == ['flybywirea'], 'FBWA %s' % played
     st['mode'] = 11; step(0.2); st['mode'] = 5     # switch sweeping through a mode
@@ -2411,6 +2495,35 @@ if not NATIVE:
         assert not Tm.s.px4, 'back to ArduPilot'
         print('PX4 guess waits for the frame type OK')
         hear(15)                                       # let the mode callouts finish
+    # an ArduPilot's first seconds, its vehicle type (0x5007 id 1) not here yet (MomoBrut, 2026-12-28: a copter in
+    # Acro was CIRCLE while it started): named by the mode text, without one no name; never another vehicle's
+    if not INAV and not os.environ.get('OD_PX4'):
+        def _start(num, txt, n=25):
+            st['noframe'] = True; hear(5)              # (packets already queued first)
+            Tm.s.frame, Tm.s.typeAt, Tm.s.mode = None, None, None
+            st['mode'], st['cfm'] = num, txt; del played[:]; got = set()
+            for _ in range(n): step(0.2); got.add(Tm.s.mode)
+            return got - {None}, Tm.s.mode
+        _T = ((1, 'ACRO*', 2, 'ACRO'), (5, 'LOIT', 2, 'LOITER'), (6, 'RTL ', 2, 'RTL'), (7, 'CIRC', 2, 'CIRCLE'),
+              (0, 'STAB*', 2, 'STABILIZE'), (1, 'CIRC', 1, 'CIRCLE'), (5, 'FBWA*', 1, 'FBWA'), (7, 'CRUS', 1, 'CRUISE'),
+              (0, 'MANU*', 1, 'MANUAL'), (6, 'FBWB', 1, 'FBWB'), (4, 'HOLD*', 10, 'HOLD'), (6, 'FOLL', 10, 'FOLLOW'),
+              (1, 'FBWA', 2, None))                    # (a text that fits no vehicle's mode 1: no name)
+        if SPORT: _T = ((1, None, 2, None), (5, None, 2, None), (6, None, 2, None), (5, None, 1, None), (4, None, 10, None))
+        _REAL = { (1, 2): 'ACRO', (5, 2): 'LOITER', (6, 2): 'RTL', (5, 1): 'FBWA', (4, 10): 'HOLD' }
+        for _num, _txt, _type, _want in _T:
+            _g = _start(_num, _txt)
+            assert _g == ({_want} - {None}, _want), ('before the vehicle type', _num, _txt, _g)
+            st['noframe'] = False; st['frame'] = _type
+            if _want is None and _txt: st['cfm'] = _REAL[(_num, _type)]
+            hear(15)
+            assert Tm.s.mode == (_want or _REAL[(_num, _type)]) and not Tm.s.px4, ('the type is here', _num, _type, Tm.s.mode)
+            assert _want == 'CIRCLE' or not any('circle' in str(_p) for _p in played), played
+        # no type at all: a plane's names after 45 s, as before 1.1.2
+        _g = _start(1, None if SPORT else 'FBWA', 235)
+        assert _g == ({'CIRCLE'}, 'CIRCLE'), ('no vehicle type for 47 s', _g)
+        st['noframe'], st['frame'], st['mode'] = False, 1, 5; st.pop('cfm'); hear(25)
+        assert Tm.s.mode == 'FBWA' and not Tm.s.mavFc and not Tm.s.px4, ('back to the plane', Tm.s.mode, Tm.s.mavFc, Tm.s.px4)
+        print('ArduPilot starting: no other vehicle\'s mode name before its type is known OK')
     st['mah'] = 3800                               # 24 % of 5000
     assert hear() == ['bat25'], 'battery %s' % played
     st['mah'] = 3900
@@ -2699,6 +2812,97 @@ else:                                                           # Betaflight ove
         assert S.vspd == 0, ('ArduPilot: climb 0 stays 0', S.vspd)
     native_vals.pop('Altitude', None); AP_EXTRA[0] = False
     print('climb always 0 over MAVLink (Ethos): vario from the altitude:', '; '.join(_out), 'OK')
+# the climb rate byte of the CRSF altitude frame (0x09): Ethos reads the frame's checksum with it, +1.8 on a quad standing
+# still (the user's X20S, Betaflight 2026.6.2 over ELRS, no barometer, no GPS, 2026-12-31). All of it: test_climb09_ethos.py
+def frame09(alt, vs):
+    import math as _m
+    d = round(alt * 10) + 10000; b = round(_m.log(abs(vs) + 1) / 0.026) * (-1 if vs < 0 else 1) & 0xFF; c = 0
+    for x in (9, d >> 8, d & 255, b):
+        c ^= x
+        for _ in range(8): c = ((c << 1) ^ 0xD5) & 0xFF if c & 0x80 else (c << 1) & 0xFF
+    raw = b << 8 | c
+    return round(alt, 1), (raw - 65536 if raw > 32767 else raw) / 100
+if not SPORT:
+    assert frame09(0, 0) == (0, 1.79), frame09(0, 0)
+    _k09 = dict(st); _v09 = {k: native_vals.get(k) for k in ('Altitude', 'VSpeed')}; _bad = []
+    if NATIVE:
+        _fm09 = st.pop('fm', None); BF_TEXT[0], st['armed'] = True, False; _n(10)   # Betaflight's mode texts, disarmed first
+        def _bare():
+            for k in ('GPS1', 'GPS2', 'GPS speed', 'GPS satellites'): native_vals.pop(k, None)
+            native_vals['Altitude'], native_vals['VSpeed'] = frame09(0, 0)
+        for st['armed'] in (False, True):
+            MIS09[0] = _bare; _n(30); _seen = set()
+            for _ in range(30): step(0.2); _seen.add(round(S.vspd, 2) if S.vspd is not None else None)
+            assert _seen == {0.0}, ('no barometer, no GPS, standing still: VSpd', st['armed'], _seen)
+        shot09 = S.vspd
+        MIS09[0] = None; st.update(_k09); st.pop('fm', None); st['armed'] = True; _n(30)
+    else: AP_EXTRA[0] = True
+    _alt, _turn = 20.0, [0]
+    for _vs in (0.0, 2.0, 5.0, -3.0, 0.0):                      # in flight: both frames, in turn, every 0.2 s
+        for _j in range(40):
+            _alt += _vs * 0.2; _turn[0] += 1
+            _f = frame09(_alt, 0 if not NATIVE and _j >= 20 else _vs) if _turn[0] % 2 else (native_vals.get('Altitude', _alt), _vs)   # (mLRS: always 0 in 0x09)
+            st['alt'], st['vs'] = round(_alt, 1), _vs
+            def _put09(f=_f): native_vals['Altitude'], native_vals['VSpeed'] = f
+            if NATIVE: MIS09[0] = _put09
+            else: _put09()
+            step(0.2)
+            if _j >= 5 and abs(S.vspd - _vs) > 0.12: _bad.append((_vs, _j, S.vspd, _f))
+    assert not _bad, ('climb rate with both CRSF frames, in flight', len(_bad), _bad[:4])
+    MIS09[0] = None; BF_TEXT[0] = False; st.clear(); st.update(_k09); AP_EXTRA[0] = False
+    for k, v in _v09.items():
+        native_vals.pop(k, None)
+        if v is not None: native_vals[k] = v
+    _n(30)
+    print('climb rate byte of the CRSF altitude frame (Ethos, %s): %sin flight right with both frames OK' % ('native' if NATIVE else 'ArduPilot, ELRS and mLRS', 'no barometer and no GPS: 0, not +1.8; ' if NATIVE else ''))
+# Betaflight without a barometer and a GPS: nothing there to show (tools/noalt_test.py)
+if NATIVE and not SPORT:
+    import noalt_test
+    _kna = (dict(st), widget.page, widget.layout, G._CRSFPUSH, G._POPMSPTEL, G._POPBRIDGE, {k: native_vals.get(k) for k in ('Altitude', 'VSpeed')})
+    _qna = {0x7B: [], 0x82: []}
+    G._POPMSPTEL = lambda: L.table_from(_qna[0x7B].pop(0)) if _qna[0x7B] else None
+    G._POPBRIDGE = lambda: (0x82, L.table_from(_qna[0x82].pop(0))) if _qna[0x82] else None
+    class _NA:
+        push = lambda *a: None
+        def link(self, alt, vs, sats):
+            def put():
+                native_vals['Altitude'], native_vals['VSpeed'] = frame09(alt, vs)   # (misread, as an X20S does)
+                for k in ('GPS1', 'GPS2', 'GPS speed', 'GPS satellites'): native_vals.pop(k, None)
+                if sats is not None: native_vals.update({'GPS1': HOME[0], 'GPS2': HOME[1], 'GPS speed': 0, 'GPS satellites': sats})
+            MIS09[0] = put
+        def text(self, k): BF_TEXT[0] = k == 'BF'; st.pop('fm', None)
+        def arm(self, on): st['armed'] = on
+        def step(self, t): _n(round(t / 0.2))
+        def lose(self, t):
+            TLM_ON[0] = False
+            for _ in range(round(t / 0.2)):
+                sim_time[0] += 0.2
+                for _ in range(4): wt['wakeup'](widget)
+        def answer(self, cmd, d): _qna[cmd].append(list(d))
+        def reset(self): Tm.resetModel(); Tm.bridgeAt = None
+        def s(self): return Tm.s
+        PG = {'main': 1, 'check': 5, 'params': 6}
+        def page(self, k): widget.page = self.PG[k]
+        def on(self, k): return widget.page == self.PG[k]
+        def look(self, name):
+            global cv
+            for lay in (5, 1, 2, 3, 4, 5):
+                widget.layout, widget.page = lay, 1; _n(3); drawn.clear(); cv = Canvas(); wt['paint'](widget)
+                t = [str(q[0]) for q in drawn]
+                assert len(t) > 8 and '+0.0' not in t and '+1.8' not in t and '+0.0 m/s' not in t, ('layout %d' % lay, t)
+                cv.img.save(os.path.join(OUT, '%s_layout%d_%s.png' % (name, lay, tag)))
+            for pg in (2, 3, 4, 5): widget.page = pg; _n(3); cv = Canvas(); wt['paint'](widget)
+            widget.page = 1
+    _xna, _ppna = _NA(), (widget.paramsPage, widget.sumAuto)
+    widget.paramsPage, widget.sumAuto = 1, 0   # (no summary opening after its flights)
+    G._CRSFPUSH = lambda cmd, data: (_xna.push(int(cmd), [int(data[i]) for i in range(1, len(data) + 1)]), True)[1]
+    noalt_test.run(_xna); widget.paramsPage, widget.sumAuto = _ppna
+    MIS09[0] = None; BF_TEXT[0] = False
+    st.clear(); st.update(_kna[0]); widget.page, widget.layout, G._CRSFPUSH, G._POPMSPTEL, G._POPBRIDGE = _kna[1:6]
+    for k, v in _kna[6].items():
+        native_vals.pop(k, None)
+        if v is not None: native_vals[k] = v
+    _n(30)
 # the sensor check: the Alt sensor has its own row, the mission its own line, nothing wider than the screen
 st.update(alt=20.0)
 if not NATIVE and not SPORT: AP_EXTRA[0] = CRSF_STAT[0] = True; native_vals['Altitude'] = 12.3
@@ -2920,6 +3124,36 @@ def _ap_pop():
 _old = (G._SPORTPUSH, G._POPMSPSPORT)
 G._SPORTPUSH, G._POPMSPSPORT = _ap_push, _ap_pop
 KEY = lambda k: wt['event'](widget, consts['EVT_KEY'], consts[k], 0, 0)
+# plane mode 26 over S.Port / F.Port (1.1.2): RTL_ALT_HOME asked for, no PARAMS page and no mission download. Stratos
+# has it: COURSE HOLD; another ArduPilot answers with a text (not shown): AUTOLAND; nothing answers: AUTOLAND after 6 s
+if SPORT and not NATIVE:
+    def _pop26():
+        for _t in _ap.texts: text(_t, 4)
+        _ap.texts.clear()
+        return L.table_from(list(_ap.down.pop(0))) if _ap.down else None
+    def _run26(n):
+        got = []
+        for _ in range(n):
+            step(0.2)
+            if not got or got[-1] != Tm.s.mode: got.append(Tm.s.mode)
+        return got
+    _mode0, _ap_up = st['mode'], G._SPORTPUSH
+    G._POPMSPSPORT = _pop26
+    for _who in ('Stratos', 'stock', 'silent'):
+        Tm.s.stratos = None; st['mode'] = 5; hear(60); _reads = len(_ap.down)
+        assert Tm.s.mode == 'FBWA', Tm.s.mode
+        if _who == 'Stratos': _ap.p['RTL_ALT_HOME'] = 100.0
+        else: _ap.p.pop('RTL_ALT_HOME', None)
+        if _who == 'silent': G._SPORTPUSH = lambda t: True
+        st['mode'] = 26; del played[:]
+        _g = _run26(40); _w = 'COURSE HOLD' if _who == 'Stratos' else 'AUTOLAND'
+        assert [_m for _m in _g if _m not in (None, 'FBWA')] == [_w] and Tm.s.stratos == (_who == 'Stratos'), (_who, _g, Tm.s.stratos)
+        assert not any('RTL_ALT_HOME' in str(_m.text) for _m in Tm.s.msgs.values()), 'its own question is not for the message list'
+        st['mode'] = 5; hear(10); st['mode'] = 26; _n26 = _run26(10)
+        assert None not in _n26, ('known the second time', _who, _n26)
+    _ap.p.pop('RTL_ALT_HOME', None); G._SPORTPUSH, G._POPMSPSPORT = _ap_up, _ap_pop
+    Tm.s.stratos = None; st['mode'] = _mode0; hear(60)
+    print('mode 26 over S.Port: COURSE HOLD on Stratos, AUTOLAND on stock ArduPilot OK')
 assert widget.paramsPage == 0, 'params page off by default'
 # OD_USER_LIST=1: "Params page" = User with params_example.txt as the pilot's params.txt (its @inav /
 # @plane part is the built-in list): the same rows through P.UL
@@ -2976,15 +3210,15 @@ if NATIVE:
         print('User list: params.txt @inav (62 rows) shown')
     if _BF:
         # ---- Betaflight PARAMS (bfplist.lua; tools/fake_bf.py). OD_FC=BF45 / BF2025 / BF2026 / BFOLD
-        if _BF == 'BFOLD':
+        if _BF in ('BFOLD', 'BFNEW'):
             assert PRi.inav.variant == 'BTFL' and PRi.inav.state == 'bfold', ('old Betaflight refused', PRi.inav.state)
-            render('bfparams_old_%s.png' % tag, 6)
+            render('bfparams_%s_%s.png' % (_BF[2:].lower(), tag), 6)
             assert not _FBF.sets, 'nothing written to an unsupported Betaflight'
-            print('Betaflight PARAMS (Ethos): API 1.45 gets the "needs 4.5 or 2025.12" screen OK')
+            print('Betaflight PARAMS (Ethos): API %s gets the "needs 4.5 or 2025.12 to 2026.12" screen OK' % PRi.inav.bfapi)
         else:
-            _api = {'BF2025': 47, 'BF2026': 48}.get(_BF, 46)
+            _api = {'BF2025': 47, 'BF2026': 48, 'BF2612': 49}.get(_BF, 46)
             assert PRi.inav.variant == 'BTFL' and PRi.inav.state == 'ready', ('Betaflight detected', PRi.inav.state)
-            assert PRi.inav.ver == {46: '4.5.5', 47: '2025.12.5', 48: '2026.6.2'}[_api], PRi.inav.ver
+            assert PRi.inav.ver == {46: '4.5.5', 47: '2025.12.5', 48: '2026.6.2', 49: '2026.12.2'}[_api], PRi.inav.ver
             _w = 'max' if _api >= 47 else 'min'
             BF_TABS = [('SLIDERS', ['simplified_pids_mode', 'simplified_master_multiplier', 'simplified_pi_gain', 'simplified_d_gain',
                                     'simplified_feedforward_gain', 'simplified_d%s_gain' % ('_max' if _api >= 47 else 'max'), 'simplified_i_gain',
@@ -3732,6 +3966,7 @@ def _twait(cond, what, n=80):
 
 assert widget.toolsPage == 0, 'tools page off by default'
 widget.page, _seen = 1, set()
+step(0.2)   # (one update off the PARAMS page: it closes the group that was open)
 for _ in range(10):
     wt['event'](widget, consts['EVT_KEY'], consts['KEY_ENTER_BREAK'], 0, 0); _seen.add(int(widget.page))
 assert 7 not in _seen, ('tools page out of the cycle while Off', _seen)
@@ -3766,17 +4001,18 @@ def _pbtn(k):
     for b in _PRx(wt)._boxes().values():
         if b.k == k: return b
     raise AssertionError('no %s box' % k)
-widget.page = 7; KEY('KEY_ENTER_BREAK'); assert widget.page == 6
-for _ in range(3): step(0.2)
-KEY('KEY_ROTARY_RIGHT'); KEY('KEY_ENTER_BREAK')          # highlight the open group, open it
-assert _PRx(wt)._focus() == 'rows', _PRx(wt)._focus()
-render('params_back_btn_%dx%d.png' % (W, H), 6)
-_b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
-assert widget.page == 6 and _PRx(wt)._focus() == 'none', ('BACK in a group: nothing picked, page stays', widget.page, _PRx(wt)._focus())
-render('params_next_btn_%dx%d.png' % (W, H), 6)
-_b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
-assert widget.page == 1, ('NEXT with nothing picked -> the next page (main)', widget.page)
-print('PARAMS button: BACK one step, NEXT -> next page OK')
+if _BF not in ('BFOLD', 'BFNEW'):   # (no rows there)
+    widget.page = 7; KEY('KEY_ENTER_BREAK'); assert widget.page == 6
+    for _ in range(3): step(0.2)
+    KEY('KEY_ROTARY_RIGHT'); KEY('KEY_ENTER_BREAK')          # highlight the open group, open it
+    assert _PRx(wt)._focus() == 'rows', _PRx(wt)._focus()
+    render('params_back_btn_%dx%d.png' % (W, H), 6)
+    _b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
+    assert widget.page == 6 and _PRx(wt)._focus() == 'none', ('BACK in a group: nothing picked, page stays', widget.page, _PRx(wt)._focus())
+    render('params_next_btn_%dx%d.png' % (W, H), 6)
+    _b = _pbtn('back'); tapxy(_b.x + _b.w // 2, _b.y + _b.h // 2)
+    assert widget.page == 1, ('NEXT with nothing picked -> the next page (main)', widget.page)
+    print('PARAMS button: BACK one step, NEXT -> next page OK')
 widget.paramsPage, widget.page = 0, 7
 for _ in range(60):
     step(0.2)
@@ -3799,7 +4035,7 @@ def _tback(tap):
 _tpaint()
 _tback(tapxy)
 print('TOOLS (Ethos %s): no BACK, a tap beside the buttons turns the page OK' % tag)
-if NATIVE and _BF == 'BFOLD':
+if NATIVE and _BF in ('BFOLD', 'BFNEW'):
     print('TOOLS (Ethos %s): old Betaflight shows the blocked screen OK' % tag)
 elif NATIVE and _BF:
     _twait(lambda: _pt.TL.ready(), 'Betaflight ready')
@@ -3819,6 +4055,8 @@ elif NATIVE and _BF:
     _twait(lambda: not _pt.armedNow, 'Betaflight disarmed seen')
     def _bfsens(v): _FBF.sensors = v
     _cal_bf(_ttap, _twait, _pt, _FBF.cal, _bfsens, tag='(Ethos %s %s)' % (_BF, tag), shot=lambda n: render('tools_cal_%s_%s.png' % (n, tag), 7))
+    from fake_bf import run_erase
+    run_erase(_ttap, _twait, _pt, _FBF.flash, lambda s: sim_time.__setitem__(0, sim_time[0] + s), tag='(Ethos %s %s)' % (_BF, tag), shot=lambda n: render('tools_erase_%s_%s.png' % (n, tag), 7))
     print('TOOLS Betaflight %s (Ethos %s): trim +/- stored, PID / rate profile, acc cal, armed lock OK' % (_BF, tag))
 elif NATIVE:
     _twait(lambda: _pt.TL.ready(), 'INAV ready')

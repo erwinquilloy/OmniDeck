@@ -7,9 +7,10 @@ lcd.loadBitmap behaviour, and measures its Lua cost against the test42 loader.
 Ethos (b14ckyy's ETHOS-API-QUIRKS notes, simulator 1.6.4-26.1.2): lcd.loadBitmap() returns a
 handle at once and decodes at the first draw; a MISSING file gives a handle of width 0 (no error,
 no nil). The stub here does the same. Cases: a JPG set, a PNG-only set (the test42 loader locked
-in .jpg on the first missing-file handle and showed nothing), Yaapu's Google folder only, tiles
-missing at the edge of the covered area, and how many wakeups fill a screen.
+in .jpg on the first missing-file handle and showed nothing), Yaapu's Google folder only, its
+GMapCatcher folder (1.1.2), tiles missing at the edge of the covered area, and how many wakeups fill a screen.
 """
+import math
 import os
 import shutil
 import sys
@@ -26,7 +27,8 @@ def runtime(sd):
     L.globals()._SD = sd.replace('\\', '/')
     L.execute('''
       local rawopen = io.open
-      io.open = function(p, m) return rawopen(_SD .. p, m) end
+      OPENS = 0
+      io.open = function(p, m) OPENS = OPENS + 1 return rawopen(_SD .. p, m) end
       LOADS = 0
       lcd = { loadBitmap = function(p)
         LOADS = LOADS + 1
@@ -52,6 +54,23 @@ def make_tiles(sd, base, z, xs, ys, ext, esri=False, yaapu=None, skip=()):
                 name = '%d%s' % (x if esri else y, ext)
             os.makedirs(d, exist_ok=True)
             open(os.path.join(d, name), 'wb').write(b'x')
+
+
+def make_gmc(sd, z, xs, ys):
+    """GMapCatcher tiles in Yaapu's folder: sat_tiles/<17-z>/<x/1024>/<x%1024>/<y/1024>/s_<y%1024>.png"""
+    for x in xs:
+        for y in ys:
+            d = os.path.join(sd, 'bitmaps', 'yaapu', 'maps', 'sat_tiles', str(17 - z), str(x // 1024), str(x % 1024), str(y // 1024))
+            os.makedirs(d, exist_ok=True)
+            open(os.path.join(d, 's_%d.png' % (y % 1024)), 'wb').write(b'x')
+
+
+def scan(L, TL, sd):
+    """TL.scan() of the card: { label: the set }"""
+    L.globals().system = L.table_from({'listFiles': lambda p: L.table_from(
+        sorted(os.listdir(sd + p)) if os.path.isdir(sd + p) else [])})
+    sets = TL.scan()
+    return {sets[i].label: sets[i] for i in range(1, len(sets) + 1)}
 
 
 def fill(L, TL, z, x0, y0, x1, y1, max_wakeups=200):
@@ -169,6 +188,76 @@ def check(path):
     clock(11.1)
     assert TL.zoomMsg() is None, 'ZOOM text gone after 1 s'
     print('  %s zoom swap: %d tiles in one call, ZOOM text for 1 s' % (name, len(vis)))
+    shutil.rmtree(sd)
+
+    # 5c. Yaapu's GMapCatcher folder (1.1.2): level = 17 - zoom, x and y split by 1024 and cut off, as
+    # GMapCatcher does (four of its folders meet on this screen). Alone on the card: one file check, then
+    # the fast path, at each zoom
+    zg, gx0, gy0 = 17, 64 * 1024 - 3, 43 * 1024 - 2
+    gx1, gy1 = gx0 + 8, gy0 + 4
+    gx, gy = range(gx0 - 1, gx1 + 2), range(gy0 - 1, gy1 + 2)
+    hx0, hy0 = gx0 // 4, gy0 // 4
+    hx, hy = range(hx0 - 1, hx0 + 10), range(hy0 - 1, hy0 + 6)
+    own = lambda sd: (make_gmc(sd, zg, gx, gy), make_gmc(sd, zg - 2, hx, hy))
+    sd, L, TL = fresh(own)
+    sets = scan(L, TL, sd)
+    assert list(sets) == ['GOOGLE Satellite'] and (sets['GOOGLE Satellite'].minZ, sets['GOOGLE Satellite'].maxZ) == (15, 17), 'sat_tiles found: %s' % list(sets)
+    TL.setSet(sets['GOOGLE Satellite'])
+    o = L.eval('OPENS')
+    fill(L, TL, zg, gx0, gy0, gx1, gy1)
+    s = shown(TL, zg, gx0, gy0, gx1, gy1)
+    assert all(isinstance(v, str) and '/sat_tiles/0/' in v for v in s.values()), 'sat_tiles shown: %s' % list(s.values())[:3]
+    assert L.eval('OPENS') - o == 1, 'one file check for the screen: %d' % (L.eval('OPENS') - o)
+    TL.want(zg - 2, hx0, hy0, hx0 + 8, hy0 + 4, hx0 + 4, hy0 + 2)
+    TL.process()
+    s = shown(TL, zg - 2, hx0, hy0, hx0 + 8, hy0 + 4)
+    assert all(isinstance(v, str) and '/sat_tiles/2/' in v for v in s.values()), 'the next zoom in one call'
+    shutil.rmtree(sd)
+
+    # 5d. the same beside the demo Yaapu comes with (Google folders 2 to 20, another place): still one guess
+    # per zoom, so a zoom step costs about what it does with Google tiles (X18: Ethos stops at about 14000
+    # instructions). With the middle and the west also in ethosmaps: those from there, the rest from sat_tiles
+    # within a second and a half (ten checks at a time). tileAt: a tile, no tile, no folder for that zoom
+    def mixed(sd):
+        own(sd)
+        for z_ in range(2, 21):
+            make_tiles(sd, None, z_, [1], [1], '.png', yaapu='GoogleSatelliteMap')
+        if west:
+            make_tiles(sd, 'GOOGLE/Satellite', zg, range(gx0 - 1, gx0 + 6), gy, '.jpg')
+    west = False
+    sd, L, TL = fresh(mixed)
+    TL.setSet(scan(L, TL, sd)['GOOGLE Satellite'])
+    fill(L, TL, zg, gx0, gy0, gx1, gy1)
+    TL.want(zg - 2, hx0, hy0, hx0 + 8, hy0 + 4, hx0 + 4, hy0 + 2)
+    o = L.eval('OPENS')
+    cost = L.eval('''function(f) local n = 0 debug.sethook(function() n = n + 1 end, "", 1) f() debug.sethook() return n end''')(TL.process)
+    s = shown(TL, zg - 2, hx0, hy0, hx0 + 8, hy0 + 4)
+    assert all(isinstance(v, str) and '/sat_tiles/2/' in v for v in s.values()), 'zoom step beside the demo'
+    assert L.eval('OPENS') - o <= 3 and cost < 11000, 'zoom step: %d file checks, %d instructions' % (L.eval('OPENS') - o, cost)
+    shutil.rmtree(sd)
+    west = True
+    sd, L, TL = fresh(mixed)
+    ts = scan(L, TL, sd)['GOOGLE Satellite']
+    assert (ts.minZ, ts.maxZ) == (2, 20), 'one set with the demo: z%s-%s' % (ts.minZ, ts.maxZ)
+    TL.setSet(ts)
+    clock = L.eval('function(t) os.clock = function() return t end end')
+    good = lambda: all(isinstance(v, str) and ('/ethosmaps/' in v) == (k[0] < gx0 + 6) for k, v in shown(TL, zg, gx0, gy0, gx1, gy1).items())
+    TL.want(zg, gx0, gy0, gx1, gy1, gx0 + 4, gy0 + 2)
+    n = 0
+    while not good() and n < 60:         # a wakeup every 50 ms
+        n += 1
+        clock(500 + n * 0.05)
+        TL.process()
+    assert good() and n * 0.05 <= 1.5, 'ethosmaps where it has tiles, the rest from sat_tiles: %.2f s' % (n * 0.05)
+    n17 = 2.0 ** zg
+    lon = (gx0 + 6.5) / n17 * 360 - 180
+    lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (gy0 + 2.5) / n17))))
+    assert [TL.tileAt(lat, lon, z_) for z_ in (17, 15, 18)] == [True, True, False], 'tileAt'
+    shutil.rmtree(sd)
+    sd, L, TL = fresh(own)
+    TL.setSet(scan(L, TL, sd)['GOOGLE Satellite'])
+    assert TL.tileAt(lat, lon, 17) is True and TL.tileAt(lat, lon, 16) is None, 'tileAt: no folder for that zoom'
+    print('  %s GMapCatcher (sat_tiles): shown, zoom step %d instructions; beside Google tiles: all in %.2f s' % (name, cost, n * 0.05))
     shutil.rmtree(sd)
 
     # 6. Lua cost per paint (want + get of every visible tile) and per filling wakeup

@@ -420,6 +420,40 @@ function M.toLatLon(px, py)
   return v.lat + dn / 111320, v.lon + de / (111320 * v.coslat)
 end
 
+-- no tile of the set on the whole screen (1.1.2; user's pick from three drawings): on the map page a
+-- box with the reason, on the small map the first line alone. o.tileNote (ui.lua): the closest zoom
+-- that has a tile here, false = none has, "" = not known
+function M.isEmpty() return M.emptyAt ~= nil and os.clock() - M.emptyAt < 1.5 end
+function M.drawEmpty(o, cx, cy, w, h)
+  local t1 = "No map tiles here"
+  if o.mini then
+    lcd.font(FONT_S)
+    if lcd.getTextSize(t1) > w - 8 then t1 = "No tiles" end
+    lcd.color(C.trail)
+    lcd.drawText(I(cx), I(cy + h / 8), t1, CENTERED)
+    return
+  end
+  local t2 = o.tileNote and o.tileNote ~= "" and string.format("This place has tiles at zoom %d", o.tileNote)
+             or o.tileNote == false and "The tiles on the SD card are for another place" or nil
+  lcd.font(FONT_S)
+  local w2, h2 = 0, 0
+  if t2 then w2, h2 = lcd.getTextSize(t2) end
+  lcd.font(FONT_STD)
+  local w1, h1 = lcd.getTextSize(t1)
+  local bw, bh = math.max(w1, w2) + 24, h1 + h2 + 12
+  local bx, by = I(cx - bw / 2), I(cy + 24)
+  lcd.color(C.ownEdge)
+  lcd.drawFilledRectangle(bx, by, I(bw), I(bh))
+  lcd.color(C.trail)
+  lcd.drawRectangle(bx, by, I(bw), I(bh))
+  lcd.drawText(I(cx), by + 5, t1, CENTERED)
+  if t2 then
+    lcd.font(FONT_S)
+    lcd.color(C.text)
+    lcd.drawText(I(cx), I(by + 6 + h1), t2, CENTERED)
+  end
+end
+
 function M.draw(x, y, w, h, s, o)
   -- no position yet (no GPS fix): centre on o.center (last known position, or home) so the
   -- tiles and range rings still show; the aircraft itself is not drawn then
@@ -548,7 +582,10 @@ function M.draw(x, y, w, h, s, o)
       -- Tile (x0, y0)'s corner, worked out in whole pixels first: on EdgeTX's 32-bit Lua, x0 * T
       -- at z20 (87 million) is only exact as an integer, and gx is a float
       local fgx, fgy = I(gx), I(gy)
-      TL.draw(z, x0, y0, x1, y1, cx - (fgx - x0 * T) - (gx - fgx), cy - (fgy - y0 * T) - (gy - fgy))
+      local got = TL.draw(z, x0, y0, x1, y1, cx - (fgx - x0 * T) - (gx - fgx), cy - (fgy - y0 * T) - (gy - fgy))
+      -- kept for a moment while the tiles of the next row are looked for, else it blinks in flight
+      if got == "none" then M.emptyAt = os.clock() elseif got == "some" then M.emptyAt = nil end
+      if o.tileNote ~= nil and not bk and M.isEmpty() then M.drawEmpty(o, cx, cy, w, h) end
     end
     if hide and not bk and not o.mini then
       lcd.color(C.text)
